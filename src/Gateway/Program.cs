@@ -1,7 +1,30 @@
-// Gateway: the only service exposed to the internet. Routes requests to internal services and hosts the web app.
+// Gateway: the only service exposed to the internet. Routes /api requests to the internal services, adds security
+// headers to every response and hosts the web app.
+
+using DisputePortal.BuildingBlocks.Hosting;
+using DisputePortal.Gateway;
+
+if (await HealthCheckCommand.TryRunAsync(args) is { } exitCode)
+{
+    return exitCode;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.AddServiceDefaults("gateway");
+builder.Services.AddReverseProxy().LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"));
+
 var app = builder.Build();
 
+app.UseMiddleware<SecurityHeadersMiddleware>();
+app.UseServiceDefaults();
+app.UseWebAppStaticFiles();
+
+app.MapReverseProxy();
+app.MapWebAppFallback();
+
 await app.RunAsync();
+return 0;
+
+/// <summary>Entry point, made public so integration tests can host the gateway in memory.</summary>
+public partial class Program;

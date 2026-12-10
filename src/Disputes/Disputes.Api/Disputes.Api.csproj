@@ -1,5 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <!-- HTTP API for the disputes module, used by the customer app and the agent workbench. Wires up all layers. -->
+
+  <ItemGroup>
+    <PackageReference Include="Asp.Versioning.Http" />
+    <PackageReference Include="AspNetCore.HealthChecks.NpgSql" />
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Disputes.Application\Disputes.Application.csproj" />
     <ProjectReference Include="..\Disputes.Infrastructure\Disputes.Infrastructure.csproj" />

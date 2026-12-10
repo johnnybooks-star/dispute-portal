@@ -1,0 +1,44 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+
+namespace DisputePortal.Gateway.Tests;
+
+/// <summary>
+/// Hosts the gateway in memory in the Production environment, with a temporary web root that mimics the Vite build
+/// output and the API route pointed at <see cref="ApiAddress"/>.
+/// </summary>
+public sealed class GatewayFactory : WebApplicationFactory<Program>
+{
+    public const string IndexHtml = "<!doctype html><title>Dispute Portal</title>";
+    public const string HashedAsset = "/assets/index-3f2a9c1.js";
+
+    private readonly string _webRoot = CreateWebRoot();
+
+    /// <summary>Where /api requests are forwarded. Defaults to a closed port, so nothing answers.</summary>
+    public string ApiAddress { get; init; } = "http://127.0.0.1:1/";
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Production");
+        builder.UseSetting(WebHostDefaults.WebRootKey, _webRoot);
+        builder.UseSetting("ReverseProxy:Clusters:api:Destinations:primary:Address", ApiAddress);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing && Directory.Exists(_webRoot))
+        {
+            Directory.Delete(_webRoot, recursive: true);
+        }
+    }
+
+    private static string CreateWebRoot()
+    {
+        var root = Directory.CreateTempSubdirectory("gateway-wwwroot-").FullName;
+        Directory.CreateDirectory(Path.Combine(root, "assets"));
+        File.WriteAllText(Path.Combine(root, "index.html"), IndexHtml);
+        File.WriteAllText(Path.Combine(root, HashedAsset.TrimStart('/')), "console.log('app')");
+        return root;
+    }
+}

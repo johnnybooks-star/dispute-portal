@@ -1,7 +1,45 @@
 // Disputes API: serves transactions, disputes and their timelines to clients and agents.
 
+using Asp.Versioning;
+using DisputePortal.BuildingBlocks.Hosting;
+using DisputePortal.Disputes.Api;
+
+if (await HealthCheckCommand.TryRunAsync(args) is { } exitCode)
+{
+    return exitCode;
+}
+
 var builder = WebApplication.CreateBuilder(args);
+
+builder.AddServiceDefaults("disputes-api");
+builder.Services.AddSingleton(TimeProvider.System);
+
+// The version is part of the URL (/api/v1/...), so clients can see which contract they call and move between versions
+// on their own schedule.
+builder.Services.AddApiVersioning(options =>
+{
+    options.DefaultApiVersion = new ApiVersion(1);
+    options.ReportApiVersions = true;
+    options.ApiVersionReader = new UrlSegmentApiVersionReader();
+});
+
+var disputesDatabase = builder.Configuration.GetConnectionString("Disputes")
+    ?? throw new InvalidOperationException("Connection string 'Disputes' is not configured.");
+
+// Readiness checks only PostgreSQL, the system of record: without it the API cannot do anything useful.
+// Kafka and Valkey are deliberately excluded. Events wait in the outbox while Kafka is down and the cache falls back to
+// the source, so taking every API instance out of service for those outages would cause the outage we designed around.
+// See docs/adr/0016-health-probes.md.
+builder.Services.AddHealthChecks()
+    .AddNpgSql(disputesDatabase, name: "postgres", tags: [ServiceDefaults.ReadyTag], timeout: TimeSpan.FromSeconds(2));
 
 var app = builder.Build();
 
+app.UseServiceDefaults();
+app.MapStatusEndpoints();
+
 await app.RunAsync();
+return 0;
+
+/// <summary>Entry point, made public so integration tests can host the API in memory.</summary>
+public partial class Program;
