@@ -85,6 +85,38 @@ jobs:
       - name: Type check and build
         run: npm run build
 
+  # Builds the container images and starts the full stack with docker compose, then calls the API through the gateway.
+  stack:
+    name: Container stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A random password for this run only; nothing is stored.
+      - name: Create .env
+        run: echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" > .env
+
+      # --wait returns once every container with a health check reports healthy, or fails after the timeout.
+      - name: Start the stack
+        run: docker compose up --build --detach --wait --wait-timeout 300
+
+      - name: Smoke test through the gateway
+        run: |
+          curl --fail --silent --show-error http://localhost:8080/api/v1/status
+          curl --fail --silent --show-error --output /dev/null http://localhost:8080/
+          curl --fail --silent --show-error --output /dev/null http://localhost:8080/health/ready
+
+      - name: Show logs
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down --volumes
+
   secrets:
     name: Secret scan
     runs-on: ubuntu-latest
