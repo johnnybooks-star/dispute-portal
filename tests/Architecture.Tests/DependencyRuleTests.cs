@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Xml.Linq;
 using DisputePortal.Disputes.Application;
 using DisputePortal.Disputes.Domain;
 
@@ -10,51 +9,41 @@ namespace DisputePortal.Architecture.Tests;
 /// The domain depends on nothing, and the application layer depends on the domain alone.
 /// </summary>
 /// <remarks>
-/// Each rule is checked in two places. The project file shows what a layer is allowed to use; the compiled assembly
-/// shows what it actually uses. The compiler drops references that no code uses, so both checks are needed.
+/// Each rule is checked in two places. The lock file shows every package and project the layer can use, however it was
+/// added. The compiled assembly shows what the code actually uses, which catches anything the lock file cannot see.
 /// </remarks>
 public sealed class DependencyRuleTests
 {
-    private const string DomainProject = "src/Disputes/Disputes.Domain/Disputes.Domain.csproj";
-    private const string ApplicationProject = "src/Disputes/Disputes.Application/Disputes.Application.csproj";
+    private const string DomainLockFile = "src/Disputes/Disputes.Domain/packages.lock.json";
+    private const string ApplicationLockFile = "src/Disputes/Disputes.Application/packages.lock.json";
+    private const string DomainAssemblyName = "DisputePortal.Disputes.Domain";
 
     [Fact]
-    public void Domain_project_has_no_project_or_package_references()
-    {
-        var project = XDocument.Load(RepoFiles.Resolve(DomainProject));
-
-        Includes(project, "ProjectReference").ShouldBeEmpty();
-        Includes(project, "PackageReference").ShouldBeEmpty();
-    }
+    public void Domain_has_no_package_or_project_dependencies() =>
+        LockFiles.DependencyIds(RepoFiles.Resolve(DomainLockFile)).ShouldBeEmpty();
 
     [Fact]
-    public void Application_project_references_only_the_domain() =>
-        Includes(XDocument.Load(RepoFiles.Resolve(ApplicationProject)), "ProjectReference")
-            .Select(include => Path.GetFileNameWithoutExtension(include))
-            .ShouldBeSubsetOf(["Disputes.Domain"]);
+    public void Application_depends_only_on_the_domain() =>
+        LockFiles.DependencyIds(RepoFiles.Resolve(ApplicationLockFile)).ShouldBeSubsetOf([DomainAssemblyName]);
 
     [Fact]
-    public void Domain_assembly_uses_no_other_solution_assembly() =>
-        SolutionReferences(typeof(DomainAssembly).Assembly).ShouldBeEmpty();
+    public void Domain_assembly_uses_only_the_base_class_library() =>
+        NonFrameworkReferences(typeof(DomainAssembly).Assembly).ShouldBeEmpty();
 
     [Fact]
-    public void Application_assembly_uses_only_the_domain() =>
-        SolutionReferences(typeof(ApplicationAssembly).Assembly)
-            .ShouldBeSubsetOf(["DisputePortal.Disputes.Domain"]);
+    public void Application_assembly_uses_only_the_base_class_library_and_the_domain() =>
+        NonFrameworkReferences(typeof(ApplicationAssembly).Assembly).ShouldBeSubsetOf([DomainAssemblyName]);
 
-    /// <summary>Returns the Include values of the given item type, with paths normalised to forward slashes.</summary>
-    private static string[] Includes(XDocument project, string itemType) =>
-        project.Descendants(itemType)
-            .Select(item => (string?)item.Attribute("Include"))
-            .OfType<string>()
-            .Select(include => include.Replace('\\', '/'))
-            .ToArray();
-
-    /// <summary>Returns the names of the solution's own assemblies that the given assembly references.</summary>
-    private static string[] SolutionReferences(Assembly assembly) =>
+    /// <summary>Referenced assemblies other than the .NET base class library (System.* and netstandard).</summary>
+    private static string[] NonFrameworkReferences(Assembly assembly) =>
         assembly.GetReferencedAssemblies()
             .Select(reference => reference.Name)
             .OfType<string>()
-            .Where(name => name.StartsWith("DisputePortal.", StringComparison.Ordinal))
+            .Where(name => !IsBaseClassLibrary(name))
             .ToArray();
+
+    private static bool IsBaseClassLibrary(string assemblyName) =>
+        assemblyName == "netstandard" ||
+        assemblyName == "System" ||
+        assemblyName.StartsWith("System.", StringComparison.Ordinal);
 }

@@ -1,13 +1,12 @@
-using System.Text.Json;
 using System.Xml.Linq;
 
 namespace DisputePortal.Architecture.Tests;
 
 /// <summary>
-/// Enforces ADR-0015: packages with commercial licences or a history of trust issues must not enter the build.
+/// Enforces ADR-0015: the packages it excludes, and their extension packages, must not enter the .NET build.
 /// </summary>
 /// <remarks>
-/// Project files, props files and NuGet lock files are all scanned. The lock files matter because a banned package
+/// Project files, props files and NuGet lock files are all scanned. The lock files matter because an excluded package
 /// can arrive indirectly as a dependency of an allowed one, and only the lock file shows that.
 /// </remarks>
 public sealed class LicenceHygieneTests
@@ -24,14 +23,28 @@ public sealed class LicenceHygieneTests
         offenders.ShouldBeEmpty();
     }
 
-    // Proves the scan reads real files. Without it, a broken file search would find nothing and the test above would still pass.
+    // The next two tests prove the scan reads real files. Without them, a broken file search would find nothing and
+    // the test above would still pass.
+
     [Fact]
-    public void Scan_finds_the_solution_packages()
+    public void Scan_reads_one_lock_file_per_project()
+    {
+        var projectCount = RepoFiles.BuildFiles().Count(file => file.Extension == ".csproj");
+        var lockFileCount = RepoFiles.BuildFiles().Count(IsLockFile);
+
+        projectCount.ShouldBeGreaterThan(0);
+        lockFileCount.ShouldBe(projectCount);
+    }
+
+    [Fact]
+    public void Scan_finds_direct_and_transitive_packages()
     {
         var packageIds = RepoFiles.BuildFiles().SelectMany(PackageIds).ToList();
 
         packageIds.ShouldContain("xunit.v3");
-        packageIds.ShouldContain("Microsoft.Extensions.Hosting");
+
+        // xunit.v3.assert is only ever a transitive dependency, so it can only have come from a lock file.
+        packageIds.ShouldContain("xunit.v3.assert");
     }
 
     [Theory]
@@ -63,8 +76,10 @@ public sealed class LicenceHygieneTests
             packageId.Equals(banned, StringComparison.OrdinalIgnoreCase) ||
             packageId.StartsWith(banned + ".", StringComparison.OrdinalIgnoreCase));
 
+    private static bool IsLockFile(FileInfo file) => file.Name == "packages.lock.json";
+
     private static List<string> PackageIds(FileInfo file) =>
-        file.Name == "packages.lock.json" ? LockFilePackageIds(file) : MsBuildPackageIds(file);
+        IsLockFile(file) ? LockFiles.DependencyIds(file.FullName) : MsBuildPackageIds(file);
 
     /// <summary>Package ids declared in a project or props file, whether referenced, versioned or updated.</summary>
     private static List<string> MsBuildPackageIds(FileInfo file) =>
@@ -74,20 +89,4 @@ public sealed class LicenceHygieneTests
             .Select(e => (string?)e.Attribute("Include") ?? (string?)e.Attribute("Update"))
             .OfType<string>()
             .ToList();
-
-    /// <summary>Every package id in a NuGet lock file, including transitive dependencies, across all target frameworks.</summary>
-    private static List<string> LockFilePackageIds(FileInfo file)
-    {
-        using var stream = file.OpenRead();
-        using var lockFile = JsonDocument.Parse(stream);
-
-        if (!lockFile.RootElement.TryGetProperty("dependencies", out var frameworks))
-        {
-            return [];
-        }
-
-        return frameworks.EnumerateObject()
-            .SelectMany(framework => framework.Value.EnumerateObject().Select(package => package.Name))
-            .ToList();
-    }
 }
