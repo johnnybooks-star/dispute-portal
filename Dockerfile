@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 #
 # Multi-stage build for the Dispute Portal services. Each service is its own target:
 #
@@ -7,13 +7,12 @@
 #
 # The .NET SDK and Node.js only exist in the build stages. Runtime images contain the published application on a
 # chiseled base image: no shell, no package manager and a non-root user, which leaves very little to attack or patch.
-
-ARG DOTNET_SDK_VERSION=10.0.405
-ARG DOTNET_RUNTIME_VERSION=10.0.16
-ARG NODE_VERSION=22.24.0
+#
+# Every base image is pinned by version and digest. A tag can be moved to point at a different image; a digest cannot.
+# Dependabot proposes updates to both.
 
 # ---------- Web app ----------
-FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine AS web-build
+FROM --platform=$BUILDPLATFORM node:22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS web-build
 WORKDIR /web
 
 # Install dependencies from the lock file first, so this layer is reused until a dependency changes.
@@ -24,7 +23,7 @@ COPY web/ ./
 RUN npm run build
 
 # ---------- .NET services ----------
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:${DOTNET_SDK_VERSION}-noble AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.405-noble@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS build
 WORKDIR /src
 
 # Restore from the project and lock files only, so this layer is reused until a dependency changes.
@@ -41,14 +40,23 @@ RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages \
     dotnet restore src/Gateway/Gateway.csproj --locked-mode && \
     dotnet restore src/Disputes/Disputes.Api/Disputes.Api.csproj --locked-mode
 
+# The git commit being built. The build context excludes .git, so CI passes it in; it becomes part of the version the
+# services report in telemetry, for example 1.0.0+3f2a9c1...
+ARG SOURCE_REVISION=""
+
 # Framework-dependent, architecture-neutral output: the same build runs on amd64 and arm64 (AWS Graviton) images.
 COPY src/ src/
 RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages \
-    dotnet publish src/Gateway/Gateway.csproj -c Release --no-restore -p:UseAppHost=false -o /out/gateway && \
-    dotnet publish src/Disputes/Disputes.Api/Disputes.Api.csproj -c Release --no-restore -p:UseAppHost=false -o /out/api
+    dotnet publish src/Gateway/Gateway.csproj -c Release --no-restore -p:UseAppHost=false \
+        -p:SourceRevisionId="${SOURCE_REVISION}" -o /out/gateway && \
+    dotnet publish src/Disputes/Disputes.Api/Disputes.Api.csproj -c Release --no-restore -p:UseAppHost=false \
+        -p:SourceRevisionId="${SOURCE_REVISION}" -o /out/api
 
 # ---------- Runtime ----------
-FROM mcr.microsoft.com/dotnet/aspnet:${DOTNET_RUNTIME_VERSION}-noble-chiseled AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled@sha256:2721816bf06e13da5a162a9e3ee759ae475697f75730e25cca647976034896e0 AS runtime
+ARG SOURCE_REVISION=""
+LABEL org.opencontainers.image.source="https://github.com/johnnybooks-star/dispute-portal" \
+      org.opencontainers.image.revision="${SOURCE_REVISION}"
 WORKDIR /app
 ENV ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080
@@ -56,7 +64,8 @@ USER $APP_UID
 
 FROM runtime AS api
 COPY --from=build /out/api ./
-# The image has no curl, so the application checks its own readiness endpoint (see HealthCheckCommand).
+# The image has no curl, so the application checks itself (see HealthCheckCommand). The container health check uses
+# liveness: some platforms restart unhealthy containers, and a database outage must never cause restarts (ADR-0016).
 HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=3 \
     CMD ["dotnet", "DisputePortal.Disputes.Api.dll", "--healthcheck"]
 ENTRYPOINT ["dotnet", "DisputePortal.Disputes.Api.dll"]

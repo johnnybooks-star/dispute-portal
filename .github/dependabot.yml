@@ -29,6 +29,23 @@ updates:
       npm-minor-and-patch:
         update-types: [minor, patch]
 
+  # Base images in the Dockerfile and service images in docker-compose.yml, pinned by version and digest.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -1,7 +1,9 @@
-# Keep the build context small and free of local artefacts and secrets.
+# Keep the build context small and free of local artefacts and secrets. Patterns start with **/ so they also match
+# files in sub-folders; a bare ".env" would only match the root folder.
 **/bin/
 **/obj/
 **/node_modules/
+**/TestResults/
 web/dist/
 tests/
 docs/
@@ -11,6 +13,10 @@ docs/
 .vscode/
 .idea/
 **/*.user
-.env
-.env.*
+
+# Local secrets and settings.
+**/.env
+**/.env.*
+**/appsettings.*.local.json
+
 *.md

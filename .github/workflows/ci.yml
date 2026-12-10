@@ -85,11 +85,13 @@ jobs:
       - name: Type check and build
         run: npm run build
 
-  # Builds the container images and starts the full stack with docker compose, then calls the API through the gateway.
+  # Builds the container images, scans them, starts the full stack with docker compose and checks it end to end.
   stack:
     name: Container stack
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    env:
+      SOURCE_REVISION: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,15 +101,43 @@ jobs:
       - name: Create .env
         run: echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" > .env
 
+      - name: Build the images
+        run: docker compose build
+
+      # Covers what NuGet and npm audits cannot see, such as the .NET runtime and OS packages inside the base image.
+      - name: Scan the images for vulnerabilities
+        run: |
+          for image in dispute-portal-api dispute-portal-gateway; do
+            docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock \
+              aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+              image --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 --no-progress "$image"
+          done
+
       # --wait returns once every container with a health check reports healthy, or fails after the timeout.
       - name: Start the stack
-        run: docker compose up --build --detach --wait --wait-timeout 300
+        run: docker compose up --detach --wait --wait-timeout 300
 
       - name: Smoke test through the gateway
         run: |
           curl --fail --silent --show-error http://localhost:8080/api/v1/status
           curl --fail --silent --show-error --output /dev/null http://localhost:8080/
-          curl --fail --silent --show-error --output /dev/null http://localhost:8080/health/ready
+
+      # The API's readiness endpoint is not exposed, so the check runs inside the container. Passing proves the API
+      # reached PostgreSQL.
+      - name: API is ready
+        run: docker compose exec -T api dotnet DisputePortal.Disputes.Api.dll --healthcheck=ready
+
+      - name: Images run as a non-root user and contain no shell
+        run: |
+          for service in api gateway; do
+            user=$(docker inspect --format '{{.Config.User}}' "dispute-portal-$service")
+            echo "$service runs as user '$user'"
+            test -n "$user" && test "$user" != "root" && test "$user" != "0"
+            if docker compose exec -T "$service" sh -c true 2>/dev/null; then
+              echo "$service image contains a shell" >&2
+              exit 1
+            fi
+          done
 
       - name: Show logs
         if: failure()

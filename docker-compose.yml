@@ -6,29 +6,48 @@
 #   Grafana (traces, metrics and logs): http://localhost:3000
 #
 # Needs a .env file with POSTGRES_PASSWORD set: copy .env.example to .env, or run `make up`, which creates one.
+# Ports are published on the loopback interface only, so the stack is not reachable from other machines.
 # Kafka and Valkey are added when the services start using them.
 
 name: dispute-portal
 
+# Hardening shared by the application containers: read-only file system (with a small writable /tmp), no Linux
+# capabilities and no privilege escalation.
+x-hardened: &hardened
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
 services:
   gateway:
+    <<: *hardened
     build:
       context: .
       target: gateway
+      args:
+        SOURCE_REVISION: ${SOURCE_REVISION:-}
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       ReverseProxy__Clusters__api__Destinations__primary__Address: http://api:8080/
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
+    # The gateway only needs the API process to be running. It keeps serving the web app even while the API is down.
     depends_on:
       api:
-        condition: service_healthy
+        condition: service_started
     restart: unless-stopped
 
   api:
+    <<: *hardened
     build:
       context: .
       target: api
+      args:
+        SOURCE_REVISION: ${SOURCE_REVISION:-}
     # Two instances prove the API keeps no state of its own and can be scaled horizontally.
     deploy:
       replicas: 2
@@ -43,12 +62,12 @@ services:
     restart: unless-stopped
 
   postgres:
-    image: postgres:18.7-alpine
+    image: postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-disputes}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
       POSTGRES_DB: ${POSTGRES_DB:-disputes}
-    # Published on the loopback interface only, so a locally run API (dotnet run) can reach it but other machines cannot.
+    # Lets a locally run API (dotnet run) reach the database.
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -62,7 +81,7 @@ services:
 
   # Grafana with Tempo (traces), Prometheus (metrics), Loki (logs) and an OpenTelemetry collector, in one container.
   lgtm:
-    image: grafana/otel-lgtm:0.42.0
+    image: grafana/otel-lgtm:0.42.0@sha256:4985d774edb38c05314eb517b929af7464340d8e025e4aff789d395ca74281f1
     ports:
       - "127.0.0.1:3000:3000"
     restart: unless-stopped
