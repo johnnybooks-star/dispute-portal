@@ -53,9 +53,10 @@ public static class DisputeTransitions
     /// <summary>
     /// Statuses that do not block a new dispute on the same transaction and appear under the client's History tab.
     /// The database enforces "one open dispute per transaction" with a partial unique index over the other statuses.
+    /// A declined dispute stays active until it closes, because the client can still appeal it: a second dispute on
+    /// the same transaction would otherwise stop that appeal.
     /// </summary>
-    public static IReadOnlyList<DisputeStatus> InactiveStatuses { get; } =
-        [DisputeStatus.Declined, DisputeStatus.Withdrawn, DisputeStatus.Closed];
+    public static IReadOnlyList<DisputeStatus> InactiveStatuses { get; } = [DisputeStatus.Withdrawn, DisputeStatus.Closed];
 
     public static bool IsAllowed(DisputeStatus from, DisputeStatus to) => Allowed[from].Contains(to);
 

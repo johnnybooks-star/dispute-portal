@@ -75,6 +75,24 @@ public sealed class DisputeTests
             "  Charged twice.  ", Money.Zar(25_000), Policy, Now).Description.ShouldBe("Charged twice.");
     }
 
+    [Theory]
+    [InlineData("Charged twice.\0")]
+    [InlineData("Charged \u0007twice.")]
+    [InlineData("Charged \u202Eecivwt.")]
+    [InlineData("Charged \u2066twice.\u2069")]
+    public void Text_with_hidden_control_characters_is_rejected(string description) =>
+        // NUL cannot be stored in PostgreSQL's jsonb, and bidirectional overrides can make text read differently to
+        // an agent than it was written. Rejecting them keeps the record honest and the save from failing later.
+        Should.Throw<DisputeRuleViolationException>(() => Dispute.Submit(
+            Guid.CreateVersion7(), "DSP-2026-000124", CustomerId, CardPurchase(), DisputeReason.DuplicateCharge,
+            description, Money.Zar(25_000), Policy, Now)).Violations[0].Code.ShouldBe("TextHasControlCharacters");
+
+    [Fact]
+    public void Line_breaks_and_tabs_are_allowed_in_text() =>
+        Dispute.Submit(Guid.CreateVersion7(), "DSP-2026-000124", CustomerId, CardPurchase(), DisputeReason.DuplicateCharge,
+            "Charged twice:\r\n\t08:14 and 08:15.", Money.Zar(25_000), Policy, Now)
+            .Description.ShouldBe("Charged twice:\r\n\t08:14 and 08:15.");
+
     [Fact]
     public void Every_change_increments_the_version_and_records_the_status_change()
     {
@@ -149,6 +167,34 @@ public sealed class DisputeTests
             .Violations[0].Code.ShouldBe("FourEyesRequired");
     }
 
+    [Theory]
+    [InlineData(DisputeStatus.Submitted)]
+    [InlineData(DisputeStatus.InReview)]
+    [InlineData(DisputeStatus.AwaitingClientInfo)]
+    public void A_credit_cannot_be_approved_or_rejected_before_an_agent_asks_for_it(DisputeStatus status)
+    {
+        // Without this, a supervisor alone could uphold any dispute: the second pair of eyes would be missing.
+        var dispute = InStatus(status);
+
+        Should.Throw<InvalidDisputeTransitionException>(() => dispute.ApproveCredit(SupervisorJohan, Later));
+        Should.Throw<InvalidDisputeTransitionException>(() => dispute.RejectCredit(SupervisorJohan, "No.", Later));
+
+        dispute.Status.ShouldBe(status);
+    }
+
+    [Fact]
+    public void The_dispute_records_who_asked_for_a_credit_and_who_decided()
+    {
+        var dispute = InStatus(DisputeStatus.PendingApproval);
+        dispute.ApprovalRequestedBy.ShouldBe(AgentLerato);
+        dispute.ApprovalDecidedBy.ShouldBeNull();
+
+        dispute.ApproveCredit(SupervisorJohan, Later);
+
+        dispute.ApprovalRequestedBy.ShouldBe(AgentLerato);
+        dispute.ApprovalDecidedBy.ShouldBe(SupervisorJohan);
+    }
+
     [Fact]
     public void A_supervisor_rejecting_a_credit_declines_the_dispute()
     {
@@ -205,7 +251,41 @@ public sealed class DisputeTests
 
     [Fact]
     public void A_dispute_without_an_outstanding_request_cannot_expire() =>
-        Should.Throw<DisputeRuleViolationException>(() => InReview().ExpireInformationRequest(Later));
+        Should.Throw<InvalidDisputeTransitionException>(() => InReview().ExpireInformationRequest(Later.AddDays(30)));
+
+    [Fact]
+    public void Another_agent_cannot_take_over_a_case_that_is_waiting_for_the_client()
+    {
+        var dispute = InStatus(DisputeStatus.AwaitingClientInfo);
+
+        Should.Throw<InvalidDisputeTransitionException>(() => dispute.Claim(AgentSipho, Later));
+
+        dispute.AssignedAgentId.ShouldBe(AgentLerato);
+        dispute.ClientInfoDueAt.ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData(DisputeStatus.Submitted)]
+    [InlineData(DisputeStatus.Appealed)]
+    public void A_client_answer_only_counts_while_a_question_is_outstanding(DisputeStatus status)
+    {
+        // Otherwise the case would move to "in review" with nobody assigned, leaving the queue with no one to work it.
+        var dispute = InStatus(status);
+
+        Should.Throw<InvalidDisputeTransitionException>(() => dispute.ProvideInformation("Here is my receipt.", Later));
+
+        dispute.Status.ShouldBe(status);
+    }
+
+    [Fact]
+    public void Withdrawing_clears_an_outstanding_question()
+    {
+        var dispute = InStatus(DisputeStatus.AwaitingClientInfo);
+
+        dispute.Withdraw(Later);
+
+        dispute.ClientInfoDueAt.ShouldBeNull();
+    }
 
     [Fact]
     public void The_client_can_withdraw_before_a_decision()
@@ -220,6 +300,7 @@ public sealed class DisputeTests
         awaiting.RequestInformation(AgentLerato, "Receipt?", Policy, Later);
         awaiting.Withdraw(Later);
         awaiting.Status.ShouldBe(DisputeStatus.Withdrawn);
+        awaiting.ClientInfoDueAt.ShouldBeNull();
     }
 
     [Fact]
@@ -261,6 +342,37 @@ public sealed class DisputeTests
         dispute.Claim(AgentSipho, Later);
         dispute.Status.ShouldBe(DisputeStatus.InReview);
         dispute.AssignedAgentId.ShouldBe(AgentSipho);
+    }
+
+    [Fact]
+    public void A_dispute_can_be_appealed_once_and_then_the_client_is_pointed_to_the_ombud()
+    {
+        var dispute = Declined();
+        dispute.Appeal("The merchant confirmed it was one order.", Policy, Later);
+        dispute.AppealedAt.ShouldBe(Later);
+        dispute.Claim(AgentSipho, Later.AddHours(1));
+        dispute.Decline(AgentSipho, "The merchant's records show two deliveries.", Later.AddHours(2));
+
+        var violation = Should.Throw<DisputeRuleViolationException>(() =>
+            dispute.Appeal("Please look again.", Policy, Later.AddHours(3))).Violations[0];
+
+        violation.Code.ShouldBe("NoAppealsLeft");
+        violation.Message.ShouldContain("National Financial Ombud");
+        dispute.Status.ShouldBe(DisputeStatus.Declined);
+    }
+
+    [Fact]
+    public void A_declined_appeal_closes_without_waiting_because_no_further_appeal_is_possible()
+    {
+        var dispute = Declined();
+        dispute.Appeal("The merchant confirmed it was one order.", Policy, Later);
+        dispute.Claim(AgentSipho, Later.AddHours(1));
+        dispute.Decline(AgentSipho, "The merchant's records show two deliveries.", Later.AddHours(2));
+
+        dispute.CloseAfterAppealWindow(Policy, Later.AddHours(3));
+
+        dispute.Status.ShouldBe(DisputeStatus.Closed);
+        dispute.Outcome.ShouldBe(DisputeOutcome.Declined);
     }
 
     [Fact]

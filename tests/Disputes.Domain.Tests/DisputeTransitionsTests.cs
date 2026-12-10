@@ -57,7 +57,7 @@ public sealed class DisputeTransitionsTests
     [InlineData(DisputeStatus.PendingApproval, true)]
     [InlineData(DisputeStatus.Upheld, true)]
     [InlineData(DisputeStatus.Appealed, true)]
-    [InlineData(DisputeStatus.Declined, false)]
+    [InlineData(DisputeStatus.Declined, true)]
     [InlineData(DisputeStatus.Withdrawn, false)]
     [InlineData(DisputeStatus.Closed, false)]
     public void Active_tab_shows_disputes_still_being_worked_on(DisputeStatus status, bool active) =>

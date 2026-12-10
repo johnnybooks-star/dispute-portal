@@ -60,6 +60,15 @@ public sealed class Dispute
 
     public DateTimeOffset? DeclinedAt { get; private set; }
 
+    /// <summary>The agent who asked for a credit above the threshold to be approved (the "maker").</summary>
+    public Guid? ApprovalRequestedBy { get; private set; }
+
+    /// <summary>The supervisor who approved or rejected that credit (the "checker"). Never the same person as the maker.</summary>
+    public Guid? ApprovalDecidedBy { get; private set; }
+
+    /// <summary>When the client appealed. A dispute can be appealed once; after that the client can go to the ombud.</summary>
+    public DateTimeOffset? AppealedAt { get; private set; }
+
     /// <summary>When the client's answer to a request for information is due, while one is outstanding.</summary>
     public DateTimeOffset? ClientInfoDueAt { get; private set; }
 
@@ -145,6 +154,9 @@ public sealed class Dispute
     /// <summary>An agent takes the case from the queue. An appealed case must go to a different agent.</summary>
     public void Claim(Guid agentId, DateTimeOffset now)
     {
+        // Only unassigned cases can be claimed. A case waiting for the client still belongs to its agent.
+        EnsureAllowedFrom(Status is DisputeStatus.Submitted or DisputeStatus.Appealed, DisputeStatus.InReview);
+
         if (Status == DisputeStatus.Appealed && agentId == DeclinedByAgentId)
         {
             throw new DisputeRuleViolationException(new RuleViolation(
@@ -159,6 +171,7 @@ public sealed class Dispute
     public void RequestInformation(Guid agentId, string question, DisputePolicy policy, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(policy);
+        EnsureAllowedFrom(Status == DisputeStatus.InReview, DisputeStatus.AwaitingClientInfo);
         EnsureAssignedTo(agentId);
         var text = RequireText(question, MaxNoteLength, nameof(question));
         var dueAt = policy.ClientInfoDueAt(now);
@@ -171,6 +184,7 @@ public sealed class Dispute
     /// <summary>The client answers a request for information, and the case goes back to the agent.</summary>
     public void ProvideInformation(string answer, DateTimeOffset now)
     {
+        EnsureAllowedFrom(Status == DisputeStatus.AwaitingClientInfo, DisputeStatus.InReview);
         var text = RequireText(answer, MaxNoteLength, nameof(answer));
         TransitionTo(DisputeStatus.InReview, DisputeEventTypes.InformationProvided, Actor.Client(CustomerId), now,
             new() { ["answer"] = text });
@@ -180,6 +194,8 @@ public sealed class Dispute
     /// <summary>The client did not answer in time, so the dispute is declined. Run by the SLA sweeper.</summary>
     public void ExpireInformationRequest(DateTimeOffset now)
     {
+        EnsureAllowedFrom(Status == DisputeStatus.AwaitingClientInfo, DisputeStatus.Declined);
+
         if (ClientInfoDueAt is not { } dueAt || now <= dueAt)
         {
             throw new DisputeRuleViolationException(new RuleViolation(
@@ -194,6 +210,7 @@ public sealed class Dispute
     public void Withdraw(DateTimeOffset now)
     {
         TransitionTo(DisputeStatus.Withdrawn, DisputeEventTypes.Withdrawn, Actor.Client(CustomerId), now);
+        ClientInfoDueAt = null;
         End(DisputeOutcome.Withdrawn, now);
     }
 
@@ -204,49 +221,74 @@ public sealed class Dispute
     public void Uphold(Guid agentId, DisputePolicy policy, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(policy);
+        EnsureAllowedFrom(Status == DisputeStatus.InReview, DisputeStatus.Upheld);
         EnsureAssignedTo(agentId);
 
         if (DisputedAmount > policy.ApprovalThreshold)
         {
             TransitionTo(DisputeStatus.PendingApproval, DisputeEventTypes.CreditApprovalRequested, Actor.Agent(agentId), now,
                 new() { ["amountMinor"] = DisputedAmount.Minor.ToString(CultureInfo.InvariantCulture) });
+            ApprovalRequestedBy = agentId;
+            ApprovalDecidedBy = null;
             return;
         }
 
         TransitionTo(DisputeStatus.Upheld, DisputeEventTypes.Upheld, Actor.Agent(agentId), now);
     }
 
-    /// <summary>A supervisor approves the credit. The supervisor must not be the agent who requested it (four eyes).</summary>
+    /// <summary>
+    /// A supervisor approves a credit an agent asked for. Only possible while approval is pending, and the supervisor
+    /// must not be the agent who asked (four eyes).
+    /// </summary>
     public void ApproveCredit(Guid supervisorId, DateTimeOffset now)
     {
+        EnsureAllowedFrom(Status == DisputeStatus.PendingApproval, DisputeStatus.Upheld);
         EnsureFourEyes(supervisorId);
         TransitionTo(DisputeStatus.Upheld, DisputeEventTypes.CreditApproved, Actor.Supervisor(supervisorId), now);
+        ApprovalDecidedBy = supervisorId;
     }
 
-    /// <summary>A supervisor rejects the credit, which declines the dispute. Same four-eyes rule as approval.</summary>
+    /// <summary>A supervisor rejects the credit, which declines the dispute. Same rules as approval.</summary>
     public void RejectCredit(Guid supervisorId, string reason, DateTimeOffset now)
     {
+        EnsureAllowedFrom(Status == DisputeStatus.PendingApproval, DisputeStatus.Declined);
         EnsureFourEyes(supervisorId);
         var text = RequireText(reason, MaxNoteLength, nameof(reason));
         TransitionTo(DisputeStatus.Declined, DisputeEventTypes.CreditRejected, Actor.Supervisor(supervisorId), now,
             new() { ["reason"] = text });
+        ApprovalDecidedBy = supervisorId;
         MarkDeclined(AssignedAgentId, now);
     }
 
     /// <summary>The assigned agent declines the dispute, with a reason the client will see.</summary>
     public void Decline(Guid agentId, string reason, DateTimeOffset now)
     {
+        // Not while waiting for the client: they were promised time to answer. The SLA sweeper declines it if they don't.
+        EnsureAllowedFrom(Status == DisputeStatus.InReview, DisputeStatus.Declined);
         EnsureAssignedTo(agentId);
         var text = RequireText(reason, MaxNoteLength, nameof(reason));
         TransitionTo(DisputeStatus.Declined, DisputeEventTypes.Declined, Actor.Agent(agentId), now, new() { ["reason"] = text });
         MarkDeclined(agentId, now);
     }
 
-    /// <summary>The client appeals a decline within the appeal window. A new resolution date applies.</summary>
+    /// <summary>
+    /// The client appeals a decline within the appeal window. A new resolution date applies. There is one appeal per
+    /// dispute: a second decline is the bank's final answer, and the client can take it to the National Financial Ombud.
+    /// </summary>
     public void Appeal(string grounds, DisputePolicy policy, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(policy);
-        if (Status == DisputeStatus.Declined && DeclinedAt is { } declinedAt && now > policy.AppealDeadline(declinedAt))
+        EnsureAllowedFrom(Status == DisputeStatus.Declined, DisputeStatus.Appealed);
+
+        if (AppealedAt is not null)
+        {
+            throw new DisputeRuleViolationException(new RuleViolation(
+                "NoAppealsLeft",
+                "This dispute has already been appealed, so this decision is final. "
+                + "If you disagree, you can ask the National Financial Ombud to review it."));
+        }
+
+        if (DeclinedAt is { } declinedAt && now > policy.AppealDeadline(declinedAt))
         {
             throw new DisputeRuleViolationException(new RuleViolation(
                 "AppealWindowClosed", string.Create(CultureInfo.InvariantCulture,
@@ -258,6 +300,7 @@ public sealed class Dispute
         TransitionTo(DisputeStatus.Appealed, DisputeEventTypes.Appealed, Actor.Client(CustomerId), now,
             new() { ["grounds"] = text, ["slaDueAt"] = Format(dueAt) });
         AssignedAgentId = null;
+        AppealedAt = now;
         SlaDueAt = dueAt;
     }
 
@@ -279,16 +322,16 @@ public sealed class Dispute
         End(outcome, now);
     }
 
-    /// <summary>Closes a declined dispute once the appeal window has passed. Run by the SLA sweeper.</summary>
+    /// <summary>
+    /// Closes a declined dispute once it can no longer be appealed: straight away if the appeal has been used,
+    /// otherwise after the appeal window. Run by the SLA sweeper.
+    /// </summary>
     public void CloseAfterAppealWindow(DisputePolicy policy, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(policy);
-        if (Status != DisputeStatus.Declined)
-        {
-            throw new InvalidDisputeTransitionException(Status, DisputeStatus.Closed);
-        }
+        EnsureAllowedFrom(Status == DisputeStatus.Declined, DisputeStatus.Closed);
 
-        if (DeclinedAt is { } declinedAt && now <= policy.AppealDeadline(declinedAt))
+        if (AppealedAt is null && DeclinedAt is { } declinedAt && now <= policy.AppealDeadline(declinedAt))
         {
             throw new DisputeRuleViolationException(new RuleViolation(
                 "AppealWindowOpen", "The client can still appeal this dispute."));
@@ -339,6 +382,19 @@ public sealed class Dispute
         ClosedAt = now;
     }
 
+    /// <summary>
+    /// Rejects an action that does not apply to the current status, before any other rule is checked. The transition
+    /// table alone is not enough: "upheld" may follow "in review", but only through the agent's decision, never through
+    /// a supervisor approving a credit nobody asked for.
+    /// </summary>
+    private void EnsureAllowedFrom(bool currentStatusAllowsIt, DisputeStatus target)
+    {
+        if (!currentStatusAllowsIt)
+        {
+            throw new InvalidDisputeTransitionException(Status, target);
+        }
+    }
+
     private void EnsureAssignedTo(Guid agentId)
     {
         if (AssignedAgentId != agentId)
@@ -350,7 +406,7 @@ public sealed class Dispute
 
     private void EnsureFourEyes(Guid supervisorId)
     {
-        if (supervisorId == AssignedAgentId)
+        if (supervisorId == ApprovalRequestedBy || supervisorId == AssignedAgentId)
         {
             throw new DisputeRuleViolationException(new RuleViolation(
                 "FourEyesRequired", "A credit must be approved by someone other than the agent who requested it."));
@@ -371,8 +427,24 @@ public sealed class Dispute
                 CultureInfo.InvariantCulture, $"Please keep {parameterName} to {maxLength} characters or fewer.")));
         }
 
+        if (trimmed.Any(IsHiddenControlCharacter))
+        {
+            throw new DisputeRuleViolationException(new RuleViolation(
+                "TextHasControlCharacters", "Please remove any special or hidden characters from the text."));
+        }
+
         return trimmed;
     }
+
+    /// <summary>
+    /// Control characters other than tab and line breaks, and the Unicode marks that reverse or isolate the direction
+    /// of text. PostgreSQL cannot store NUL in JSON, and direction marks can make a note read differently on an agent's
+    /// screen from what the client typed.
+    /// </summary>
+    private static bool IsHiddenControlCharacter(char c) =>
+        (char.IsControl(c) && c is not ('\t' or '\r' or '\n'))
+        || c is >= (char)0x202A and <= (char)0x202E
+        || c is >= (char)0x2066 and <= (char)0x2069;
 
     private static string Format(DateTimeOffset moment) => moment.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
 }

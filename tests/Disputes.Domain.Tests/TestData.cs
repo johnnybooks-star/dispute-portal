@@ -59,4 +59,59 @@ internal static class TestData
         dispute.Decline(AgentLerato, "The merchant shows two separate orders.", Now.AddHours(2));
         return dispute;
     }
+
+    /// <summary>
+    /// A R7,500 dispute (above the approval threshold) brought to the given status the way it happens in real life:
+    /// Lerato works the case and Johan is the supervisor. Every step happens within the first day.
+    /// </summary>
+    public static Dispute InStatus(DisputeStatus status)
+    {
+        const long cents = 750_000;
+        var dispute = SubmittedDispute(cents);
+
+        switch (status)
+        {
+            case DisputeStatus.Submitted:
+                break;
+            case DisputeStatus.InReview:
+                dispute.Claim(AgentLerato, Now.AddHours(1));
+                break;
+            case DisputeStatus.AwaitingClientInfo:
+                dispute.Claim(AgentLerato, Now.AddHours(1));
+                dispute.RequestInformation(AgentLerato, "Do you have the till slip?", Policy, Now.AddHours(2));
+                break;
+            case DisputeStatus.PendingApproval:
+                dispute.Claim(AgentLerato, Now.AddHours(1));
+                dispute.Uphold(AgentLerato, Policy, Now.AddHours(2));
+                break;
+            case DisputeStatus.Upheld:
+                dispute.Claim(AgentLerato, Now.AddHours(1));
+                dispute.Uphold(AgentLerato, Policy, Now.AddHours(2));
+                dispute.ApproveCredit(SupervisorJohan, Now.AddHours(3));
+                break;
+            case DisputeStatus.Declined:
+                dispute.Claim(AgentLerato, Now.AddHours(1));
+                dispute.Decline(AgentLerato, "The merchant shows two separate orders.", Now.AddHours(2));
+                break;
+            case DisputeStatus.Appealed:
+                dispute.Claim(AgentLerato, Now.AddHours(1));
+                dispute.Decline(AgentLerato, "The merchant shows two separate orders.", Now.AddHours(2));
+                dispute.Appeal("The merchant confirmed it was one order.", Policy, Now.AddHours(3));
+                break;
+            case DisputeStatus.Withdrawn:
+                dispute.Withdraw(Now.AddHours(1));
+                break;
+            case DisputeStatus.Closed:
+                dispute.Claim(AgentLerato, Now.AddHours(1));
+                dispute.Uphold(AgentLerato, Policy, Now.AddHours(2));
+                dispute.ApproveCredit(SupervisorJohan, Now.AddHours(3));
+                dispute.CompleteResolution(DisputeOutcome.Refunded, Now.AddHours(4));
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(status), status, null);
+        }
+
+        dispute.Status.ShouldBe(status);
+        return dispute;
+    }
 }
