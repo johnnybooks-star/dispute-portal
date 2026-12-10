@@ -40,15 +40,26 @@ Valkey outage would remove every API instance from service, causing exactly the 
   instead, where "degraded" is a meaningful state.
 - Health responses are never cached, and health requests are left out of traces so they do not drown real traffic.
 
-Container images have no shell or curl, so Docker health checks run the application itself with `--healthcheck`, which
-calls the local readiness endpoint.
+Container images have no shell or curl, so the image's Docker health check runs the application itself with
+`--healthcheck`. That calls **liveness**, not readiness: Docker has only one health check, and platforms such as ECS
+restart a container when it fails, so it must behave like liveness. `--healthcheck=ready` calls readiness for tooling
+that only routes traffic. CI uses it to prove the API reached PostgreSQL.
 
 ## Consequences
 
-- Positive: a database outage removes instances from load balancing but never restarts them, and they return on
-  their own when the database recovers. This was verified by stopping PostgreSQL under a running API.
+- Positive: in Kubernetes, a database outage removes API instances from load balancing but never restarts them, and
+  they return on their own when the database recovers. This was verified by stopping PostgreSQL under a running API:
+  liveness stayed healthy, readiness failed, and readiness recovered without a restart.
+- Docker Compose does not route by health status, so locally every API instance keeps receiving requests during a
+  database outage and returns errors. That is acceptable for a development stack.
 - Negative: a broken Kafka or Valkey connection does not show in readiness, so alerting must cover it. That is planned
   with the observability work.
+
+## Known constraint
+
+The gateway rejects requests for unknown host names. Kubernetes and load balancer health probes call a pod by its IP
+address, so host filtering would reject them. Before the gateway is deployed to a cluster, the health endpoints move to
+an internal management port that host filtering does not apply to, or the probes send the expected host name.
 
 ## What would change our mind
 
