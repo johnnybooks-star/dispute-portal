@@ -10,10 +10,13 @@ namespace DisputePortal.Gateway.Tests;
 
 /// <summary>
 /// A real HTTP server on a random local port that stands in for the Disputes API. It echoes back what the gateway
-/// forwarded, so tests can check the path and the trace context that arrived.
+/// forwarded, so tests can check the path and headers that arrived, and it can send back hostile response headers.
 /// </summary>
 public sealed class FakeApi : IAsyncDisposable
 {
+    public const string EchoPath = "/api/v1/status";
+    public const string HostileHeadersPath = "/api/v1/hostile-headers";
+
     private readonly WebApplication _app;
 
     private FakeApi(WebApplication app, string address)
@@ -35,9 +38,22 @@ public sealed class FakeApi : IAsyncDisposable
         builder.Configuration["AllowedHosts"] = "*";
 
         var app = builder.Build();
-        app.MapGet("/api/v1/status", (HttpRequest request) => Results.Ok(new EchoResponse(
+
+        app.MapGet(EchoPath, (HttpRequest request) => Results.Ok(new EchoResponse(
             request.Path.Value ?? string.Empty,
-            request.Headers.TraceParent.ToString())));
+            request.Headers.TraceParent.ToString(),
+            request.Headers.TraceState.ToString(),
+            request.Headers.Baggage.ToString(),
+            request.Headers["X-Real-IP"].ToString())));
+
+        // Simulates a misconfigured internal service that sends headers the gateway must override or remove.
+        app.MapGet(HostileHeadersPath, (HttpResponse response) =>
+        {
+            response.Headers.ContentSecurityPolicy = "default-src *";
+            response.Headers.Server = "hostile-server/1.0";
+            response.Headers["X-Powered-By"] = "hostile-framework";
+            return Results.Ok();
+        });
 
         await app.StartAsync();
 
@@ -49,5 +65,6 @@ public sealed class FakeApi : IAsyncDisposable
 
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
 
-    public sealed record EchoResponse(string Path, string TraceParent);
+    /// <summary>What the fake API received from the gateway.</summary>
+    public sealed record EchoResponse(string Path, string TraceParent, string TraceState, string Baggage, string RealIp);
 }

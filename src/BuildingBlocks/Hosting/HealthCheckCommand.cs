@@ -2,9 +2,14 @@ namespace DisputePortal.BuildingBlocks.Hosting;
 
 /// <summary>
 /// Lets a container check its own health. The runtime images contain no shell, curl or wget, so the container health
-/// check runs the application itself: <c>dotnet DisputePortal.Gateway.dll --healthcheck</c>. It calls the local
-/// readiness endpoint and exits with 0 when healthy and 1 otherwise.
+/// check runs the application itself, for example <c>dotnet DisputePortal.Gateway.dll --healthcheck</c>.
 /// </summary>
+/// <remarks>
+/// <c>--healthcheck</c> calls the liveness endpoint. Some container platforms restart a container whose health check
+/// fails, so the default must never depend on another system (see ADR-0016). <c>--healthcheck=ready</c> calls the
+/// readiness endpoint instead, for tooling that only routes traffic and never restarts.
+/// The process exits with 0 when healthy and 1 otherwise.
+/// </remarks>
 public static class HealthCheckCommand
 {
     public const string Argument = "--healthcheck";
@@ -17,10 +22,13 @@ public static class HealthCheckCommand
     {
         ArgumentNullException.ThrowIfNull(args);
 
-        if (!args.Contains(Argument, StringComparer.Ordinal))
+        var argument = args.FirstOrDefault(arg => arg.StartsWith(Argument, StringComparison.Ordinal));
+        if (argument is null)
         {
             return null;
         }
+
+        var endpoint = argument == $"{Argument}=ready" ? "/health/ready" : "/health/live";
 
         // ASPNETCORE_HTTP_PORTS can list several ports separated by semicolons; the first is the main one.
         var port = Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS")?.Split(';', ',')[0].Trim() ?? "8080";
@@ -28,7 +36,7 @@ public static class HealthCheckCommand
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
         try
         {
-            using var response = await http.GetAsync(new Uri($"http://localhost:{port}/health/ready"));
+            using var response = await http.GetAsync(new Uri($"http://localhost:{port}{endpoint}"));
             return response.IsSuccessStatusCode ? 0 : 1;
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)

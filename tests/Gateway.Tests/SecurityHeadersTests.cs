@@ -2,7 +2,10 @@ using System.Net;
 
 namespace DisputePortal.Gateway.Tests;
 
-/// <summary>Every response from the gateway carries the browser security headers and rejects unknown host names.</summary>
+/// <summary>
+/// Every response the gateway produces carries the browser security headers, including proxied responses, and requests
+/// for unknown host names are rejected.
+/// </summary>
 public sealed class SecurityHeadersTests : IClassFixture<GatewayFactory>
 {
     private readonly HttpClient _client;
@@ -29,6 +32,33 @@ public sealed class SecurityHeadersTests : IClassFixture<GatewayFactory>
         Header(response, "Permissions-Policy").ShouldBe("camera=(), microphone=(), geolocation=()");
         Header(response, "Cross-Origin-Opener-Policy").ShouldBe("same-origin");
         Header(response, "Strict-Transport-Security").ShouldStartWith("max-age=63072000");
+    }
+
+    [Fact]
+    public async Task Proxied_responses_cannot_weaken_or_remove_the_security_headers()
+    {
+        await using var api = await FakeApi.StartAsync();
+        await using var gateway = new GatewayFactory { ApiAddress = api.Address };
+
+        var response = await gateway.CreateClient().GetAsync(
+            new Uri(FakeApi.HostileHeadersPath, UriKind.Relative), TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        Header(response, "Content-Security-Policy").ShouldStartWith("default-src 'self'");
+        Header(response, "Server").ShouldBeEmpty();
+        Header(response, "X-Powered-By").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Api_responses_are_not_cached_unless_the_service_allows_it()
+    {
+        await using var api = await FakeApi.StartAsync();
+        await using var gateway = new GatewayFactory { ApiAddress = api.Address };
+
+        var response = await gateway.CreateClient().GetAsync(
+            new Uri(FakeApi.EchoPath, UriKind.Relative), TestContext.Current.CancellationToken);
+
+        response.Headers.CacheControl!.NoStore.ShouldBeTrue();
     }
 
     [Fact]

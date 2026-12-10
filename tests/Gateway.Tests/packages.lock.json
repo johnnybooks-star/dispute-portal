@@ -13,6 +13,15 @@
           "Microsoft.Extensions.Hosting": "10.0.16"
         }
       },
+      "OpenTelemetry.Exporter.InMemory": {
+        "type": "Direct",
+        "requested": "[1.21.0, )",
+        "resolved": "1.21.0",
+        "contentHash": "SUwUHdp9VdO7ja/SWtyDzNtxu90/M4A7+epAkSUrtw46Z0P0r06QoXzqdlrHp72Zi1cDb2p1naptEA8aCeE0Fw==",
+        "dependencies": {
+          "OpenTelemetry": "1.21.0"
+        }
+      },
       "Shouldly": {
         "type": "Direct",
         "requested": "[4.3.0, )",

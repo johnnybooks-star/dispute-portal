@@ -14,7 +14,7 @@ internal static class StatusEndpoints
             .HasApiVersion(1.0);
 
         v1.MapGet("/status", (TimeProvider clock) =>
-                TypedResults.Ok(new StatusResponse("disputes-api", AppVersion.Current, clock.GetUtcNow())))
+                TypedResults.Ok(new StatusResponse("disputes-api", AppVersion.Abbreviated, clock.GetUtcNow())))
             .WithName("GetStatus");
 
         return app;

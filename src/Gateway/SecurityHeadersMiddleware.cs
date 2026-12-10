@@ -1,8 +1,9 @@
 namespace DisputePortal.Gateway;
 
 /// <summary>
-/// Adds browser security headers to every response leaving the gateway, including responses proxied from internal
-/// services. Keeping them in one place means no service can forget them.
+/// Adds browser security headers to every response the gateway produces, including responses proxied from internal
+/// services, and removes headers that reveal server software. Keeping this in one place means no service can forget it.
+/// (Requests rejected by host filtering are answered before this middleware runs; that response carries no content.)
 /// </summary>
 internal sealed class SecurityHeadersMiddleware(RequestDelegate next, IWebHostEnvironment environment)
 {
@@ -30,6 +31,13 @@ internal sealed class SecurityHeadersMiddleware(RequestDelegate next, IWebHostEn
             headers["Cross-Origin-Opener-Policy"] = "same-origin";
             headers.Remove("Server");
             headers.Remove("X-Powered-By");
+
+            // API responses can contain personal data, so browsers and shared caches must not store them unless the
+            // service explicitly says otherwise.
+            if (context.Request.Path.StartsWithSegments("/api") && !headers.ContainsKey("Cache-Control"))
+            {
+                headers.CacheControl = "no-store";
+            }
 
             if (!environment.IsDevelopment())
             {
