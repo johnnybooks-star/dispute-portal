@@ -1,0 +1,36 @@
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Hidden until focused with the keyboard, then lets keyboard users jump past the banner and app bar. */
+.skipLink {
+  position: absolute;
+  left: var(--space-4);
+  top: calc(-1 * var(--space-12));
+  z-index: var(--z-toast);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-surface);
+  border-radius: var(--radius-sm);
+}
+
+.skipLink:focus {
+  top: var(--space-2);
+}
+
+/* Mobile-first content column, centred on wider screens. */
+.content {
+  flex: 1;
+  width: 100%;
+  max-width: var(--content-max-mobile);
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-4);
+}
+
+.footer {
+  padding: var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  text-align: center;
+}

@@ -1,0 +1,20 @@
+.bar {
+  background: var(--color-appbar);
+  color: var(--color-on-appbar);
+  padding: var(--space-4) 0;
+}
+
+/* Same width and side padding as the page content, so the title lines up with it on wide screens. */
+.title {
+  color: var(--color-on-appbar);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  max-width: var(--content-max-mobile);
+  margin: 0 auto;
+  padding: 0 var(--space-4);
+}
+
+.accent {
+  height: 3px;
+  background: var(--color-accent);
+}
