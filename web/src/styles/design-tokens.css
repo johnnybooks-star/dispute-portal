@@ -3,7 +3,7 @@
  *
  * Provenance: brand blue, navy, red and ink are approximations sampled from Capitec's public logo by third-party
  * logo-colour sites (whatthelogo.com, brandfetch.com). They are NOT official Capitec brand values. If Capitec's
- * design tokens are available, replace the --cp-brand-* values and re-run the contrast check in tests.
+ * design tokens are available, replace the --cp-brand-* values and recalculate the contrast ratios below.
  * Never use the Capitec logo or wordmark. Colours only.
  *
  * Contrast against white (WCAG 2.2): ink 12.1:1, navy-900 9.5:1, blue-800 7.5:1, blue-600 5.6:1, red-700 5.9:1,

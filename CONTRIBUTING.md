@@ -9,8 +9,11 @@
    ```bash
    dotnet build DisputePortal.slnx
    dotnet test --solution DisputePortal.slnx
-   npm --prefix web ci && npm --prefix web run lint && npm --prefix web run build
+   npm --prefix web ci && npm --prefix web run lint && npm --prefix web run lint:rules && npm --prefix web run build
    ```
+
+   `web/.npmrc` disables dependency install scripts. If a new package genuinely needs one, discuss it in the pull
+   request first.
 
 ## Branches and commits
 

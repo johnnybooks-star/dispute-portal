@@ -10,7 +10,7 @@
 
 - [ ] Unit, integration or end-to-end tests added or updated
 - [ ] `dotnet test --solution DisputePortal.slnx` passes locally
-- [ ] `npm --prefix web run lint` and `npm --prefix web run build` pass locally
+- [ ] `npm --prefix web run lint`, `npm --prefix web run lint:rules` and `npm --prefix web run build` pass locally
 
 ## Review checklist
 

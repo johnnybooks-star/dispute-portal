@@ -12,7 +12,7 @@ Kubernetes (Helm), Terraform on AWS, GitHub Actions and OpenTelemetry.
 ## Getting started
 
 You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (version pinned in `global.json`) and
-Node.js 22.12 or later (`.nvmrc`).
+Node.js 22 (CI uses the exact version in `.nvmrc`; 22.12 or later works locally).
 
 ```bash
 dotnet build DisputePortal.slnx
@@ -49,11 +49,13 @@ Each control links to where it is implemented and how it is proven.
 
 | Control | Implementation | Proof |
 |---|---|---|
-| Domain has no dependencies; Application depends only on Domain | [`src/Disputes`](src/Disputes) | [`DependencyRuleTests`](tests/Architecture.Tests/DependencyRuleTests.cs) |
-| No commercially licensed or untrusted packages, including transitive ones | [`Directory.Packages.props`](Directory.Packages.props), lock files | [`LicenceHygieneTests`](tests/Architecture.Tests/LicenceHygieneTests.cs) |
-| No `dangerouslySetInnerHTML`, `eval` or `javascript:` URLs in the front end | [`web/.oxlintrc.json`](web/.oxlintrc.json) | Lint step in [CI](.github/workflows/ci.yml) |
-| Reproducible builds | `global.json`, central package versions, committed lock files | Locked-mode restore in [CI](.github/workflows/ci.yml) |
-| No secrets in the repository | `.gitignore`, `.env.example` | gitleaks in [CI](.github/workflows/ci.yml) |
+| Domain has no dependencies; Application depends only on Domain | [`src/Disputes`](src/Disputes) | [`DependencyRuleTests`](tests/Architecture.Tests/DependencyRuleTests.cs) checks lock files and compiled assemblies |
+| Packages excluded by [ADR-0015](docs/adr/0015-licence-hygiene.md), and their extensions, never enter the .NET build, directly or transitively | [`Directory.Packages.props`](Directory.Packages.props), lock files | [`LicenceHygieneTests`](tests/Architecture.Tests/LicenceHygieneTests.cs) |
+| No `dangerouslySetInnerHTML`, `eval`, `new Function`, string timers or `javascript:` URLs in the front end | [`web/.oxlintrc.json`](web/.oxlintrc.json) | `npm run lint:rules` proves each rule fires on [a fixture](web/lint-fixtures/banned-patterns.tsx) |
+| No dependencies with known vulnerabilities | NuGet audit in [`Directory.Build.props`](Directory.Build.props) (moderate and above); `npm audit` (high and above) | Restore and audit steps in [CI](.github/workflows/ci.yml) |
+| Packages come only from nuget.org; npm install scripts are disabled | [`nuget.config`](nuget.config), [`web/.npmrc`](web/.npmrc) | Restore and install in [CI](.github/workflows/ci.yml) |
+| Reproducible builds | SDK, analyser rules and Node.js pinned; central package versions; committed lock files | Locked-mode restore in [CI](.github/workflows/ci.yml) |
+| No secrets in the repository | `.gitignore`, `.env.example` | gitleaks over full history in [CI](.github/workflows/ci.yml), binary verified by a pinned hash |
 
 ## Decisions
 

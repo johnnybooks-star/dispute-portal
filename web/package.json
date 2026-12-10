@@ -10,7 +10,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
-    "lint": "oxlint --deny-warnings",
+    "lint": "oxlint --deny-warnings src scripts vite.config.ts",
+    "lint:rules": "node scripts/verify-lint-rules.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

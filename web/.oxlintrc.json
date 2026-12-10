@@ -1,10 +1,18 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["react", "typescript", "oxc"],
+
+  // Browser globals (window, setTimeout, ...) must be known for rules such as no-implied-eval to recognise them.
+  "env": {
+    "browser": true,
+    "es2024": true
+  },
+
   "rules": {
     "react/rules-of-hooks": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true }],
 
+    // Security rules: block the usual ways of running untrusted strings as code or markup (XSS).
     "react/no-danger": "error",
     "react/no-danger-with-children": "error",
     "react/jsx-no-script-url": "error",
