@@ -10,16 +10,21 @@ internal static class AuditChain
 
     public static readonly DateTimeOffset Start = new(2026, 12, 10, 10, 0, 0, TimeSpan.FromHours(2));
 
-    /// <summary>A chain of <paramref name="length"/> linked records, numbered 1, 2, 3... like the database would.</summary>
+    /// <summary>A chain of <paramref name="length"/> linked records, with sequence numbers 1, 2, 3... like the database.</summary>
     public static List<AuditRecord> Build(int length)
     {
         var chain = new List<AuditRecord>();
         byte[]? previous = null;
 
-        for (var i = 1; i <= length; i++)
+        for (var position = 1; position <= length; position++)
         {
-            var record = Record(Start.AddMinutes(i), $"Step{i}", new Dictionary<string, string> { ["step"] = $"{i}" }, previous);
-            SetProperty(record, nameof(AuditRecord.Seq), (long)i);
+            var record = Record(
+                Start.AddMinutes(position),
+                $"Step{position}",
+                new Dictionary<string, string> { ["step"] = $"{position}" },
+                position,
+                previous);
+            SetProperty(record, nameof(AuditRecord.Seq), (long)position);
             chain.Add(record);
             previous = record.Hash;
         }
@@ -31,16 +36,14 @@ internal static class AuditChain
         DateTimeOffset occurredAt,
         string action = "DisputeSubmitted",
         IReadOnlyDictionary<string, string>? data = null,
-        byte[]? prevHash = null) =>
+        int position = 1,
+        byte[]? prevHash = null,
+        string traceId = "") =>
         AuditRecord.Create(
-            occurredAt,
-            actorType: "Client",
-            actorId: "client-123",
-            action: action,
-            entityType: "Dispute",
-            entityId: DisputeId,
-            data: data ?? new Dictionary<string, string>(),
-            prevHash: prevHash);
+            new AuditEntry(occurredAt, "Client", "client-123", action, "Dispute", DisputeId,
+                data ?? new Dictionary<string, string>(), traceId),
+            position,
+            prevHash);
 
     /// <summary>
     /// Changes a stored value without recalculating the hash, the way someone editing the row with SQL would.

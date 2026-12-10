@@ -8,10 +8,24 @@ internal sealed class DisputeConfiguration : IEntityTypeConfiguration<Dispute>
 {
     public void Configure(EntityTypeBuilder<Dispute> builder)
     {
+        // The database checks the rules a row must always satisfy, so even a direct SQL update by the application's
+        // role cannot store a state the domain could never produce.
         builder.ToTable("disputes", table =>
         {
             table.HasCheckConstraint("ck_disputes_description_length", $"char_length(description) <= {Dispute.MaxDescriptionLength}");
             table.HasCheckConstraint("ck_disputes_amount_positive", "disputed_amount_minor > 0");
+            table.HasCheckConstraint("ck_disputes_currency", "currency ~ '^[A-Z]{3}$'");
+            table.HasCheckConstraint("ck_disputes_version", "version >= 0");
+            table.HasCheckConstraint("ck_disputes_status", $"status IN ({SqlList<DisputeStatus>()})");
+            table.HasCheckConstraint("ck_disputes_reason", $"reason IN ({SqlList<DisputeReason>()})");
+            table.HasCheckConstraint("ck_disputes_outcome", $"outcome IS NULL OR outcome IN ({SqlList<DisputeOutcome>()})");
+
+            // Four eyes: whoever approves or rejects a credit is never the agent who asked for it, and a dispute can
+            // only wait for approval once someone has asked.
+            table.HasCheckConstraint("ck_disputes_four_eyes",
+                "approval_decided_by IS NULL OR approval_decided_by <> approval_requested_by");
+            table.HasCheckConstraint("ck_disputes_pending_approval_has_requester",
+                "status <> 'PendingApproval' OR approval_requested_by IS NOT NULL");
         });
 
         builder.HasKey(d => d.Id);
@@ -76,4 +90,9 @@ internal sealed class DisputeConfiguration : IEntityTypeConfiguration<Dispute>
         // The covering index for the client's dispute lists is created in SQL in the migration, because it includes
         // a column of the money value object.
     }
+
+    /// <summary>The enum's names as a quoted SQL list, for example 'Submitted', 'InReview'.</summary>
+    private static string SqlList<TEnum>()
+        where TEnum : struct, Enum =>
+        string.Join(", ", Enum.GetNames<TEnum>().Select(name => $"'{name}'"));
 }

@@ -1,0 +1,90 @@
+{
+  "description": "Audit chain test vectors. Each record's canonical JSON and SHA-256 chain hash, computed independently of the .NET code. Both AuditHashVectorTests and verify-audit-vectors.py must reproduce every value.",
+  "records": [
+    {
+      "action": "DisputeSubmitted",
+      "actorId": "0193f1a2-0000-7000-8000-000000000001",
+      "actorType": "Client",
+      "data": {
+        "reason": "DuplicateCharge",
+        "amountMinor": "25000",
+        "currency": "ZAR",
+        "slaDueAt": "2027-01-11T08:00:00.0000000+00:00",
+        "eventId": "0193b6a0-0001-7000-8000-000000000001"
+      },
+      "entityId": "0193b6a0-0000-7000-8000-000000000001",
+      "entityType": "Dispute",
+      "occurredAt": "2026-12-10T08:00:00.000000Z",
+      "position": 1,
+      "traceId": "",
+      "prevHash": null,
+      "canonical": "{\"action\":\"DisputeSubmitted\",\"actorId\":\"0193f1a2-0000-7000-8000-000000000001\",\"actorType\":\"Client\",\"data\":{\"amountMinor\":\"25000\",\"currency\":\"ZAR\",\"eventId\":\"0193b6a0-0001-7000-8000-000000000001\",\"reason\":\"DuplicateCharge\",\"slaDueAt\":\"2027-01-11T08:00:00.0000000+00:00\"},\"entityId\":\"0193b6a0-0000-7000-8000-000000000001\",\"entityType\":\"Dispute\",\"occurredAt\":\"2026-12-10T08:00:00.000000Z\",\"position\":1,\"traceId\":\"\"}",
+      "hash": "d521dc136aa5d9d18b3721a66b2d1cdf973f7296591be00f898672e1960c7864"
+    },
+    {
+      "action": "InformationRequested",
+      "actorId": "0193f1a2-0000-7000-8000-0000000000a1",
+      "actorType": "Agent",
+      "data": {
+        "question": "sha256:7e3a35e2375ed07866289ccfb7fe445d5f282312a8c00168ba4b4b1e1ee080fd",
+        "dueAt": "2026-12-17T08:00:00.0000000+00:00",
+        "eventId": "0193b6a0-0002-7000-8000-000000000001"
+      },
+      "entityId": "0193b6a0-0000-7000-8000-000000000001",
+      "entityType": "Dispute",
+      "occurredAt": "2026-12-10T09:30:15.123456Z",
+      "position": 2,
+      "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "prevHash": "d521dc136aa5d9d18b3721a66b2d1cdf973f7296591be00f898672e1960c7864",
+      "canonical": "{\"action\":\"InformationRequested\",\"actorId\":\"0193f1a2-0000-7000-8000-0000000000a1\",\"actorType\":\"Agent\",\"data\":{\"dueAt\":\"2026-12-17T08:00:00.0000000+00:00\",\"eventId\":\"0193b6a0-0002-7000-8000-000000000001\",\"question\":\"sha256:7e3a35e2375ed07866289ccfb7fe445d5f282312a8c00168ba4b4b1e1ee080fd\"},\"entityId\":\"0193b6a0-0000-7000-8000-000000000001\",\"entityType\":\"Dispute\",\"occurredAt\":\"2026-12-10T09:30:15.123456Z\",\"position\":2,\"traceId\":\"4bf92f3577b34da6a3ce929d0e0e4736\"}",
+      "hash": "55be53f8a84084f6b7e076707a16e5c4962f4a61ddb82e93d3b831e3e3a979fe"
+    },
+    {
+      "action": "CharacterCheck",
+      "actorId": "system",
+      "actorType": "System",
+      "data": {
+        "apostrophe": "Sipho's case",
+        "ampersand": "R&D <team>",
+        "accent": "M\u00f4re, Kgotso",
+        "emoji": "\ud83d\ude42",
+        "newline": "line one\nline two",
+        "tab": "a\tb",
+        "quote": "say \"yes\"",
+        "backslash": "C:\\temp",
+        "control": "\u0001",
+        "delete": "\u007f",
+        "plus": "+27",
+        "B": "upper case first",
+        "a": "lower a",
+        "b": "lower b"
+      },
+      "entityId": "0193b6a0-0000-7000-8000-000000000001",
+      "entityType": "Dispute",
+      "occurredAt": "2026-12-10T10:00:00.000001Z",
+      "position": 3,
+      "traceId": "00f067aa0ba902b700f067aa0ba902b7",
+      "prevHash": "55be53f8a84084f6b7e076707a16e5c4962f4a61ddb82e93d3b831e3e3a979fe",
+      "canonical": "{\"action\":\"CharacterCheck\",\"actorId\":\"system\",\"actorType\":\"System\",\"data\":{\"B\":\"upper case first\",\"a\":\"lower a\",\"accent\":\"M\u00f4re, Kgotso\",\"ampersand\":\"R&D <team>\",\"apostrophe\":\"Sipho's case\",\"b\":\"lower b\",\"backslash\":\"C:\\\\temp\",\"control\":\"\\u0001\",\"delete\":\"\u007f\",\"emoji\":\"\ud83d\ude42\",\"newline\":\"line one\\nline two\",\"plus\":\"+27\",\"quote\":\"say \\\"yes\\\"\",\"tab\":\"a\\tb\"},\"entityId\":\"0193b6a0-0000-7000-8000-000000000001\",\"entityType\":\"Dispute\",\"occurredAt\":\"2026-12-10T10:00:00.000001Z\",\"position\":3,\"traceId\":\"00f067aa0ba902b700f067aa0ba902b7\"}",
+      "hash": "d695e15a665d28de5e610f8b625c66bf7a9fd951d2215e5b17a41ca8cbfd81dd"
+    },
+    {
+      "action": "DisputeClosed",
+      "actorId": "resolution-saga",
+      "actorType": "System",
+      "data": {
+        "outcome": "Refunded",
+        "from": "Upheld",
+        "to": "Closed"
+      },
+      "entityId": "0193b6a0-0000-7000-8000-000000000001",
+      "entityType": "Dispute",
+      "occurredAt": "2026-12-24T23:59:59.999999Z",
+      "position": 4,
+      "traceId": "4bf92f3577b34da6a3ce929d0e0e4737",
+      "prevHash": "d695e15a665d28de5e610f8b625c66bf7a9fd951d2215e5b17a41ca8cbfd81dd",
+      "canonical": "{\"action\":\"DisputeClosed\",\"actorId\":\"resolution-saga\",\"actorType\":\"System\",\"data\":{\"from\":\"Upheld\",\"outcome\":\"Refunded\",\"to\":\"Closed\"},\"entityId\":\"0193b6a0-0000-7000-8000-000000000001\",\"entityType\":\"Dispute\",\"occurredAt\":\"2026-12-24T23:59:59.999999Z\",\"position\":4,\"traceId\":\"4bf92f3577b34da6a3ce929d0e0e4737\"}",
+      "hash": "70c0bf1905aaa2d1b2d59f3b49ad4762292c03db8fafacaa8d56ed05ddb82c9a"
+    }
+  ]
+}

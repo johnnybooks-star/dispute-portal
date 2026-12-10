@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(DisputesDbContext))]
-    [Migration("20261210213927_InitialSchema")]
+    [Migration("20261210224309_InitialSchema")]
     partial class InitialSchema
     {
         /// <inheritdoc />
@@ -76,17 +76,36 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("occurred_at");
 
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
                     b.Property<byte[]>("PrevHash")
                         .HasColumnType("bytea")
                         .HasColumnName("prev_hash");
 
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at")
+                        .HasDefaultValueSql("clock_timestamp()");
+
+                    b.Property<string>("TraceId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("trace_id");
+
                     b.HasKey("Seq")
                         .HasName("pk_audit_records");
 
-                    b.HasIndex("EntityId", "Seq")
-                        .HasDatabaseName("ix_audit_records_entity_id_seq");
+                    b.HasIndex("EntityId", "Position")
+                        .IsUnique()
+                        .HasDatabaseName("ux_audit_records_chain_position");
 
-                    b.ToTable("audit_records", "disputes");
+                    b.ToTable("audit_records", "disputes", t =>
+                        {
+                            t.HasCheckConstraint("ck_audit_records_position", "position >= 1");
+                        });
                 });
 
             modelBuilder.Entity("DisputePortal.Disputes.Domain.Dispute", b =>
@@ -100,6 +119,18 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset?>("AppealedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("appealed_at");
+
+                    b.Property<Guid?>("ApprovalDecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_decided_by");
+
+                    b.Property<Guid?>("ApprovalRequestedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_requested_by");
 
                     b.Property<Guid?>("AssignedAgentId")
                         .HasColumnType("uuid")
@@ -238,7 +269,7 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
                     b.HasIndex("TransactionId")
                         .IsUnique()
                         .HasDatabaseName("ux_disputes_open_per_transaction")
-                        .HasFilter("status NOT IN ('Declined', 'Withdrawn', 'Closed')");
+                        .HasFilter("status NOT IN ('Withdrawn', 'Closed')");
 
                     b.HasIndex(new[] { "SlaDueAt" }, "Queue")
                         .HasDatabaseName("ix_disputes_queue")
@@ -246,13 +277,27 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
 
                     b.HasIndex(new[] { "SlaDueAt" }, "SlaSweeper")
                         .HasDatabaseName("ix_disputes_sla_open")
-                        .HasFilter("status NOT IN ('Declined', 'Withdrawn', 'Closed')");
+                        .HasFilter("status NOT IN ('Withdrawn', 'Closed')");
 
                     b.ToTable("disputes", "disputes", t =>
                         {
                             t.HasCheckConstraint("ck_disputes_amount_positive", "disputed_amount_minor > 0");
 
+                            t.HasCheckConstraint("ck_disputes_currency", "currency ~ '^[A-Z]{3}$'");
+
                             t.HasCheckConstraint("ck_disputes_description_length", "char_length(description) <= 2000");
+
+                            t.HasCheckConstraint("ck_disputes_four_eyes", "approval_decided_by IS NULL OR approval_decided_by <> approval_requested_by");
+
+                            t.HasCheckConstraint("ck_disputes_outcome", "outcome IS NULL OR outcome IN ('Refunded', 'Reversed', 'Declined', 'Withdrawn')");
+
+                            t.HasCheckConstraint("ck_disputes_pending_approval_has_requester", "status <> 'PendingApproval' OR approval_requested_by IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_disputes_reason", "reason IN ('UnauthorisedOrFraud', 'DuplicateCharge', 'IncorrectAmount', 'GoodsOrServicesNotReceived', 'CancelledRecurringStillCharged', 'CashNotDispensed')");
+
+                            t.HasCheckConstraint("ck_disputes_status", "status IN ('Submitted', 'InReview', 'AwaitingClientInfo', 'PendingApproval', 'Upheld', 'Declined', 'Appealed', 'Withdrawn', 'Closed')");
+
+                            t.HasCheckConstraint("ck_disputes_version", "version >= 0");
                         });
                 });
 

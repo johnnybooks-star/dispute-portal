@@ -255,7 +255,7 @@ public sealed class Dispute
         EnsureFourEyes(supervisorId);
         var text = RequireText(reason, MaxNoteLength, nameof(reason));
         TransitionTo(DisputeStatus.Declined, DisputeEventTypes.CreditRejected, Actor.Supervisor(supervisorId), now,
-            new() { ["reason"] = text });
+            new() { ["explanation"] = text });
         ApprovalDecidedBy = supervisorId;
         MarkDeclined(AssignedAgentId, now);
     }
@@ -267,7 +267,8 @@ public sealed class Dispute
         EnsureAllowedFrom(Status == DisputeStatus.InReview, DisputeStatus.Declined);
         EnsureAssignedTo(agentId);
         var text = RequireText(reason, MaxNoteLength, nameof(reason));
-        TransitionTo(DisputeStatus.Declined, DisputeEventTypes.Declined, Actor.Agent(agentId), now, new() { ["reason"] = text });
+        TransitionTo(DisputeStatus.Declined, DisputeEventTypes.Declined, Actor.Agent(agentId), now,
+            new() { ["explanation"] = text });
         MarkDeclined(agentId, now);
     }
 

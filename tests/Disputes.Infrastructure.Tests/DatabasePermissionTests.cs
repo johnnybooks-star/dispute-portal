@@ -1,0 +1,188 @@
+using DisputePortal.Disputes.Domain;
+using Npgsql;
+using static DisputePortal.Disputes.Infrastructure.Tests.TestDisputes;
+
+namespace DisputePortal.Disputes.Infrastructure.Tests;
+
+/// <summary>
+/// What the database itself refuses. The application role gets only the rights its work needs, and the history is
+/// append-only for everyone, including the schema owner.
+/// </summary>
+public sealed class DatabasePermissionTests(PostgresDatabase database)
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData("UPDATE disputes.audit_records SET actor_id = 'someone-else' WHERE entity_id = @id")]
+    [InlineData("DELETE FROM disputes.audit_records WHERE entity_id = @id")]
+    [InlineData("TRUNCATE disputes.audit_records")]
+    public async Task Nobody_can_change_or_remove_the_audit_trail_not_even_the_owner(string sql)
+    {
+        var dispute = await LodgeAsync();
+
+        var refused = await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsync(sql, asOwner: true, Id(dispute.Id)));
+
+        refused.SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
+        refused.MessageText.ShouldContain("append-only");
+    }
+
+    [Theory]
+    [InlineData("UPDATE disputes.dispute_events SET actor_id = 'someone-else' WHERE dispute_id = @id")]
+    [InlineData("DELETE FROM disputes.dispute_events WHERE dispute_id = @id")]
+    [InlineData("TRUNCATE disputes.dispute_events")]
+    [InlineData("TRUNCATE disputes.dispute_events_default")]
+    public async Task Nobody_can_change_or_remove_the_timeline_not_even_the_owner(string sql)
+    {
+        var dispute = await LodgeAsync();
+
+        var refused = await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsync(sql, asOwner: true, Id(dispute.Id)));
+
+        refused.SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
+        refused.MessageText.ShouldContain("append-only");
+    }
+
+    [Fact]
+    public async Task Each_monthly_timeline_partition_refuses_truncation_on_its_own()
+    {
+        // Statement triggers are not inherited by partitions, so each one must carry its own.
+        var dispute = await LodgeAsync();
+        var partition = $"disputes.dispute_events_{dispute.Events[0].OccurredAt.UtcDateTime:yyyy_MM}";
+
+        var refused = await Should.ThrowAsync<PostgresException>(() =>
+            database.ExecuteAsync($"TRUNCATE {partition}", asOwner: true));
+
+        refused.SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    [Fact]
+    public async Task The_application_login_is_not_a_superuser()
+    {
+        (await database.ScalarAsync<bool>("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("DELETE FROM disputes.disputes WHERE id = @id")]
+    [InlineData("UPDATE disputes.dispute_events SET actor_id = 'someone-else' WHERE dispute_id = @id")]
+    [InlineData("DELETE FROM disputes.dispute_events WHERE dispute_id = @id")]
+    [InlineData("UPDATE disputes.audit_records SET actor_id = 'someone-else' WHERE entity_id = @id")]
+    [InlineData("DELETE FROM disputes.audit_records WHERE entity_id = @id")]
+    [InlineData("TRUNCATE disputes.disputes")]
+    public async Task The_application_cannot_delete_disputes_or_rewrite_history(string sql)
+    {
+        var dispute = await LodgeAsync();
+
+        (await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsync(sql, parameters: [Id(dispute.Id)])))
+            .SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    [Theory]
+    [InlineData("customer_id = gen_random_uuid()")]
+    [InlineData("reference = 'DSP-2026-999999'")]
+    [InlineData("transaction_id = 'TXN-OTHER'")]
+    [InlineData("disputed_amount_minor = 1")]
+    [InlineData("created_at = now()")]
+    [InlineData("transaction_snapshot = '{}'")]
+    public async Task The_application_cannot_change_whose_dispute_it_is_what_was_disputed_or_when(string change)
+    {
+        var dispute = await LodgeAsync();
+
+        (await Should.ThrowAsync<PostgresException>(() =>
+                database.ExecuteAsync($"UPDATE disputes.disputes SET {change} WHERE id = @id", parameters: [Id(dispute.Id)])))
+            .SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    [Fact]
+    public async Task The_database_refuses_a_status_the_business_rules_do_not_know()
+    {
+        var dispute = await LodgeAsync();
+
+        var refused = await Should.ThrowAsync<PostgresException>(() =>
+            database.ExecuteAsync("UPDATE disputes.disputes SET status = 'Approved' WHERE id = @id", parameters: [Id(dispute.Id)]));
+
+        refused.SqlState.ShouldBe(PostgresErrorCodes.CheckViolation);
+        refused.ConstraintName.ShouldBe("ck_disputes_status");
+    }
+
+    [Fact]
+    public async Task The_database_refuses_a_credit_decided_by_the_agent_who_asked_for_it()
+    {
+        var dispute = await LodgeAsync();
+
+        var refused = await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsync(
+            "UPDATE disputes.disputes SET approval_requested_by = @agent, approval_decided_by = @agent WHERE id = @id",
+            parameters: [Id(dispute.Id), new NpgsqlParameter("agent", AgentLerato)]));
+
+        refused.SqlState.ShouldBe(PostgresErrorCodes.CheckViolation);
+        refused.ConstraintName.ShouldBe("ck_disputes_four_eyes");
+    }
+
+    [Fact]
+    public async Task A_dispute_cannot_wait_for_approval_that_nobody_asked_for()
+    {
+        var dispute = await LodgeAsync();
+
+        var refused = await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsync(
+            "UPDATE disputes.disputes SET status = 'PendingApproval' WHERE id = @id", parameters: [Id(dispute.Id)]));
+
+        refused.ConstraintName.ShouldBe("ck_disputes_pending_approval_has_requester");
+    }
+
+    [Theory]
+    [InlineData("CREATE TABLE disputes.shadow (id int)")]
+    [InlineData("ALTER TABLE disputes.audit_records DISABLE TRIGGER audit_records_append_only")]
+    [InlineData("DROP TABLE disputes.dispute_events_default")]
+    [InlineData("SELECT disputes.create_dispute_event_partitions(1)")]
+    public async Task The_application_cannot_change_the_schema_or_run_maintenance(string sql)
+    {
+        var refused = await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsync(sql));
+
+        refused.SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    [Fact]
+    public async Task The_maintenance_role_can_run_partition_maintenance()
+    {
+        await database.ExecuteAsync(
+            """
+            SET ROLE disputes_maintenance;
+            SELECT disputes.create_dispute_event_partitions(1);
+            RESET ROLE;
+            """,
+            asOwner: true);
+    }
+
+    [Fact]
+    public async Task The_application_can_do_its_normal_work()
+    {
+        // The counterpart to the refusals above: every change a dispute goes through is allowed.
+        var dispute = await LodgeAsync();
+        await using (var context = database.CreateContext())
+        {
+            var loaded = context.Disputes.Single(d => d.Id == dispute.Id);
+            loaded.Claim(AgentLerato, Now);
+            loaded.Uphold(AgentLerato, Policy, Now);
+            await context.SaveChangesAsync(Token);
+        }
+
+        await using (var context = database.CreateContext())
+        {
+            var loaded = context.Disputes.Single(d => d.Id == dispute.Id);
+            loaded.ApproveCredit(SupervisorJohan, Now);
+            loaded.CompleteResolution(DisputeOutcome.Refunded, Now);
+            await context.SaveChangesAsync(Token);
+        }
+
+        await using var check = database.CreateContext();
+        check.Disputes.Single(d => d.Id == dispute.Id).Status.ShouldBe(DisputeStatus.Closed);
+    }
+
+    private async Task<Dispute> LodgeAsync()
+    {
+        // R7,500: above the approval threshold, so the normal-work test goes through four eyes.
+        var dispute = New(cents: 750_000);
+        await using var context = database.CreateContext();
+        context.Disputes.Add(dispute);
+        await context.SaveChangesAsync(Token);
+        return dispute;
+    }
+}

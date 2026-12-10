@@ -35,8 +35,16 @@ public sealed class DisputeEvent
 
     public DateTimeOffset OccurredAt { get; private set; }
 
-    /// <summary>Event details as text values, for example the reason a dispute was declined.</summary>
+    /// <summary>Event details as text values, for example the explanation given when a dispute was declined.</summary>
     public IReadOnlyDictionary<string, string> Data { get; private set; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Keys in <see cref="Data"/> that hold text a person wrote: a question, an answer, an explanation or the grounds
+    /// for an appeal. It can contain personal information, so the permanent audit trail keeps a fingerprint of it, not
+    /// the text itself; the text stays in the timeline, which can be archived and deleted when retention ends.
+    /// </summary>
+    public static IReadOnlySet<string> FreeTextKeys { get; } =
+        new HashSet<string>(StringComparer.Ordinal) { "question", "answer", "explanation", "grounds" };
 
     /// <summary>Schema version of <see cref="Data"/>, so older events can still be read after the shape changes.</summary>
     public short SchemaVersion { get; private set; } = 1;

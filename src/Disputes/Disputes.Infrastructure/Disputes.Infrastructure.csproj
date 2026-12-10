@@ -1,11 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Infrastructure adapters for the disputes module: persistence, messaging, core banking client, file storage and caching. -->
+  <!-- Infrastructure adapters for the disputes module. Today: PostgreSQL persistence and the audit trail. -->
 
   <ItemGroup>
     <PackageReference Include="EFCore.NamingConventions" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <!-- Only needed by the dotnet-ef tool at design time; not shipped with the application. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="DisputePortal.Disputes.Infrastructure.Tests" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text.Json;
+using System.Text;
 
 namespace DisputePortal.BuildingBlocks.Auditing;
 
@@ -21,50 +21,68 @@ public static class AuditHash
     }
 
     /// <summary>
-    /// The record as JSON with properties in alphabetical order and no whitespace. The same record always produces the
-    /// same bytes, even after a round trip through PostgreSQL's jsonb type, which reorders keys.
+    /// The record as canonical JSON, encoded as UTF-8: properties in alphabetical order, no whitespace, and strings
+    /// escaped the way RFC 8785 (JSON Canonicalization Scheme) does it. The same record always produces the same
+    /// bytes, even after a round trip through PostgreSQL's jsonb type, which reorders keys.
     /// </summary>
     /// <remarks>
-    /// This format is part of every stored hash. Changing it, even reordering two properties, makes every existing
-    /// chain fail verification, so <c>AuditHashTests</c> pins it to a known value.
+    /// This format is part of every stored hash, so it must never change. It is deliberately independent of any JSON
+    /// library's defaults, and an auditor can reproduce it with standard tools: in Python,
+    /// <c>json.dumps(record, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")</c>.
+    /// The test vectors in tests/BuildingBlocks.Tests/Auditing are checked by both implementations in CI.
     /// </remarks>
     public static byte[] CanonicalJson(AuditRecord record)
     {
         ArgumentNullException.ThrowIfNull(record);
-        using var stream = new MemoryStream();
-        using (var json = new Utf8JsonWriter(stream))
+        var json = new StringBuilder(256);
+
+        json.Append('{');
+        AppendProperty(json, "action", record.Action).Append(',');
+        AppendProperty(json, "actorId", record.ActorId).Append(',');
+        AppendProperty(json, "actorType", record.ActorType).Append(',');
+
+        json.Append("\"data\":{");
+        var first = true;
+        foreach (var (key, value) in record.Data.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            json.WriteStartObject();
-            json.WriteString("action", record.Action);
-            json.WriteString("actorId", record.ActorId);
-            json.WriteString("actorType", record.ActorType);
-            json.WriteStartObject("data");
-            foreach (var (key, value) in record.Data.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            if (!first)
             {
-                json.WriteString(key, value);
+                json.Append(',');
             }
 
-            json.WriteEndObject();
-            json.WriteString("entityId", record.EntityId.ToString("D"));
-            json.WriteString("entityType", record.EntityType);
-            json.WriteString("occurredAt", record.OccurredAt.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture));
-            json.WriteEndObject();
+            AppendProperty(json, key, value);
+            first = false;
         }
 
-        return stream.ToArray();
+        json.Append("},");
+        AppendProperty(json, "entityId", record.EntityId.ToString("D")).Append(',');
+        AppendProperty(json, "entityType", record.EntityType).Append(',');
+        AppendProperty(json, "occurredAt",
+            record.OccurredAt.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture)).Append(',');
+        json.Append("\"position\":").Append(record.Position.ToString(CultureInfo.InvariantCulture)).Append(',');
+        AppendProperty(json, "traceId", record.TraceId);
+        json.Append('}');
+
+        return Encoding.UTF8.GetBytes(json.ToString());
     }
 
     /// <summary>
-    /// Checks one entity's chain, given in order. Reports the first record whose content was changed or whose link to
-    /// the previous record is broken (for example because a record was deleted or inserted).
+    /// Checks one entity's chain, given in order. Reports the first record whose content was changed, whose position
+    /// is out of sequence, or whose link to the previous record is broken (for example because a record was deleted).
     /// </summary>
     public static AuditVerification Verify(IReadOnlyList<AuditRecord> chain)
     {
         ArgumentNullException.ThrowIfNull(chain);
         byte[]? expectedPrevious = null;
+        var expectedPosition = 1;
 
         foreach (var record in chain)
         {
+            if (record.Position != expectedPosition)
+            {
+                return AuditVerification.Broken(record.Seq, "The record is out of sequence in its chain.");
+            }
+
             if (!SameBytes(record.PrevHash, expectedPrevious))
             {
                 return AuditVerification.Broken(record.Seq, "The link to the previous record does not match.");
@@ -76,9 +94,60 @@ public static class AuditHash
             }
 
             expectedPrevious = record.Hash;
+            expectedPosition++;
         }
 
         return AuditVerification.Intact;
+    }
+
+    private static StringBuilder AppendProperty(StringBuilder json, string name, string value)
+    {
+        AppendString(json, name);
+        json.Append(':');
+        AppendString(json, value);
+        return json;
+    }
+
+    // RFC 8785 string escaping: only the quotation mark, the backslash and control characters are escaped, using the
+    // short forms where JSON has them. Every other character, including non-ASCII, is written as itself.
+    private static void AppendString(StringBuilder json, string value)
+    {
+        json.Append('"');
+        foreach (var c in value)
+        {
+            switch (c)
+            {
+                case '"':
+                    json.Append("\\\"");
+                    break;
+                case '\\':
+                    json.Append("\\\\");
+                    break;
+                case '\b':
+                    json.Append("\\b");
+                    break;
+                case '\f':
+                    json.Append("\\f");
+                    break;
+                case '\n':
+                    json.Append("\\n");
+                    break;
+                case '\r':
+                    json.Append("\\r");
+                    break;
+                case '\t':
+                    json.Append("\\t");
+                    break;
+                case < ' ':
+                    json.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                    break;
+                default:
+                    json.Append(c);
+                    break;
+            }
+        }
+
+        json.Append('"');
     }
 
     private static bool SameBytes(byte[]? left, byte[]? right) =>

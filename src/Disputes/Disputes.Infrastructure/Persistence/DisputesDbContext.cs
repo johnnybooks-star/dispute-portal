@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using DisputePortal.BuildingBlocks.Auditing;
 using DisputePortal.Disputes.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -6,9 +9,13 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence;
 
 /// <summary>
 /// The disputes database. Saving changes also writes the audit trail: every new timeline event gets an audit record,
-/// chained to the dispute's previous record, in the same transaction. No code path can change a dispute without
-/// auditing it.
+/// chained to the dispute's previous record, in the same transaction.
 /// </summary>
+/// <remarks>
+/// Changes made through tracked entities are always audited. Set-based updates (ExecuteUpdate, ExecuteDelete) and raw
+/// SQL would bypass that, so an architecture test bans them in the source code, and the timeline and audit sets are
+/// internal to this assembly.
+/// </remarks>
 public sealed class DisputesDbContext(DbContextOptions<DisputesDbContext> options) : DbContext(options)
 {
     /// <summary>The module's PostgreSQL schema. Keeps its tables separate from other modules sharing a database.</summary>
@@ -17,16 +24,34 @@ public sealed class DisputesDbContext(DbContextOptions<DisputesDbContext> option
     /// <summary>Database role granted to the running application. Created by the first migration.</summary>
     public const string AppRole = "disputes_app";
 
+    /// <summary>Database role allowed to run partition maintenance. Created by the first migration.</summary>
+    public const string MaintenanceRole = "disputes_maintenance";
+
     public DbSet<Dispute> Disputes => Set<Dispute>();
 
-    public DbSet<DisputeEvent> DisputeEvents => Set<DisputeEvent>();
+    internal DbSet<DisputeEvent> DisputeEvents => Set<DisputeEvent>();
 
-    public DbSet<AuditRecord> AuditRecords => Set<AuditRecord>();
+    internal DbSet<AuditRecord> AuditRecords => Set<AuditRecord>();
 
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
-        await AddAuditRecordsAsync(cancellationToken);
-        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        var auditRecords = await AddAuditRecordsAsync(cancellationToken);
+        try
+        {
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+        catch
+        {
+            // Nothing was written. Forget the audit records prepared for this attempt, so a retry (after the caller has
+            // reloaded the dispute) builds the chain again from what the database actually holds, and no event is
+            // audited twice.
+            foreach (var record in auditRecords)
+            {
+                Entry(record).State = EntityState.Detached;
+            }
+
+            throw;
+        }
     }
 
     /// <summary>Not supported: the audit trail is written with an asynchronous query, so always use SaveChangesAsync.</summary>
@@ -46,8 +71,9 @@ public sealed class DisputesDbContext(DbContextOptions<DisputesDbContext> option
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(DisputesDbContext).Assembly);
     }
 
-    private async Task AddAuditRecordsAsync(CancellationToken cancellationToken)
+    private async Task<List<AuditRecord>> AddAuditRecordsAsync(CancellationToken cancellationToken)
     {
+        var added = new List<AuditRecord>();
         var changedDisputes = ChangeTracker.Entries<Dispute>()
             .Where(entry => entry.State is EntityState.Added or EntityState.Modified)
             .ToList();
@@ -64,31 +90,63 @@ public sealed class DisputesDbContext(DbContextOptions<DisputesDbContext> option
             }
 
             // A new dispute has no history yet. For an existing one, the chain continues from its latest record. Two
-            // concurrent writers cannot fork the chain: the dispute's version check makes one of them fail and roll back.
-            var previousHash = entry.State == EntityState.Added
+            // concurrent writers cannot fork the chain: the dispute's version check makes one of them fail, and the
+            // database allows each position in a chain only once.
+            var latest = entry.State == EntityState.Added
                 ? null
                 : await AuditRecords
                     .Where(record => record.EntityId == dispute.Id)
-                    .OrderByDescending(record => record.Seq)
-                    .Select(record => record.Hash)
+                    .OrderByDescending(record => record.Position)
+                    .Select(record => new { record.Position, record.Hash })
                     .FirstOrDefaultAsync(cancellationToken);
+
+            var position = latest?.Position ?? 0;
+            var previousHash = latest?.Hash;
+            var traceId = Activity.Current is { } activity ? activity.TraceId.ToHexString() : string.Empty;
 
             foreach (var disputeEvent in newEvents)
             {
-                var data = new Dictionary<string, string>(disputeEvent.Data) { ["eventId"] = disputeEvent.Id.ToString() };
                 var record = AuditRecord.Create(
-                    disputeEvent.OccurredAt,
-                    disputeEvent.ActorType.ToString(),
-                    disputeEvent.ActorId,
-                    disputeEvent.Type,
-                    nameof(Dispute),
-                    dispute.Id,
-                    data,
+                    new AuditEntry(
+                        disputeEvent.OccurredAt,
+                        disputeEvent.ActorType.ToString(),
+                        disputeEvent.ActorId,
+                        disputeEvent.Type,
+                        nameof(Dispute),
+                        dispute.Id,
+                        AuditData(disputeEvent),
+                        traceId),
+                    ++position,
                     previousHash);
 
                 AuditRecords.Add(record);
+                added.Add(record);
                 previousHash = record.Hash;
             }
         }
+
+        return added;
     }
+
+    /// <summary>
+    /// The event's data for the permanent audit trail. Free text a person wrote is replaced by a fingerprint: the audit
+    /// trail still proves exactly what was said (the timeline's text must hash to it), without keeping personal
+    /// information in a table that can never be changed. The event id salts the fingerprint, so the same words in
+    /// two events give different values.
+    /// </summary>
+    private static Dictionary<string, string> AuditData(DisputeEvent disputeEvent)
+    {
+        var data = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, value) in disputeEvent.Data)
+        {
+            data[key] = DisputeEvent.FreeTextKeys.Contains(key) ? Fingerprint(disputeEvent.Id, value) : value;
+        }
+
+        data["eventId"] = disputeEvent.Id.ToString();
+        return data;
+    }
+
+    /// <summary>"sha256:" and the hex SHA-256 of "{eventId}:{text}" in UTF-8.</summary>
+    internal static string Fingerprint(Guid eventId, string text) =>
+        "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{eventId}:{text}")));
 }

@@ -16,7 +16,7 @@ public static class DisputeReferences
     {
         ArgumentNullException.ThrowIfNull(db);
         var number = await db.Database
-            .SqlQueryRaw<long>($"SELECT nextval('{DisputesDbContext.Schema}.{SequenceName}') AS \"Value\"")
+            .SqlQuery<long>($"SELECT nextval('disputes.dispute_reference_seq') AS \"Value\"")
             .SingleAsync(cancellationToken);
 
         return Format(now.ToOffset(SouthAfricanCalendar.Offset).Year, number);

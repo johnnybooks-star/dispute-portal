@@ -1,34 +1,17 @@
 using System.Security.Cryptography;
-using System.Text;
 using DisputePortal.BuildingBlocks.Auditing;
 using static DisputePortal.BuildingBlocks.Tests.Auditing.AuditChain;
 
 namespace DisputePortal.BuildingBlocks.Tests.Auditing;
 
+/// <summary>How the hash chain is built and what tampering it detects. The exact format is pinned by the vector tests.</summary>
 public sealed class AuditHashTests
 {
-    // The expected values below were produced independently (Python's hashlib over the same JSON text), so this test
-    // also shows that an auditor can verify the chain with their own tools, without our code.
-    private const string ExpectedCanonicalJson =
-        """{"action":"DisputeSubmitted","actorId":"client-123","actorType":"Client","data":{"amount":"12550","reason":"NotRecognised"},"entityId":"0193b6a0-0000-7000-8000-000000000001","entityType":"Dispute","occurredAt":"2026-12-10T08:00:00.000000Z"}""";
-
-    private const string ExpectedHash = "99de756eef3d87cb00318a7a8421218ad17010ea22ba56a520bf9f546cb0effe";
-
-    [Fact]
-    public void Canonical_format_and_hash_match_the_pinned_values()
-    {
-        // Data is added out of order on purpose: the canonical form sorts it.
-        var record = Record(Start, data: new Dictionary<string, string> { ["reason"] = "NotRecognised", ["amount"] = "12550" });
-
-        Encoding.UTF8.GetString(AuditHash.CanonicalJson(record)).ShouldBe(ExpectedCanonicalJson);
-        Convert.ToHexStringLower(record.Hash).ShouldBe(ExpectedHash);
-    }
-
     [Fact]
     public void Hash_covers_the_previous_hash_followed_by_the_content()
     {
         var first = Record(Start);
-        var second = Record(Start.AddMinutes(1), "CaseClaimed", prevHash: first.Hash);
+        var second = Record(Start.AddMinutes(1), "CaseClaimed", position: 2, prevHash: first.Hash);
 
         var expected = SHA256.HashData([.. first.Hash, .. AuditHash.CanonicalJson(second)]);
 
@@ -64,6 +47,7 @@ public sealed class AuditHashTests
     [InlineData(nameof(AuditRecord.ActorId), "someone-else")]
     [InlineData(nameof(AuditRecord.ActorType), "Agent")]
     [InlineData(nameof(AuditRecord.EntityType), "Payment")]
+    [InlineData(nameof(AuditRecord.TraceId), "4bf92f3577b34da6a3ce929d0e0e4736")]
     public void Every_text_field_is_covered_by_the_hash(string property, string newValue)
     {
         var chain = Build(1);
@@ -119,10 +103,11 @@ public sealed class AuditHashTests
     [Fact]
     public void A_forged_record_with_a_recalculated_hash_breaks_the_link_to_the_next_record()
     {
-        // A careful attacker recalculates the hash of the record they changed. The next record still holds the
+        // A careful forger recalculates the hash of the record they changed. The next record still holds the
         // original hash, so the chain breaks there instead.
         var chain = Build(5);
-        var forged = Record(chain[2].OccurredAt, chain[2].Action, new Dictionary<string, string> { ["step"] = "forged" }, chain[1].Hash);
+        var forged = Record(chain[2].OccurredAt, chain[2].Action, new Dictionary<string, string> { ["step"] = "forged" },
+            position: 3, prevHash: chain[1].Hash);
         Tamper(forged, nameof(AuditRecord.Seq), chain[2].Seq);
         chain[2] = forged;
 
@@ -132,13 +117,15 @@ public sealed class AuditHashTests
     }
 
     [Fact]
-    public void A_deleted_record_breaks_the_link_of_the_one_after_it()
+    public void A_deleted_record_is_detected_at_the_one_after_it()
     {
         var chain = Build(5);
 
         chain.RemoveAt(1);
 
-        AuditHash.Verify(chain).FirstBrokenSeq.ShouldBe(3);
+        var result = AuditHash.Verify(chain);
+        result.FirstBrokenSeq.ShouldBe(3);
+        result.Problem.ShouldBe("The record is out of sequence in its chain.");
     }
 
     [Fact]
@@ -164,9 +151,9 @@ public sealed class AuditHashTests
     [Fact]
     public void Removing_the_newest_records_cannot_be_detected_by_the_chain_alone()
     {
-        // A known limit of any hash chain: cutting off the end leaves a shorter chain that is still valid. Two other
-        // controls cover it: the database rejects deletes on the audit table, and the nightly signed fingerprint of
-        // each day's records shows how long every chain should be.
+        // A known limit of any hash chain: cutting off the end leaves a shorter chain that is still valid. The
+        // database rejects deletes on the audit table; detecting it after the fact needs a copy of each chain's latest
+        // hash kept outside the database (see ADR-0004).
         var chain = Build(5);
 
         chain.RemoveRange(3, 2);
@@ -175,10 +162,21 @@ public sealed class AuditHashTests
     }
 
     [Fact]
+    public void Only_the_first_record_in_a_chain_has_no_previous_hash()
+    {
+        var first = Record(Start);
+
+        Should.Throw<ArgumentException>(() => Record(Start, position: 2, prevHash: null));
+        Should.Throw<ArgumentException>(() => Record(Start, position: 1, prevHash: first.Hash));
+        Should.Throw<ArgumentOutOfRangeException>(() => Record(Start, position: 0));
+    }
+
+    [Fact]
     public void Arguments_are_required()
     {
         Should.Throw<ArgumentNullException>(() => AuditHash.Compute(null!));
         Should.Throw<ArgumentNullException>(() => AuditHash.CanonicalJson(null!));
         Should.Throw<ArgumentNullException>(() => AuditHash.Verify(null!));
+        Should.Throw<ArgumentNullException>(() => AuditRecord.Create(null!, 1, null));
     }
 }
