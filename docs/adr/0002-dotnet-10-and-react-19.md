@@ -24,10 +24,9 @@ The job specification asks for C# and .NET, and React, Angular or Vue with TypeS
 
 ## Decision
 
-**Back end:** .NET 10, with the SDK pinned in `global.json` (10.0.405, allowed to roll forward to newer 10.0
-feature bands).
+**Back end:** .NET 10, with the SDK pinned in `global.json` (10.0.405, allowed to roll forward to newer patches only).
 
-**Front end:** React 19, TypeScript 7 in strict mode and Vite 8, on Node.js 22 LTS.
+**Front end:** React 19, TypeScript 7 in strict mode and Vite 8, on Node.js 22 LTS (exact version in `.nvmrc`).
 
 **Tooling:**
 
@@ -39,9 +38,12 @@ feature bands).
 **Build settings** (in `Directory.Build.props` and `Directory.Packages.props`):
 
 - Warnings are treated as errors, and the recommended .NET analyser rules and `.editorconfig` style rules are
-  enforced during the build.
+  enforced during the build. The analyser rule set is pinned to .NET 10, so a newer SDK cannot fail an unchanged commit.
 - Central package management with transitive pinning gives the whole solution one version of every package.
 - Lock files are committed and CI restores in locked mode, so CI builds exactly the dependencies that were reviewed.
+- NuGet audit checks direct and transitive packages for known vulnerabilities on every restore, and `nuget.config`
+  restricts restores to nuget.org.
+- On the front end, `npm audit` runs in CI and `web/.npmrc` disables dependency install scripts.
 
 ## Consequences
 

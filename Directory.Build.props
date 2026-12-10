@@ -12,9 +12,12 @@
   </PropertyGroup>
 
   <PropertyGroup Label="Code quality">
-    <!-- Warnings fail the build, and the recommended .NET analyser rules and .editorconfig style rules are enforced. -->
+    <!--
+      Warnings fail the build, and the recommended .NET analyser rules and .editorconfig style rules are enforced.
+      The analyser rule set is pinned to .NET 10 so a newer SDK cannot introduce new failures on an unchanged commit.
+    -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <AnalysisLevel>10.0-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
   </PropertyGroup>
 
@@ -22,6 +25,13 @@
     <!-- Each project commits a packages.lock.json so every machine restores exactly the same dependency graph. -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <PropertyGroup Label="Dependency audit">
+    <!-- Restore checks direct and transitive packages against known vulnerabilities; findings fail the build. -->
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>moderate</NuGetAuditLevel>
   </PropertyGroup>
 
   <!-- On CI (GitHub Actions sets CI=true), restore fails if the lock files are out of date instead of silently updating them. -->
