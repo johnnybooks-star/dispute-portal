@@ -26,9 +26,11 @@ test: ## Run every back-end and front-end check that CI runs
 	npm --prefix web run lint:rules
 	npm --prefix web run build
 
-# Creates .env on first use with a random local database password. umask 077 makes the file readable by its owner only.
+# Creates .env on first use with random local database passwords. umask 077 makes the file readable by its owner only.
 .env:
-	@password=$$(openssl rand -hex 16) && test -n "$$password" || { echo "openssl could not generate a password" >&2; exit 1; }; \
+	@owner=$$(openssl rand -hex 16) && app=$$(openssl rand -hex 16) && test -n "$$owner" && test -n "$$app" \
+		|| { echo "openssl could not generate a password" >&2; exit 1; }; \
 	umask 077 && cp .env.example .env && \
-	sed -i.bak "s/^POSTGRES_PASSWORD=$$/POSTGRES_PASSWORD=$$password/" .env && rm -f .env.bak
-	@echo "Created .env with a generated local database password."
+	sed -i.bak -e "s/^POSTGRES_PASSWORD=$$/POSTGRES_PASSWORD=$$owner/" -e "s/^DISPUTES_APP_PASSWORD=$$/DISPUTES_APP_PASSWORD=$$app/" .env && \
+	rm -f .env.bak
+	@echo "Created .env with generated local database passwords."

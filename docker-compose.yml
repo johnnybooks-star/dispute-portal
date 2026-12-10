@@ -5,7 +5,9 @@
 #   Web app and API:                    http://localhost:8080
 #   Grafana (traces, metrics and logs): http://localhost:3000
 #
-# Needs a .env file with POSTGRES_PASSWORD set: copy .env.example to .env, or run `make up`, which creates one.
+# Needs a .env file with POSTGRES_PASSWORD and DISPUTES_APP_PASSWORD set: copy .env.example to .env, or run `make up`,
+# which creates one. The database is set up when its volume is first created; after pulling changes to the database
+# set-up, run `make nuke` once to start from a fresh volume.
 # Ports are published on the loopback interface only, so the stack is not reachable from other machines.
 # Kafka and Valkey are added when the services start using them.
 
@@ -51,15 +53,36 @@ services:
     # Two instances prove the API keeps no state of its own and can be scaled horizontally.
     deploy:
       replicas: 2
+    # The API connects as disputes_api, a login with the least-privilege disputes_app role: it cannot change the
+    # schema, delete disputes or rewrite history. It starts only once the migrations have been applied.
     environment:
-      ConnectionStrings__Disputes: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=${POSTGRES_USER:-disputes};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
+      ConnectionStrings__Disputes: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=disputes_api;Password=${DISPUTES_APP_PASSWORD:?Set DISPUTES_APP_PASSWORD in .env (see .env.example)}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       lgtm:
         condition: service_started
     restart: unless-stopped
+
+  # Applies the database migrations once, as the schema owner, then exits. Same image as the API, run with --migrate.
+  migrate:
+    <<: *hardened
+    build:
+      context: .
+      target: api
+      args:
+        SOURCE_REVISION: ${SOURCE_REVISION:-}
+    command: ["--migrate"]
+    environment:
+      ConnectionStrings__Disputes: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=${POSTGRES_USER:-disputes};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # The image's health check is for the running API; a one-off job has nothing to report.
+    healthcheck:
+      disable: true
+    restart: "no"
 
   postgres:
     image: postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
@@ -67,11 +90,14 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-disputes}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
       POSTGRES_DB: ${POSTGRES_DB:-disputes}
+      # Read once by the init script below, which creates the API's login.
+      DISPUTES_APP_PASSWORD: ${DISPUTES_APP_PASSWORD:?Set DISPUTES_APP_PASSWORD in .env (see .env.example)}
     # Lets a locally run API (dotnet run) reach the database.
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql
+      - ./deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready --username=$${POSTGRES_USER} --dbname=$${POSTGRES_DB}"]
       interval: 5s
