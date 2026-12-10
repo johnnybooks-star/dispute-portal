@@ -15,17 +15,67 @@ public sealed class DisputePolicyTests
             .ShouldBe([DisputePolicy.TransactionPending]);
 
     [Fact]
-    public void A_transaction_exactly_120_days_old_is_still_eligible() =>
-        _policy.CheckEligibility(TestData.CardPurchase(occurredAt: TestData.Now.AddDays(-120)), TestData.Now).ShouldBeEmpty();
+    public void A_card_transaction_can_be_disputed_until_the_end_of_the_120th_day_after_it()
+    {
+        // 10 December 2026 minus 120 days is 12 August 2026. The window counts South African calendar days, so the
+        // client has the whole of the last day, whatever time the purchase was made.
+        var purchase = TestData.CardPurchase(occurredAt: new DateTimeOffset(2026, 8, 12, 23, 30, 0, SouthAfricanCalendar.Offset));
+
+        _policy.DisputeDeadline(purchase).ShouldBe(new DateOnly(2026, 12, 10));
+        _policy.CheckEligibility(purchase, new DateTimeOffset(2026, 12, 10, 23, 59, 59, SouthAfricanCalendar.Offset)).ShouldBeEmpty();
+    }
 
     [Fact]
-    public void A_transaction_older_than_120_days_is_not_eligible()
+    public void A_card_transaction_older_than_120_days_is_not_eligible()
     {
-        var violations = _policy.CheckEligibility(
-            TestData.CardPurchase(occurredAt: TestData.Now.AddDays(-120).AddSeconds(-1)), TestData.Now);
+        var violations = _policy.CheckEligibility(TestData.CardPurchase(occurredAt: TestData.Now.AddDays(-121)), TestData.Now);
 
         Codes(violations).ShouldBe([DisputePolicy.OutsideDisputeWindow]);
         violations[0].Message.ShouldBe("Transactions older than 120 days can't be disputed online. Please call us.");
+    }
+
+    [Fact]
+    public void A_debit_order_can_be_disputed_for_60_days_counted_from_the_day_after_it()
+    {
+        // The payment system's rule since 13 April 2026: 60 calendar days, starting the day after the debit and
+        // including the 60th day. A debit on 1 March can be disputed until the end of 30 April.
+        var debit = TestData.CardPurchase(
+            channel: TransactionChannel.DebitOrder,
+            occurredAt: new DateTimeOffset(2026, 3, 1, 23, 30, 0, SouthAfricanCalendar.Offset),
+            cardLast4: null);
+
+        _policy.DisputeDeadline(debit).ShouldBe(new DateOnly(2026, 4, 30));
+        _policy.CheckEligibility(debit, new DateTimeOffset(2026, 4, 30, 23, 59, 0, SouthAfricanCalendar.Offset)).ShouldBeEmpty();
+
+        var violations = _policy.CheckEligibility(debit, new DateTimeOffset(2026, 5, 1, 0, 1, 0, SouthAfricanCalendar.Offset));
+        Codes(violations).ShouldBe([DisputePolicy.OutsideDisputeWindow]);
+        violations[0].Message.ShouldBe(
+            "Debit orders can only be disputed online within 60 days. For an older debit order, please call us, " +
+            "or ask the company that collected it for a refund.");
+    }
+
+    [Fact]
+    public void The_deadline_uses_the_south_african_date_not_the_utc_date()
+    {
+        // 23:30 on 1 March in South Africa is still 1 March, although it is 21:30 UTC. At 00:30 on 2 March South
+        // African time it is still 1 March in UTC; the South African date is the one that counts.
+        var debit = TestData.CardPurchase(
+            channel: TransactionChannel.DebitOrder,
+            occurredAt: new DateTimeOffset(2026, 3, 2, 0, 30, 0, SouthAfricanCalendar.Offset),
+            cardLast4: null);
+
+        _policy.DisputeDeadline(debit).ShouldBe(new DateOnly(2026, 5, 1));
+    }
+
+    [Fact]
+    public void Only_rand_transactions_can_be_disputed_online()
+    {
+        var dollars = TestData.CardPurchase() with { Amount = new Money(25_000, "USD") };
+
+        var violations = _policy.CheckEligibility(dollars, TestData.Now);
+
+        Codes(violations).ShouldBe([DisputePolicy.CurrencyNotSupported]);
+        violations[0].Message.ShouldBe("Only transactions in rand can be disputed online. Please call us.");
     }
 
     [Theory]
@@ -118,10 +168,27 @@ public sealed class DisputePolicyTests
     [Fact]
     public void Settings_come_from_configuration()
     {
-        var policy = new DisputePolicy(new DisputePolicyOptions { DisputeWindowDays = 60, ApprovalThresholdCents = 100_000 });
+        var policy = new DisputePolicy(new DisputePolicyOptions
+        {
+            DisputeWindowDays = new Dictionary<TransactionChannel, int> { [TransactionChannel.Card] = 60 },
+            ApprovalThresholdCents = 100_000,
+        });
 
         policy.ApprovalThreshold.ShouldBe(Money.Zar(100_000));
         Codes(policy.CheckEligibility(TestData.CardPurchase(occurredAt: TestData.Now.AddDays(-61)), TestData.Now))
+            .ShouldBe([DisputePolicy.OutsideDisputeWindow]);
+    }
+
+    [Fact]
+    public void A_channel_without_a_configured_window_cannot_be_disputed()
+    {
+        // Fail safe: a new channel added without a window gets no window, not an unlimited one.
+        var policy = new DisputePolicy(new DisputePolicyOptions
+        {
+            DisputeWindowDays = new Dictionary<TransactionChannel, int> { [TransactionChannel.Card] = 120 },
+        });
+
+        Codes(policy.CheckEligibility(TestData.CardPurchase(channel: TransactionChannel.Eft, cardLast4: null), TestData.Now))
             .ShouldBe([DisputePolicy.OutsideDisputeWindow]);
     }
 

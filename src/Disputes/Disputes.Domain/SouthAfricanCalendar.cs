@@ -17,6 +17,9 @@ public sealed class SouthAfricanCalendar
     /// </summary>
     public static readonly TimeSpan Offset = TimeSpan.FromHours(2);
 
+    /// <summary>The South African calendar date of a moment, whatever offset it was recorded in.</summary>
+    public static DateOnly DateOf(DateTimeOffset moment) => DateOnly.FromDateTime(moment.ToOffset(Offset).DateTime);
+
     private static readonly (int Month, int Day)[] FixedHolidays =
     [
         (1, 1),   // New Year's Day
