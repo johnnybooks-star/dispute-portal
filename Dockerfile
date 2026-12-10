@@ -12,7 +12,7 @@
 # Dependabot proposes updates to both.
 
 # ---------- Web app ----------
-FROM --platform=$BUILDPLATFORM node:22.24.0-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS web-build
+FROM --platform=$BUILDPLATFORM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS web-build
 WORKDIR /web
 
 # Install dependencies from the lock file first, so this layer is reused until a dependency changes.
