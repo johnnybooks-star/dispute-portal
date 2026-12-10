@@ -1,0 +1,140 @@
+/*
+ * Dispute Portal design tokens - Capitec-inspired palette.
+ *
+ * Provenance: brand blue, navy, red and ink are approximations sampled from Capitec's public logo by third-party
+ * logo-colour sites (whatthelogo.com, brandfetch.com). They are NOT official Capitec brand values. If Capitec's
+ * design tokens are available, replace the --cp-brand-* values and re-run the contrast check in tests.
+ * Never use the Capitec logo or wordmark. Colours only.
+ *
+ * Contrast against white (WCAG 2.2): ink 12.1:1, navy-900 9.5:1, blue-800 7.5:1, blue-600 5.6:1, red-700 5.9:1,
+ * red-500 4.7:1, grey-500 5.8:1, success 5.3:1, warning-text 5.9:1. blue-500 is 4.2:1, so it is only used for large
+ * text (24px+, or 18.7px+ bold), icons, borders and focus rings, never for body text.
+ */
+:root {
+  /* Brand */
+  --cp-brand-blue: #0084bb;      /* logo blue: large text, icons, focus ring, illustrations */
+  --cp-brand-navy: #004973;      /* headers, app bar, headings */
+  --cp-brand-red: #e51718;       /* accent stripe, critical states; use sparingly (5-10% of a screen) */
+  --cp-brand-ink: #3b3532;       /* body text */
+
+  /* Blue scale */
+  --cp-blue-50: #e6f3f9;
+  --cp-blue-100: #cce6f2;
+  --cp-blue-500: var(--cp-brand-blue);
+  --cp-blue-600: #006e9e;        /* primary buttons (white text 5.6:1), links */
+  --cp-blue-800: #005a82;        /* hover / pressed */
+  --cp-navy-900: var(--cp-brand-navy);
+
+  /* Red scale */
+  --cp-red-50: #fdecec;
+  --cp-red-500: var(--cp-brand-red);
+  --cp-red-700: #c8102e;         /* error text on light backgrounds */
+
+  /* Neutrals */
+  --cp-white: #ffffff;
+  --cp-grey-50: #f4f6f8;         /* page background */
+  --cp-grey-100: #e9edf1;
+  --cp-grey-200: #dde3e8;        /* borders, dividers */
+  --cp-grey-500: #6b6461;        /* secondary text */
+  --cp-grey-600: #5c5552;
+  --cp-ink: var(--cp-brand-ink);
+
+  /* Semantic */
+  --cp-success-50: #e8f5ec;
+  --cp-success-700: #1e7b3a;
+  --cp-warning-50: #fff4d6;
+  --cp-warning-700: #8a5a00;
+  --cp-info-50: var(--cp-blue-50);
+  --cp-info-700: var(--cp-blue-600);
+  --cp-danger-50: var(--cp-red-50);
+  --cp-danger-700: var(--cp-red-700);
+
+  /* Roles (components use these, not raw colours) */
+  --color-bg: var(--cp-grey-50);
+  --color-surface: var(--cp-white);
+  --color-text: var(--cp-ink);
+  --color-text-muted: var(--cp-grey-500);
+  --color-heading: var(--cp-navy-900);
+  --color-border: var(--cp-grey-200);
+  --color-primary: var(--cp-blue-600);
+  --color-primary-hover: var(--cp-blue-800);
+  --color-on-primary: var(--cp-white);
+  --color-appbar: var(--cp-navy-900);
+  --color-on-appbar: var(--cp-white);
+  --color-accent: var(--cp-red-500);
+  --color-focus: var(--cp-blue-500);
+  --color-link: var(--cp-blue-600);
+
+  /* Typography: system stack, no web-font download (fast on data-constrained mobile) */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --text-xs: 0.75rem;   /* 12 */
+  --text-sm: 0.875rem;  /* 14 */
+  --text-md: 1rem;      /* 16, body minimum */
+  --text-lg: 1.125rem;  /* 18 */
+  --text-xl: 1.5rem;    /* 24 */
+  --text-2xl: 2rem;     /* 32 */
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-bold: 700;
+  --leading-tight: 1.25;
+  --leading-normal: 1.5;
+
+  /* Spacing (4 px grid) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+
+  /* Shape and depth */
+  --radius-sm: 8px;
+  --radius-md: 12px;     /* cards */
+  --radius-lg: 16px;     /* sheets, dialogs */
+  --radius-pill: 999px;  /* buttons, chips */
+  --shadow-1: 0 1px 2px rgba(0, 73, 115, 0.08), 0 1px 3px rgba(0, 73, 115, 0.06);
+  --shadow-2: 0 4px 12px rgba(0, 73, 115, 0.12);
+  --focus-ring: 0 0 0 2px var(--cp-white), 0 0 0 4px var(--color-focus);
+
+  /* Sizing */
+  --tap-target: 44px;
+  --content-max-mobile: 560px;
+  --content-max-desktop: 1280px;
+
+  /* Motion */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 120ms;
+  --duration-normal: 200ms;
+
+  /* Layers */
+  --z-banner: 50;
+  --z-appbar: 40;
+  --z-sheet: 60;
+  --z-toast: 70;
+}
+
+/* Status chips: text + icon + colour, never colour alone */
+.status--Submitted          { --chip-bg: var(--cp-blue-50);    --chip-fg: var(--cp-blue-600); }
+.status--InReview           { --chip-bg: var(--cp-blue-50);    --chip-fg: var(--cp-navy-900); }
+.status--AwaitingClientInfo { --chip-bg: var(--cp-warning-50); --chip-fg: var(--cp-warning-700); }
+.status--PendingApproval    { --chip-bg: var(--cp-blue-100);   --chip-fg: var(--cp-navy-900); }
+.status--Upheld             { --chip-bg: var(--cp-success-50); --chip-fg: var(--cp-success-700); }
+.status--Declined           { --chip-bg: var(--cp-red-50);     --chip-fg: var(--cp-red-700); }
+.status--Appealed           { --chip-bg: var(--cp-warning-50); --chip-fg: var(--cp-warning-700); }
+.status--Withdrawn          { --chip-bg: var(--cp-grey-100);   --chip-fg: var(--cp-grey-600); }
+.status--Closed             { --chip-bg: var(--cp-grey-100);   --chip-fg: var(--cp-grey-600); }
+
+/* SLA risk in the agent queue */
+.sla--OnTrack  { --sla-fg: var(--cp-success-700); }
+.sla--AtRisk   { --sla-fg: var(--cp-warning-700); }
+.sla--Breached { --sla-fg: var(--cp-red-700); }
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --duration-fast: 0ms; --duration-normal: 0ms; }
+}
+
+:focus-visible { outline: none; box-shadow: var(--focus-ring); border-radius: var(--radius-sm); }
