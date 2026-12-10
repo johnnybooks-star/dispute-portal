@@ -1,0 +1,33 @@
+# Developer shortcuts. On Windows run them from WSL or Git Bash, or use the commands inside each target directly.
+
+.DEFAULT_GOAL := help
+.PHONY: help up down nuke logs test
+
+help: ## List the available commands
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-6s %s\n", $$1, $$2}'
+
+up: .env ## Build and start the full stack, and wait until every service is healthy
+	docker compose up --build --detach --wait
+	@echo "Web app: http://localhost:8080   Grafana: http://localhost:3000"
+
+down: ## Stop the stack, keeping the database volume
+	docker compose down
+
+nuke: ## Stop the stack and delete its volumes
+	docker compose down --volumes
+
+logs: ## Follow the logs of every service
+	docker compose logs --follow
+
+test: ## Run every back-end and front-end check that CI runs
+	dotnet test --solution DisputePortal.slnx
+	npm --prefix web ci
+	npm --prefix web run lint
+	npm --prefix web run lint:rules
+	npm --prefix web run build
+
+# Creates .env on first use with a random local database password.
+.env:
+	@cp .env.example .env
+	@sed -i.bak "s/^POSTGRES_PASSWORD=$$/POSTGRES_PASSWORD=$$(openssl rand -hex 16)/" .env && rm -f .env.bak
+	@echo "Created .env with a generated local database password."

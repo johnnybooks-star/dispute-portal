@@ -1,0 +1,16 @@
+# Keep the build context small and free of local artefacts and secrets.
+**/bin/
+**/obj/
+**/node_modules/
+web/dist/
+tests/
+docs/
+.git/
+.github/
+.vs/
+.vscode/
+.idea/
+**/*.user
+.env
+.env.*
+*.md
