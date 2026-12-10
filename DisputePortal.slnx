@@ -12,4 +12,7 @@
     <Project Path="src/Notifications/Notifications.csproj" />
     <Project Path="src/Worker/Worker.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Architecture.Tests/Architecture.Tests.csproj" />
+  </Folder>
 </Solution>

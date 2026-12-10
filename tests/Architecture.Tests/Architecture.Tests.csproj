@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Tests that enforce structural rules: layer dependencies and allowed packages. They need no running infrastructure. -->
+
+  <PropertyGroup>
+    <!-- xUnit v3 test projects are executables and run on Microsoft.Testing.Platform (configured in global.json). -->
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Shouldly" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Disputes\Disputes.Domain\Disputes.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Disputes\Disputes.Application\Disputes.Application.csproj" />
+  </ItemGroup>
+</Project>
