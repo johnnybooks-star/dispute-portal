@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- HTTP API for the disputes module, used by the customer app and the agent workbench. Wires up all layers. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Disputes.Application\Disputes.Application.csproj" />
+    <ProjectReference Include="..\Disputes.Infrastructure\Disputes.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\BuildingBlocks.csproj" />
+    <ProjectReference Include="..\..\Contracts\Contracts.csproj" />
+  </ItemGroup>
+</Project>

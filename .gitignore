@@ -1,0 +1,30 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+TestResults/
+*.trx
+coverage*/
+
+# Node / web
+node_modules/
+web/dist/
+*.tsbuildinfo
+playwright-report/
+test-results/
+
+# Secrets and local config: only .env.example is committed
+.env
+.env.*
+!.env.example
+appsettings.*.local.json
+
+# Editors and OS
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

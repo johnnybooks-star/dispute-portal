@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AllInOne/AllInOne.csproj" />
+    <Project Path="src/BankSimulator/BankSimulator.csproj" />
+    <Project Path="src/BuildingBlocks/BuildingBlocks.csproj" />
+    <Project Path="src/Contracts/Contracts.csproj" />
+    <Project Path="src/Disputes/Disputes.Api/Disputes.Api.csproj" />
+    <Project Path="src/Disputes/Disputes.Application/Disputes.Application.csproj" />
+    <Project Path="src/Disputes/Disputes.Domain/Disputes.Domain.csproj" />
+    <Project Path="src/Disputes/Disputes.Infrastructure/Disputes.Infrastructure.csproj" />
+    <Project Path="src/Gateway/Gateway.csproj" />
+    <Project Path="src/Notifications/Notifications.csproj" />
+    <Project Path="src/Worker/Worker.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Cross-cutting infrastructure shared by all services: outbox, inbox, idempotency, telemetry, resilience and error handling. -->
+</Project>

@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Versioned contracts shared between services: protobuf definitions and integration event schemas. -->
+</Project>

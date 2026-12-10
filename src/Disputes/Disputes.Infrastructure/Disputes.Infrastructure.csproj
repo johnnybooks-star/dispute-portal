@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Infrastructure adapters for the disputes module: persistence, messaging, core banking client, file storage and caching. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Disputes.Application\Disputes.Application.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\BuildingBlocks.csproj" />
+  </ItemGroup>
+</Project>

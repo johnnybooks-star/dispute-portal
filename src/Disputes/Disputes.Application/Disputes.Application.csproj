@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Application layer: use-case handlers and the interfaces (ports) that infrastructure implements.
+    Depends on the domain only (enforced by DependencyRuleTests).
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\Disputes.Domain\Disputes.Domain.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Domain model: disputes, their state machine, eligibility rules and money.
+    This project must not reference any other project or NuGet package (enforced by DependencyRuleTests).
+  -->
+</Project>
