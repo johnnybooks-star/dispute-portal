@@ -1,0 +1,79 @@
+using DisputePortal.Disputes.Domain;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace DisputePortal.Disputes.Infrastructure.Persistence.Configurations;
+
+internal sealed class DisputeConfiguration : IEntityTypeConfiguration<Dispute>
+{
+    public void Configure(EntityTypeBuilder<Dispute> builder)
+    {
+        builder.ToTable("disputes", table =>
+        {
+            table.HasCheckConstraint("ck_disputes_description_length", $"char_length(description) <= {Dispute.MaxDescriptionLength}");
+            table.HasCheckConstraint("ck_disputes_amount_positive", "disputed_amount_minor > 0");
+        });
+
+        builder.HasKey(d => d.Id);
+        builder.Property(d => d.Reference).IsRequired();
+        builder.HasIndex(d => d.Reference).IsUnique();
+
+        // Enums are stored as text so the data stays readable in SQL and survives reordering of the enum.
+        builder.Property(d => d.Reason).HasConversion<string>();
+        builder.Property(d => d.Status).HasConversion<string>();
+        builder.Property(d => d.Outcome).HasConversion<string>();
+        builder.Property(d => d.Description).IsRequired();
+        builder.Property(d => d.AccountId).IsRequired();
+        builder.Property(d => d.TransactionId).IsRequired();
+
+        builder.ComplexProperty(d => d.DisputedAmount, money =>
+        {
+            money.Property(m => m.Minor).HasColumnName("disputed_amount_minor");
+            money.Property(m => m.Currency).HasColumnName("currency").HasMaxLength(3).IsFixedLength();
+        });
+
+        // The transaction as the client saw it at lodgement, kept as a JSON document.
+        builder.ComplexProperty(d => d.Transaction, transaction =>
+        {
+            transaction.ToJson("transaction_snapshot");
+            transaction.Property(t => t.Direction).HasConversion<string>();
+            transaction.Property(t => t.Channel).HasConversion<string>();
+            transaction.Property(t => t.Status).HasConversion<string>();
+            transaction.ComplexProperty(t => t.Amount, amount =>
+            {
+                amount.Property(m => m.Minor);
+                amount.Property(m => m.Currency);
+            });
+        });
+
+        // Optimistic concurrency: updates include "WHERE version = <value read>", so a stale write fails instead of
+        // silently overwriting someone else's change.
+        builder.Property(d => d.Version).IsConcurrencyToken();
+
+        builder.HasMany(d => d.Events)
+            .WithOne()
+            .HasForeignKey(e => e.DisputeId);
+        builder.Navigation(d => d.Events).HasField("_events").UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // One open dispute per transaction, enforced by the database. Two simultaneous submissions cannot both win:
+        // the second fails with a unique violation that the API turns into 409 Conflict.
+        var inactive = string.Join(", ", DisputeTransitions.InactiveStatuses.Select(status => $"'{status}'"));
+        builder.HasIndex(d => d.TransactionId)
+            .HasDatabaseName("ux_disputes_open_per_transaction")
+            .IsUnique()
+            .HasFilter($"status NOT IN ({inactive})");
+
+        // The agent queue: unassigned work, most urgent first.
+        builder.HasIndex(d => d.SlaDueAt, "Queue")
+            .HasDatabaseName("ix_disputes_queue")
+            .HasFilter("assigned_agent_id IS NULL AND status IN ('Submitted', 'Appealed')");
+
+        // The SLA sweeper: open disputes by deadline.
+        builder.HasIndex(d => d.SlaDueAt, "SlaSweeper")
+            .HasDatabaseName("ix_disputes_sla_open")
+            .HasFilter($"status NOT IN ({inactive})");
+
+        // The covering index for the client's dispute lists is created in SQL in the migration, because it includes
+        // a column of the money value object.
+    }
+}

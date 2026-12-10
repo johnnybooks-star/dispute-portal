@@ -3,6 +3,7 @@
 using Asp.Versioning;
 using DisputePortal.BuildingBlocks.Hosting;
 using DisputePortal.Disputes.Api;
+using DisputePortal.Disputes.Infrastructure.Persistence;
 
 if (await HealthCheckCommand.TryRunAsync(args) is { } exitCode)
 {
@@ -26,6 +27,8 @@ builder.Services.AddApiVersioning(options =>
 var disputesDatabase = builder.Configuration.GetConnectionString("Disputes")
     ?? throw new InvalidOperationException("Connection string 'Disputes' is not configured.");
 
+builder.Services.AddDisputesPersistence(disputesDatabase);
+
 // Readiness checks only PostgreSQL, the system of record: without it the API cannot do anything useful.
 // Kafka and Valkey are deliberately excluded. Events wait in the outbox while Kafka is down and the cache falls back to
 // the source, so taking every API instance out of service for those outages would cause the outage we designed around.
@@ -34,6 +37,14 @@ builder.Services.AddHealthChecks()
     .AddNpgSql(disputesDatabase, name: "postgres", tags: [ServiceDefaults.ReadyTag], timeout: TimeSpan.FromSeconds(2));
 
 var app = builder.Build();
+
+// `--migrate` applies database migrations and exits. It runs as a one-off job before a release, connected as the
+// schema owner, so the running API can use a role that is not allowed to change the schema.
+if (args.Contains("--migrate", StringComparer.Ordinal))
+{
+    await app.Services.MigrateDisputesDatabaseAsync();
+    return 0;
+}
 
 app.UseServiceDefaults();
 app.MapStatusEndpoints();

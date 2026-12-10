@@ -1,5 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Infrastructure adapters for the disputes module: persistence, messaging, core banking client, file storage and caching. -->
+
+  <ItemGroup>
+    <PackageReference Include="EFCore.NamingConventions" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <!-- Only needed by the dotnet-ef tool at design time; not shipped with the application. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Disputes.Application\Disputes.Application.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\BuildingBlocks.csproj" />
