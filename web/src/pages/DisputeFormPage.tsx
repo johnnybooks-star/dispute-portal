@@ -1,0 +1,169 @@
+import { type FormEvent, useState } from 'react'
+import { ApiError, api, type Transaction } from '../api.ts'
+import { Alert, Loading, Problems } from '../components/Common.tsx'
+import styles from '../components/ui.module.css'
+import { centsFrom, day, longDay, money } from '../format.ts'
+import { href, navigate } from '../router.ts'
+import { useLoad } from '../useLoad.ts'
+
+const maxDescription = 2000
+
+/** Lodging a dispute: the reason, what happened, how much, and whether the client can't cover essentials. */
+export function DisputeFormPage({ transactionId }: { transactionId: string }) {
+  const { load } = useLoad(
+    () => api.transactions().then((r) => r.data.find((t) => t.id === transactionId) ?? null),
+    `form-${transactionId}`,
+  )
+
+  if (load.state === 'loading') return <Loading />
+  if (load.state === 'failed') return <Alert kind="error" title="We couldn't load this transaction">{load.message}</Alert>
+  if (!load.data) return <Alert kind="error" title="That transaction wasn't found on your accounts." />
+
+  const t = load.data
+  if (t.openDispute) {
+    return (
+      <Alert kind="info" title="This transaction is already disputed">
+        <a href={href.dispute(t.openDispute.id)}>View {t.openDispute.reference}</a>
+      </Alert>
+    )
+  }
+
+  if (!t.canDispute) {
+    return <Problems message="This transaction can't be disputed online." violations={t.blockers} />
+  }
+
+  return <DisputeForm transaction={t} />
+}
+
+function DisputeForm({ transaction: t }: { transaction: Transaction }) {
+  const [reason, setReason] = useState('')
+  const [description, setDescription] = useState('')
+  const [amount, setAmount] = useState((t.amountMinor / 100).toFixed(2))
+  const [hardship, setHardship] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<ApiError | null>(null)
+
+  const cents = centsFrom(amount)
+  const amountInvalid = cents === null || cents <= 0 || cents > t.amountMinor
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!reason || amountInvalid) return
+    setBusy(true)
+    setProblem(null)
+    try {
+      const { data } = await api.submit({
+        transactionId: t.id,
+        reason,
+        description,
+        amountMinor: cents === t.amountMinor ? null : cents,
+        hardship,
+      })
+      navigate(href.dispute(data.summary.id))
+    } catch (error) {
+      setProblem(error instanceof ApiError ? error : new ApiError(0, { detail: String(error) }))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form className={styles.stack} onSubmit={submit} noValidate aria-labelledby="form-title">
+      <h2 id="form-title" className={styles.pageTitle}>
+        Dispute a transaction
+      </h2>
+
+      <div className={styles.card}>
+        <div className={styles.row}>
+          <strong>{t.description}</strong>
+          <span className={styles.amount}>{money(t.amountMinor)}</span>
+        </div>
+        <div className={styles.muted}>
+          {day(t.occurredAt)}
+          {t.disputeBy && ` · You can dispute this until ${longDay(t.disputeBy)}`}
+        </div>
+      </div>
+
+      {problem && (
+        <Problems message={problem.message} violations={problem.violations} />
+      )}
+      {problem?.existing && (
+        <a href={href.dispute(problem.existing.id)}>View the open dispute {problem.existing.reference}</a>
+      )}
+
+      <fieldset className={styles.fieldset}>
+        <legend className={styles.sectionTitle}>What went wrong?</legend>
+        {t.reasons.map((r) => (
+          <label key={r.code} className={styles.choice}>
+            <input type="radio" name="reason" value={r.code} checked={reason === r.code} onChange={() => setReason(r.code)} required />
+            <span>{r.label}</span>
+          </label>
+        ))}
+      </fieldset>
+
+      {reason === 'AuthorisedPaymentScam' && (
+        <Alert kind="warning" title="If you were tricked into paying, act quickly">
+          <p>
+            We'll ask the bank that received the money to send it back. The sooner we ask, the better the chance, but we
+            can't promise to recover it. Don't pay anyone who offers to get your money back for a fee, and change your
+            banking PIN and passwords if you shared them.
+          </p>
+        </Alert>
+      )}
+
+      {t.channel === 'DebitOrder' && (
+        <Alert kind="info" title="How debit order disputes work">
+          <p>
+            We check the debit order against the mandate you signed. If the company had no valid mandate, or collected
+            more than it should, the payment system can reverse it. A reversal isn't automatic, and we'll tell you the
+            result by the date we give you.
+          </p>
+        </Alert>
+      )}
+
+      <div className={styles.field}>
+        <label htmlFor="description">Tell us what happened</label>
+        <textarea
+          id="description"
+          className={styles.input}
+          value={description}
+          maxLength={maxDescription}
+          onChange={(e) => setDescription(e.target.value)}
+          aria-describedby="description-hint"
+          required
+        />
+        <span id="description-hint" className={styles.muted}>
+          {description.length} of {maxDescription} characters. Please don't include card numbers, PINs or passwords.
+        </span>
+      </div>
+
+      <div className={styles.field}>
+        <label htmlFor="amount">Amount you're disputing (R)</label>
+        <input
+          id="amount"
+          className={styles.input}
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          aria-invalid={amountInvalid}
+          aria-describedby="amount-hint"
+        />
+        <span id="amount-hint" className={styles.muted}>
+          {amountInvalid ? `Enter an amount from R0.01 to ${money(t.amountMinor)}.` : 'Change this if only part of the payment is wrong.'}
+        </span>
+      </div>
+
+      <label className={styles.choice}>
+        <input type="checkbox" checked={hardship} onChange={(e) => setHardship(e.target.checked)} />
+        <span>
+          I can't cover essentials, like food, rent or transport, without this money.
+          <span className={styles.muted}> We'll deal with your dispute first. We only record that you told us, not your circumstances.</span>
+        </span>
+      </label>
+
+      <button type="submit" className={styles.button} disabled={busy || !reason || amountInvalid}>
+        {busy ? 'Sending...' : 'Lodge dispute'}
+      </button>
+      <a href={href.transactions()}>Cancel</a>
+    </form>
+  )
+}

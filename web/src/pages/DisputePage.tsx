@@ -1,0 +1,213 @@
+import { type FormEvent, useState } from 'react'
+import { ApiError, api, type Dispute, type Versioned } from '../api.ts'
+import { Alert, Loading, Problems, StatusChip, UrgentChip } from '../components/Common.tsx'
+import styles from '../components/ui.module.css'
+import { day, longDay, moment, money } from '../format.ts'
+import { href } from '../router.ts'
+import { useLoad } from '../useLoad.ts'
+
+/** One dispute: where it stands, what the client can do now, and everything that has happened, in order. */
+export function DisputePage({ id }: { id: string }) {
+  const { load, reload, set } = useLoad(() => api.dispute(id), `dispute-${id}`)
+  const [problem, setProblem] = useState<ApiError | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  if (load.state === 'loading') return <Loading />
+  if (load.state === 'failed') return <Alert kind="error" title="We couldn't load this dispute">{load.message}</Alert>
+
+  const { data: dispute, etag } = load.data
+  const { summary, actions } = dispute
+  const open = summary.status !== 'Withdrawn' && summary.status !== 'Closed'
+
+  /** Runs a change against the version on screen. If the dispute changed meanwhile, shows the latest version instead. */
+  async function act(change: (etag: string) => Promise<Versioned<Dispute>>) {
+    setBusy(true)
+    setProblem(null)
+    try {
+      set(await change(etag))
+    } catch (error) {
+      const failure = error instanceof ApiError ? error : new ApiError(0, { detail: String(error) })
+      setProblem(failure)
+      if (failure.status === 412) reload()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <article className={styles.stack} aria-labelledby="dispute-title">
+      <a href={href.disputes(open ? 'active' : 'history')}>Back to my disputes</a>
+
+      <header className={styles.card}>
+        <div className={styles.row}>
+          <h2 id="dispute-title" className={styles.sectionTitle}>
+            {summary.merchant}
+          </h2>
+          <span className={styles.amount}>{money(summary.amountMinor)}</span>
+        </div>
+        <p className={styles.muted}>
+          {summary.reference} · {summary.reasonLabel} · Transaction on {day(summary.transactionDate)}
+        </p>
+        <p>
+          <StatusChip status={summary.status} label={summary.statusLabel} /> {summary.urgent && <UrgentChip />}
+        </p>
+      </header>
+
+      {open && (
+        <p className={styles.promise}>
+          We'll resolve this by <strong>{longDay(summary.resolutionDueAt)}</strong>. If that changes, we'll tell you why.
+        </p>
+      )}
+
+      {problem && <Problems message={problem.message} violations={problem.violations} />}
+
+      {actions.canAnswer && (
+        <TextAction
+          title="We need more information"
+          intro={actions.question ?? ''}
+          note={actions.answerBy ? `Please answer by ${longDay(actions.answerBy)}.` : undefined}
+          label="Your answer"
+          submitLabel="Send answer"
+          busy={busy}
+          onSubmit={(text) => act((tag) => api.answer(id, tag, text))}
+        />
+      )}
+
+      {actions.canAppeal && (
+        <TextAction
+          title="Appeal this decision"
+          intro="Someone who was not involved in the decision will review it. You can appeal once."
+          note={actions.appealBy ? `You can appeal until ${longDay(actions.appealBy)}.` : undefined}
+          label="Why should we look again?"
+          submitLabel="Send appeal"
+          busy={busy}
+          onSubmit={(text) => act((tag) => api.appeal(id, tag, text))}
+        />
+      )}
+
+      {(actions.canWithdraw || actions.canDeclareHardship || actions.canRemoveHardship) && (
+        <section className={`${styles.card} ${styles.stack}`} aria-label="Other options">
+          {actions.canDeclareHardship && (
+            <button type="button" className={styles.secondary} disabled={busy} onClick={() => act((tag) => api.hardship(id, tag, true))}>
+              I can't cover essentials without this money
+            </button>
+          )}
+          {actions.canRemoveHardship && (
+            <button type="button" className={styles.secondary} disabled={busy} onClick={() => act((tag) => api.hardship(id, tag, false))}>
+              Remove the urgent flag
+            </button>
+          )}
+          {actions.canWithdraw && <Withdraw busy={busy} onConfirm={() => act((tag) => api.withdraw(id, tag))} />}
+        </section>
+      )}
+
+      <section className={styles.stack} aria-labelledby="timeline-title">
+        <h3 id="timeline-title" className={styles.sectionTitle}>
+          What has happened
+        </h3>
+        <div className={styles.card}>
+          <p className={styles.muted}>What you told us</p>
+          <p style={{ whiteSpace: 'pre-wrap' }}>{dispute.description}</p>
+        </div>
+        <ol className={styles.timeline}>
+          {dispute.timeline.map((entry) => (
+            <li key={`${entry.at}-${entry.type}`} className={styles.event}>
+              <strong>{entry.title}</strong>
+              <div className={styles.muted}>
+                {moment(entry.at)} · {entry.by}
+                {entry.channel !== 'Online' && entry.channel !== 'Workbench' && entry.channel !== 'Automated' && ` · ${channelName(entry.channel)}`}
+              </div>
+              {(entry.details.length > 0 || entry.resolutionDate) && (
+                <dl className={styles.details}>
+                  {entry.details.map((d) => (
+                    <div key={d.label}>
+                      <dt>{d.label}</dt>
+                      <dd>{d.text}</dd>
+                    </div>
+                  ))}
+                  {entry.resolutionDate && (
+                    <div>
+                      <dt>Resolution date</dt>
+                      <dd>{longDay(entry.resolutionDate)}</dd>
+                    </div>
+                  )}
+                </dl>
+              )}
+              {entry.nextSteps && (
+                <div className={`${styles.alert} ${styles.info}`} style={{ marginTop: 'var(--space-2)' }}>
+                  <strong>What happens next</strong>
+                  <p style={{ margin: 0 }}>{entry.nextSteps}</p>
+                </div>
+              )}
+            </li>
+          ))}
+        </ol>
+      </section>
+    </article>
+  )
+}
+
+function channelName(channel: string) {
+  return channel === 'CallCentre' ? 'by phone' : channel === 'Branch' ? 'in a branch' : channel === 'Chat' ? 'in chat' : channel
+}
+
+/** A short form for an answer or an appeal. */
+function TextAction(props: {
+  title: string
+  intro: string
+  note?: string
+  label: string
+  submitLabel: string
+  busy: boolean
+  onSubmit: (text: string) => Promise<void>
+}) {
+  const [text, setText] = useState('')
+  const fieldId = props.submitLabel.replace(/\s/g, '-').toLowerCase()
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    await props.onSubmit(text)
+  }
+
+  return (
+    <form className={`${styles.card} ${styles.stack}`} onSubmit={submit}>
+      <h3 className={styles.sectionTitle}>{props.title}</h3>
+      <p>{props.intro}</p>
+      {props.note && <p className={styles.muted}>{props.note}</p>}
+      <div className={styles.field}>
+        <label htmlFor={fieldId}>{props.label}</label>
+        <textarea id={fieldId} className={styles.input} value={text} maxLength={2000} onChange={(e) => setText(e.target.value)} required />
+      </div>
+      <button type="submit" className={styles.button} disabled={props.busy || text.trim() === ''}>
+        {props.submitLabel}
+      </button>
+    </form>
+  )
+}
+
+/** Withdrawing needs a second, deliberate step, shown in the page rather than in a browser dialog. */
+function Withdraw({ busy, onConfirm }: { busy: boolean; onConfirm: () => Promise<void> }) {
+  const [confirming, setConfirming] = useState(false)
+
+  if (!confirming) {
+    return (
+      <button type="button" className={styles.secondary} onClick={() => setConfirming(true)}>
+        Withdraw this dispute
+      </button>
+    )
+  }
+
+  return (
+    <div className={styles.stack} role="group" aria-label="Confirm withdrawal">
+      <p>Withdraw this dispute? You can lodge it again while the transaction is still within the time limit.</p>
+      <div className={styles.row}>
+        <button type="button" className={styles.button} disabled={busy} onClick={onConfirm}>
+          Yes, withdraw
+        </button>
+        <button type="button" className={styles.secondary} onClick={() => setConfirming(false)}>
+          Keep it
+        </button>
+      </div>
+    </div>
+  )
+}
