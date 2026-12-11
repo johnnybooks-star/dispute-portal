@@ -1,0 +1,99 @@
+import { expect, test } from '@playwright/test'
+import { expectNoAccessibilityViolations } from './accessibility.ts'
+
+// The client's journey through the real screens, with an accessibility check on each one. All data is fictional.
+
+test('transactions say what can be disputed, until when, and why not', async ({ page }) => {
+  await page.goto('/#/transactions')
+
+  await expect(page.getByRole('heading', { name: 'Transactions' })).toBeVisible()
+  await expect(page.getByText('Signed in as Thandiwe (demo client)')).toBeVisible()
+  await expect(page.getByText("This transaction hasn't cleared yet.")).toBeVisible()
+  await expect(page.getByText('Debit orders can only be disputed online within 60 days.', { exact: false })).toBeVisible()
+  await expect(page.getByText("We've already made a final decision on this transaction", { exact: false })).toBeVisible()
+  await expect(page.getByRole('link', { name: /^Dispute Mzansi Online Store/ }).first()).toBeVisible()
+
+  await expectNoAccessibilityViolations(page)
+})
+
+test('a client lodges a dispute, marks it urgent and sees the date it will be resolved by', async ({ page }) => {
+  await page.goto('/#/dispute-form/TXN-D001-0104')
+  await expect(page.getByRole('heading', { name: 'Dispute a transaction' })).toBeVisible()
+  await expectNoAccessibilityViolations(page)
+
+  // The button stays disabled until a reason is chosen.
+  await expect(page.getByRole('button', { name: 'Lodge dispute' })).toBeDisabled()
+  await page.getByLabel("I cancelled, but I'm still being charged").check()
+  await page.getByLabel('Tell us what happened').fill('I cancelled my StreamFlix subscription last month.')
+  await page.getByLabel("I can't cover essentials", { exact: false }).check()
+  await page.getByRole('button', { name: 'Lodge dispute' }).click()
+
+  await expect(page.getByText("We'll resolve this by")).toBeVisible()
+  await expect(page.getByText('Urgent: essentials')).toBeVisible()
+  await expect(page.getByText('Dispute lodged')).toBeVisible()
+  await expect(page.getByText('DSP-', { exact: false }).first()).toBeVisible()
+  await expectNoAccessibilityViolations(page)
+
+  // The transaction now links to the open dispute instead of offering another one.
+  await page.getByRole('link', { name: 'Transactions' }).click()
+  await expect(page.getByRole('link', { name: /Disputed: view DSP-/ }).first()).toBeVisible()
+})
+
+test('rules the client breaks are explained before anything is sent', async ({ page }) => {
+  await page.goto('/#/dispute-form/TXN-D001-0111')
+  await page.getByLabel('I was charged the wrong amount').check()
+  await page.getByLabel('Tell us what happened').fill('The till rang up the wrong total.')
+
+  // More than the transaction amount is refused in the form itself.
+  await page.getByLabel("Amount you're disputing (R)").fill('5000')
+  await expect(page.getByText('Enter an amount from R0.01 to', { exact: false })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Lodge dispute' })).toBeDisabled()
+})
+
+test('choosing the scam reason tells the client what to do straight away', async ({ page }) => {
+  await page.goto('/#/dispute-form/TXN-D001-0106')
+  await page.getByLabel('I was tricked into paying someone').check()
+
+  await expect(page.getByText('If you were tricked into paying, act quickly')).toBeVisible()
+  await expectNoAccessibilityViolations(page)
+})
+
+test('withdrawing takes a second, deliberate step', async ({ page }) => {
+  await page.goto('/#/dispute-form/TXN-D001-0105')
+  await page.getByLabel("The ATM didn't give me my cash").check()
+  await page.getByLabel('Tell us what happened').fill('The ATM showed an error and no cash came out.')
+  await page.getByRole('button', { name: 'Lodge dispute' }).click()
+  await expect(page.getByText("We'll resolve this by")).toBeVisible()
+
+  await page.getByRole('button', { name: 'Withdraw this dispute' }).click()
+  await expect(page.getByText('Withdraw this dispute?')).toBeVisible()
+  await page.getByRole('button', { name: 'Yes, withdraw' }).click()
+
+  await expect(page.getByText('You withdrew the dispute')).toBeVisible()
+  await expect(page.getByText('You can lodge it again', { exact: false }).first()).toBeVisible()
+})
+
+test('the history shows a final decision with the reasons and the ombud', async ({ page }) => {
+  await page.goto('/#/disputes/history')
+  await expect(page.getByRole('heading', { name: 'My disputes' })).toBeVisible()
+  await expectNoAccessibilityViolations(page)
+
+  await page.getByRole('link', { name: /Petrol Express/ }).click()
+  await expect(page.getByRole('heading', { name: 'What has happened' })).toBeVisible()
+  await expect(page.getByText('What we considered').first()).toBeVisible()
+  await expect(page.getByText('National Financial Ombud Scheme', { exact: false }).first()).toBeVisible()
+  await expectNoAccessibilityViolations(page)
+})
+
+test('keyboard users can skip straight to the content without leaving the screen', async ({ page }) => {
+  await page.goto('/#/disputes/history')
+  await expect(page.getByRole('heading', { name: 'My disputes' })).toBeVisible()
+  await page.keyboard.press('Tab')
+
+  const skip = page.getByRole('link', { name: 'Skip to content' })
+  await expect(skip).toBeFocused()
+  await skip.press('Enter')
+
+  await expect(page.locator('main')).toBeFocused()
+  await expect(page).toHaveURL(/#\/disputes\/history$/)
+})

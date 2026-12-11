@@ -48,7 +48,7 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 | Client flow | Transactions with eligibility, lodging a dispute, active and history views, timeline, withdraw, answer, appeal, hardship flag | Built |
 | Dispute rules | State machine with per-action guards, windows per channel (60 days for debit orders), four eyes above R5,000, one appeal then the ombud, committed dates, outcome messages, channels, hardship priority, scam route | Built |
 | Data | PostgreSQL schema with constraints, monthly partitions, append-only timeline and audit trail, hash chain per dispute, least-privilege login, migrations as a one-off job | Built |
-| Front end | React 19 and TypeScript, mobile first, design tokens, accessible forms, security and privacy lint rules | Built |
+| Front end | React 19 and TypeScript, mobile first, design tokens, accessible forms, security and privacy lint rules, browser tests with an accessibility scan | Built |
 | Gateway | YARP routing, security headers, trace boundary, the client's identity set by the gateway only | Built |
 | Observability | OpenTelemetry traces, metrics and logs to Grafana in the compose stack | Built |
 | Delivery | Production images per service (chiseled, non-root), compose stack, the one-command demo image, CI with tests, image scans and secret scanning | Built and configured |
@@ -100,7 +100,8 @@ npm --prefix web run build                  # type check and build
 python3 tests/BuildingBlocks.Tests/Auditing/verify-audit-vectors.py   # the audit format, checked outside .NET
 ```
 
-`make test` runs all of these. Without Docker, the database tests can use an existing PostgreSQL: set
+`make test` runs all of these. `make e2e` builds the demo image, starts a fresh container and runs the browser tests
+(Playwright, at phone size, with an axe accessibility scan of every screen against WCAG 2.2 A and AA). Without Docker, the database tests can use an existing PostgreSQL: set
 `TEST_POSTGRES_CONNECTION` to an administrator connection string. Each run creates its own database and login, and
 removes both afterwards.
 
@@ -112,9 +113,10 @@ removes both afterwards.
 | `tests/Gateway.Tests` | Routing, security headers, the identity header, trace boundary, caching, no cookies |
 | `tests/BuildingBlocks.Tests` | The audit hash chain and its shared test vectors |
 | `tests/Architecture.Tests` | Layer rules, banned packages, lock files, no writes around the audit trail |
+| `web/e2e` | The client flow in a real browser at phone size, keyboard access, and no WCAG 2.2 A or AA violations on any screen |
 
-CI also builds the images, scans them, starts the compose stack and the demo container, and checks the client flow,
-the non-root users and the least-privilege login in each.
+CI also builds the images, scans them, starts the compose stack and the demo container, runs the browser tests
+against the demo, and checks the client flow, the non-root users and the least-privilege login in each.
 
 ## Develop locally
 
@@ -181,6 +183,7 @@ Each control links to where it is implemented and how it is proven.
 | A client can only read or change their own disputes; anyone else's is a 404, never a 403 that confirms it exists | [`DisputeStore`](src/Disputes/Disputes.Infrastructure/Persistence/DisputeStore.cs), [`CustomerIdentity`](src/Disputes/Disputes.Api/CustomerEndpoints.cs) | [`CustomerFlowTests`](tests/Disputes.Api.Tests/CustomerFlowTests.cs) |
 | A change is never made to a version the client has not seen: If-Match is required (428) and checked (412), backed by the database version check | [`CustomerEndpoints`](src/Disputes/Disputes.Api/CustomerEndpoints.cs), [`ClientDisputes`](src/Disputes/Disputes.Application/ClientDisputes.cs) | [`CustomerFlowTests`](tests/Disputes.Api.Tests/CustomerFlowTests.cs) |
 | A refunded or finally declined transaction cannot be disputed again; the client is pointed to the ombud instead | [`ClientDisputes`](src/Disputes/Disputes.Application/ClientDisputes.cs) | [`CustomerFlowTests`](tests/Disputes.Api.Tests/CustomerFlowTests.cs) |
+| Every screen passes an automated WCAG 2.2 A and AA scan; keyboard users can skip to the content without leaving the screen | [`AppShell`](web/src/components/AppShell.tsx), the screens in [`web/src/pages`](web/src/pages) | [`client-flow.spec.ts`](web/e2e/client-flow.spec.ts) with axe, in the demo job in [CI](.github/workflows/ci.yml) |
 | Staff identities never reach the client; the timeline says "Our team" | [`CustomerContracts`](src/Disputes/Disputes.Api/CustomerContracts.cs) | [`CustomerFlowTests`](tests/Disputes.Api.Tests/CustomerFlowTests.cs) |
 | The demo container runs as a non-root user, keeps PostgreSQL on loopback, and the API uses the least-privilege login | [`start.sh`](deploy/demo/start.sh), [`Dockerfile`](Dockerfile) | Single-container demo job in [CI](.github/workflows/ci.yml) |
 | Every timeline event records its channel, in the domain, the database and the audit trail; consultants can act for a client on the same case | [`ContactChannel`](src/Disputes/Disputes.Domain/ContactChannel.cs), channel check in [`InitialSchemaSql`](src/Disputes/Disputes.Infrastructure/Persistence/Sql/InitialSchemaSql.cs) | [`ClientCommitmentTests`](tests/Disputes.Domain.Tests/ClientCommitmentTests.cs), [`DisputeStorageTests`](tests/Disputes.Infrastructure.Tests/DisputeStorageTests.cs) stores every channel, [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs) |

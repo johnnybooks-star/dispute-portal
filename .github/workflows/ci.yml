@@ -201,7 +201,7 @@ jobs:
   demo:
     name: Single-container demo
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -234,6 +234,21 @@ jobs:
             -H 'Content-Type: application/json' \
             -d '{"transactionId":"TXN-D001-0102","reason":"DuplicateCharge","description":"Charged twice.","hardship":false}' \
             | jq -e '.summary.reference | startswith("DSP-")'
+
+      # The client flow in a real browser, the size of a mid-range phone, with an accessibility scan (axe, WCAG 2.2
+      # A and AA) on every screen.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Browser tests
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+          npm run e2e
 
       - name: It runs as a non-root user and the API uses the least-privilege login
         run: |

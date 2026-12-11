@@ -1,7 +1,7 @@
 # Developer shortcuts. On Windows run them from WSL or Git Bash, or use the commands inside each target directly.
 
 .DEFAULT_GOAL := help
-.PHONY: help up down nuke logs test
+.PHONY: help up down nuke logs test e2e
 
 help: ## List the available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-6s %s\n", $$1, $$2}'
@@ -26,6 +26,16 @@ test: ## Run every back-end and front-end check that CI runs
 	npm --prefix web run lint:rules
 	npm --prefix web run build
 	python3 tests/BuildingBlocks.Tests/Auditing/verify-audit-vectors.py
+
+# The browser tests lodge real disputes, so each run gets a fresh demo container, removed afterwards even on failure.
+e2e: ## Run the browser tests against a fresh single-container demo on port 8081
+	docker build -t dispute-portal .
+	docker rm --force dispute-portal-e2e 2>/dev/null || true
+	docker run --detach --name dispute-portal-e2e -p 127.0.0.1:8081:8080 dispute-portal
+	@until [ "$$(docker inspect --format '{{.State.Health.Status}}' dispute-portal-e2e)" = healthy ]; do sleep 2; done
+	npm --prefix web ci --ignore-scripts
+	npx --prefix web playwright install chromium
+	E2E_BASE_URL=http://localhost:8081 npm --prefix web run e2e; status=$$?; docker rm --force dispute-portal-e2e > /dev/null; exit $$status
 
 # Creates .env on first use with random local database passwords. umask 077 makes the file readable by its owner only.
 .env:
