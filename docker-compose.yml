@@ -37,6 +37,8 @@ services:
     environment:
       ReverseProxy__Clusters__api__Destinations__primary__Address: http://api:8080/
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
+      # Until sign-in exists, everyone is the fictional demo client. See src/Gateway/DemoIdentity.cs.
+      DemoIdentity__CustomerId: 0193f1a2-5a1e-7000-8000-00000000d001
     # The gateway only needs the API process to be running. It keeps serving the web app even while the API is down.
     depends_on:
       api:
@@ -65,7 +67,8 @@ services:
         condition: service_started
     restart: unless-stopped
 
-  # Applies the database migrations once, as the schema owner, then exits. Same image as the API, run with --migrate.
+  # Applies the database migrations once, as the schema owner, adds the demo client's history if it is not there yet,
+  # then exits. Same image as the API, run with --migrate --seed-demo.
   migrate:
     <<: *hardened
     build:
@@ -73,7 +76,7 @@ services:
       target: api
       args:
         SOURCE_REVISION: ${SOURCE_REVISION:-}
-    command: ["--migrate"]
+    command: ["--migrate", "--seed-demo"]
     environment:
       ConnectionStrings__Disputes: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=${POSTGRES_USER:-disputes};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
     depends_on:
