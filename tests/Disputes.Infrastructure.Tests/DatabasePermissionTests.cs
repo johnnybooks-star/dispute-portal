@@ -90,6 +90,8 @@ public sealed class DatabasePermissionTests(PostgresDatabase database)
     [InlineData("description = 'Something else.'")]
     [InlineData("currency = 'USD'")]
     [InlineData("id = gen_random_uuid()")]
+    [InlineData("idempotency_key = '0193f1a2-5a1e-7000-8000-000000000099'")]
+    [InlineData("request_fingerprint = '0000000000000000000000000000000000000000000000000000000000000000'")]
     public async Task The_application_cannot_change_whose_dispute_it_is_what_was_disputed_or_when(string change)
     {
         var dispute = await LodgeAsync();

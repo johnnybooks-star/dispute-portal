@@ -166,6 +166,11 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("hardship_declared_at");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("idempotency_key");
+
                     b.Property<string>("Outcome")
                         .HasColumnType("text")
                         .HasColumnName("outcome");
@@ -183,6 +188,12 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("reference");
+
+                    b.Property<string>("RequestFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("request_fingerprint")
+                        .IsFixedLength();
 
                     b.Property<DateTimeOffset>("SlaDueAt")
                         .HasColumnType("timestamp with time zone")
@@ -280,6 +291,11 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ux_disputes_open_per_transaction")
                         .HasFilter("status NOT IN ('Withdrawn', 'Closed')");
 
+                    b.HasIndex("CustomerId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_disputes_idempotency_key")
+                        .HasFilter("idempotency_key IS NOT NULL");
+
                     b.HasIndex(new[] { "Priority", "SlaDueAt" }, "Queue")
                         .IsDescending(true, false)
                         .HasDatabaseName("ix_disputes_queue")
@@ -302,6 +318,8 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_disputes_four_eyes", "approval_decided_by IS NULL OR (approval_requested_by IS NOT NULL AND approval_decided_by <> approval_requested_by)");
 
                             t.HasCheckConstraint("ck_disputes_hardship_is_priority", "hardship_declared_at IS NULL OR priority = 1");
+
+                            t.HasCheckConstraint("ck_disputes_idempotency_key", "(idempotency_key IS NULL AND request_fingerprint IS NULL) OR (idempotency_key ~ '^[A-Za-z0-9_-]{16,64}$' AND request_fingerprint ~ '^[0-9a-f]{64}$')");
 
                             t.HasCheckConstraint("ck_disputes_outcome", "outcome IS NULL OR outcome IN ('Refunded', 'Reversed', 'Declined', 'Withdrawn')");
 

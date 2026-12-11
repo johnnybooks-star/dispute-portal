@@ -16,6 +16,12 @@ internal sealed class DisputeStore(DisputesDbContext db) : IDisputeStore
             .Include(d => d.Events)
             .SingleOrDefaultAsync(d => d.Id == disputeId && d.CustomerId == customerId, cancellationToken);
 
+    public Task<Dispute?> FindBySubmissionKeyAsync(Guid customerId, string key, CancellationToken cancellationToken) =>
+        db.Disputes
+            .AsNoTracking()
+            .Include(d => d.Events)
+            .SingleOrDefaultAsync(d => d.CustomerId == customerId && d.IdempotencyKey == key, cancellationToken);
+
     public async Task<IReadOnlyList<Dispute>> ListAsync(Guid customerId, CancellationToken cancellationToken) =>
         await db.Disputes
             .AsNoTracking()
@@ -45,6 +51,14 @@ internal sealed class DisputeStore(DisputesDbContext db) : IDisputeStore
         {
             throw new DisputeChangedException(
                 "This dispute has changed since you opened it. Please look at the latest version and try again.", exception);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "ux_disputes_idempotency_key",
+            })
+        {
+            throw new SubmissionKeyTakenException("A dispute was already lodged with this Idempotency-Key.", exception);
         }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
             {

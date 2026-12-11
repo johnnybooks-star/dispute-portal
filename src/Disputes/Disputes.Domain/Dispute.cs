@@ -99,6 +99,18 @@ public sealed class Dispute
     /// </summary>
     public int TimelineLength { get; private set; }
 
+    /// <summary>
+    /// The Idempotency-Key the client sent when lodging, if any (see <see cref="SubmissionKey"/>). Unique per client.
+    /// Only <see cref="Submit"/> sets it, so it cannot be added or replaced after lodging.
+    /// </summary>
+    public string? IdempotencyKey { get; private set; }
+
+    /// <summary>
+    /// SHA-256 of the lodging request that came with <see cref="IdempotencyKey"/>, so a retry can be told apart from a
+    /// different request that reuses the key. Kept separately because the dispute itself changes after lodging.
+    /// </summary>
+    public string? RequestFingerprint { get; private set; }
+
     /// <summary>The timeline, oldest first. Includes events loaded from storage and any added since.</summary>
     public IReadOnlyList<DisputeEvent> Events => _events;
 
@@ -117,7 +129,8 @@ public sealed class Dispute
         Money amount,
         DisputePolicy policy,
         DateTimeOffset now,
-        ClientContact? contact = null)
+        ClientContact? contact = null,
+        SubmissionKey? submissionKey = null)
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(policy);
@@ -154,6 +167,8 @@ public sealed class Dispute
             SlaDueAt = policy.ResolutionDueAt(reason, now),
             CreatedAt = now,
             UpdatedAt = now,
+            IdempotencyKey = submissionKey?.Key,
+            RequestFingerprint = submissionKey?.RequestFingerprint,
         };
 
         contact ??= ClientContact.Online;

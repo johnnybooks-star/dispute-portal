@@ -33,7 +33,8 @@ internal static class TestDisputes
 
     /// <summary>A newly submitted dispute about a card purchase from ten days before <paramref name="at"/>.</summary>
     public static Dispute New(
-        string? transactionId = null, DateTimeOffset? at = null, long cents = 25_000, ClientContact? contact = null)
+        string? transactionId = null, DateTimeOffset? at = null, long cents = 25_000, ClientContact? contact = null,
+        Guid? customerId = null, SubmissionKey? submissionKey = null)
     {
         var now = at ?? Now;
         var transaction = new TransactionSnapshot(
@@ -50,14 +51,15 @@ internal static class TestDisputes
         return Dispute.Submit(
             Guid.CreateVersion7(now),
             $"DSP-TEST-{Guid.NewGuid():N}",
-            CustomerId,
+            customerId ?? CustomerId,
             transaction,
             DisputeReason.DuplicateCharge,
             "I was charged twice for the same coffee.",
             Money.Zar(cents),
             Policy,
             now,
-            contact);
+            contact,
+            submissionKey);
     }
 
     public static string NewTransactionId() => $"TXN-{Guid.NewGuid():N}";

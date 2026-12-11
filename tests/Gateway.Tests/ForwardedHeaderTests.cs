@@ -60,11 +60,13 @@ public sealed class ForwardedHeaderTests
         using var request = new HttpRequestMessage(HttpMethod.Get, FakeApi.HeadersPath);
         request.Headers.TryAddWithoutValidation("If-Match", "\"3\"");
         request.Headers.TryAddWithoutValidation("Accept-Language", "en-ZA");
+        request.Headers.TryAddWithoutValidation("Idempotency-Key", "0193f1a2-5a1e-7000-8000-000000000001");
         var response = await gateway.CreateClient().SendAsync(request, TestContext.Current.CancellationToken);
         var received = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>(TestContext.Current.CancellationToken);
 
         received!["if-match"].ShouldBe("\"3\"");
         received["accept-language"].ShouldBe("en-ZA");
+        received["idempotency-key"].ShouldBe("0193f1a2-5a1e-7000-8000-000000000001");
     }
 
     private static async Task<Dictionary<string, string>> SendThroughGatewayAsync(string header, string value)

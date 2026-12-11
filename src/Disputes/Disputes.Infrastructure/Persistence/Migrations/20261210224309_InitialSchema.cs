@@ -10,6 +10,8 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations;
 /// </summary>
 public partial class InitialSchema : Migration
 {
+    private static readonly string[] IdempotencyKeyColumns = ["customer_id", "idempotency_key"];
+
     private static readonly string[] ChainPositionColumns = ["entity_id", "position"];
     private static readonly string[] QueueColumns = ["priority", "sla_due_at"];
     private static readonly bool[] QueueDescending = [true, false];
@@ -79,6 +81,8 @@ public partial class InitialSchema : Migration
                 closed_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                 version = table.Column<int>(type: "integer", nullable: false),
                 timeline_length = table.Column<int>(type: "integer", nullable: false),
+                idempotency_key = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
+                request_fingerprint = table.Column<string>(type: "character(64)", fixedLength: true, maxLength: 64, nullable: true),
                 currency = table.Column<string>(type: "character(3)", fixedLength: true, maxLength: 3, nullable: false),
                 disputed_amount_minor = table.Column<long>(type: "bigint", nullable: false),
                 transaction_snapshot = table.Column<string>(type: "jsonb", nullable: false)
@@ -98,6 +102,7 @@ public partial class InitialSchema : Migration
                 table.CheckConstraint("ck_disputes_reason", "reason IN ('UnauthorisedOrFraud', 'DuplicateCharge', 'IncorrectAmount', 'GoodsOrServicesNotReceived', 'CancelledRecurringStillCharged', 'CashNotDispensed', 'AuthorisedPaymentScam')");
                 table.CheckConstraint("ck_disputes_status", "status IN ('Submitted', 'InReview', 'AwaitingClientInfo', 'PendingApproval', 'Upheld', 'Declined', 'Appealed', 'Withdrawn', 'Closed')");
                 table.CheckConstraint("ck_disputes_timeline_length", "timeline_length > 0");
+                table.CheckConstraint("ck_disputes_idempotency_key", "(idempotency_key IS NULL AND request_fingerprint IS NULL) OR (idempotency_key ~ '^[A-Za-z0-9_-]{16,64}$' AND request_fingerprint ~ '^[0-9a-f]{64}$')");
                 table.CheckConstraint("ck_disputes_version", "version >= 0");
             });
 
@@ -137,6 +142,14 @@ public partial class InitialSchema : Migration
             column: "transaction_id",
             unique: true,
             filter: "status NOT IN ('Withdrawn', 'Closed')");
+
+        migrationBuilder.CreateIndex(
+            name: "ux_disputes_idempotency_key",
+            schema: "disputes",
+            table: "disputes",
+            columns: IdempotencyKeyColumns,
+            unique: true,
+            filter: "idempotency_key IS NOT NULL");
 
         // Hand-written SQL for what EF Core migrations cannot express, in dependency order (see InitialSchemaSql).
         migrationBuilder.Sql(InitialSchemaSql.CustomerListIndex);

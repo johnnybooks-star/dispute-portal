@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using DisputePortal.Disputes.Domain;
 
 namespace DisputePortal.Disputes.Application;
@@ -30,6 +33,13 @@ public sealed record SubmitDisputeCommand(
     string Description,
     long? AmountMinor,
     bool Hardship);
+
+/// <summary>The dispute a lodging request produced.</summary>
+/// <param name="Dispute">The dispute, as it is now.</param>
+/// <param name="Replayed">
+/// True when this request was a retry: the dispute was lodged earlier with the same Idempotency-Key and request.
+/// </param>
+public sealed record Submission(Dispute Dispute, bool Replayed);
 
 /// <summary>What the client can do with a dispute right now. The app shows only these actions.</summary>
 public sealed record ClientActions(
@@ -85,12 +95,58 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
     }
 
     /// <summary>
-    /// Lodges a dispute. A retry of the same request, or a second tab, finds the open dispute and is refused with its
-    /// reference, so a transaction is never disputed twice.
+    /// Lodges a dispute. A transaction is never disputed twice: without an Idempotency-Key, a second attempt is refused
+    /// with the open dispute's reference. With a key, a retry of the same request gets the dispute the first attempt
+    /// created, even when the two arrive at the same moment, and the same key with a different request is refused.
     /// </summary>
-    public async Task<Dispute> SubmitAsync(Guid customerId, SubmitDisputeCommand command, CancellationToken cancellationToken)
+    /// <param name="idempotencyKey">The client's key for this request, already checked with <see cref="SubmissionKey.IsValidKey"/>.</param>
+    public async Task<Submission> SubmitAsync(
+        Guid customerId, SubmitDisputeCommand command, string? idempotencyKey, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
+        var key = idempotencyKey is null ? null : new SubmissionKey(idempotencyKey, Fingerprint(command));
+
+        // The usual retry is found here, before any work, so it does not use up a reference number. Correctness does
+        // not depend on it: a retry that gets past this point is caught below.
+        if (key is not null && await EarlierSubmissionAsync(customerId, key, cancellationToken) is { } earlier)
+        {
+            return earlier;
+        }
+
+        try
+        {
+            return new Submission(await LodgeAsync(customerId, command, key, cancellationToken), Replayed: false);
+        }
+        catch (Exception exception) when (key is not null && exception is SubmissionKeyTakenException or DisputeAlreadyOpenException)
+        {
+            // A retry raced the original and lost, either on the key or on the one open dispute per transaction.
+            // If the winner carries the same key, this request was the same lodging: give it the winner's dispute.
+            if (await EarlierSubmissionAsync(customerId, key, cancellationToken) is { } winner)
+            {
+                return winner;
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>The dispute lodged earlier with this key, or null; refuses a key reused for a different request.</summary>
+    private async Task<Submission?> EarlierSubmissionAsync(Guid customerId, SubmissionKey key, CancellationToken cancellationToken)
+    {
+        var existing = await store.FindBySubmissionKeyAsync(customerId, key.Key, cancellationToken);
+        if (existing is null)
+        {
+            return null;
+        }
+
+        return existing.RequestFingerprint == key.RequestFingerprint
+            ? new Submission(existing, Replayed: true)
+            : throw new SubmissionKeyReusedException();
+    }
+
+    private async Task<Dispute> LodgeAsync(
+        Guid customerId, SubmitDisputeCommand command, SubmissionKey? key, CancellationToken cancellationToken)
+    {
         var now = clock.GetUtcNow();
 
         var transaction = await coreBanking.FindTransactionAsync(customerId, command.TransactionId, cancellationToken)
@@ -118,7 +174,8 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
             command.Description,
             amount,
             policy,
-            now);
+            now,
+            submissionKey: key);
 
         if (command.Hardship)
         {
@@ -129,6 +186,13 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
         await store.SaveAsync(cancellationToken);
         return dispute;
     }
+
+    /// <summary>
+    /// SHA-256 of the request, so a retry can be told apart from a different request reusing a key. The command is a
+    /// record, so its JSON has a fixed property order and the same request always gives the same fingerprint.
+    /// </summary>
+    private static string Fingerprint(SubmitDisputeCommand command) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(command))));
 
     /// <summary>All the client's disputes, newest first.</summary>
     public Task<IReadOnlyList<Dispute>> ListAsync(Guid customerId, CancellationToken cancellationToken) =>

@@ -490,4 +490,36 @@ public sealed class DisputeTests
         Actor.Supervisor(SupervisorJohan).Type.ShouldBe(ActorType.Supervisor);
         Actor.System("sla-sweeper").Id.ShouldBe("sla-sweeper");
     }
+
+    [Fact]
+    public void The_key_a_client_lodged_with_is_kept_with_the_request_fingerprint()
+    {
+        var dispute = Dispute.Submit(
+            Guid.CreateVersion7(Now), "DSP-2026-000123", CustomerId, CardPurchase(), DisputeReason.DuplicateCharge,
+            "I was charged twice for the same coffee.", Money.Zar(25_000), Policy, Now,
+            submissionKey: new SubmissionKey("0193f1a2-5a1e-7000-8000-000000000001", Fingerprint));
+
+        dispute.IdempotencyKey.ShouldBe("0193f1a2-5a1e-7000-8000-000000000001");
+        dispute.RequestFingerprint.ShouldBe(Fingerprint);
+    }
+
+    [Fact]
+    public void Without_a_key_there_is_nothing_to_match_a_retry_against()
+    {
+        var dispute = SubmittedDispute();
+
+        dispute.IdempotencyKey.ShouldBeNull();
+        dispute.RequestFingerprint.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("short", Fingerprint)]
+    [InlineData("has spaces in the key value", Fingerprint)]
+    [InlineData("a-key-that-is-far-too-long-to-be-anything-but-a-mistake-or-an-attack-0123456789", Fingerprint)]
+    [InlineData("0193f1a2-5a1e-7000-8000-000000000001", "not-a-sha-256")]
+    [InlineData("0193f1a2-5a1e-7000-8000-000000000001", "9F86D081884C7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00A08")]
+    public void A_malformed_key_or_fingerprint_is_refused(string key, string fingerprint) =>
+        Should.Throw<ArgumentException>(() => new SubmissionKey(key, fingerprint));
+
+    private const string Fingerprint = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
 }

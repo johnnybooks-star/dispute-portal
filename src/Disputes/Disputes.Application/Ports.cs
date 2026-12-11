@@ -29,6 +29,12 @@ public interface IDisputeStore
     /// <summary>One of the client's disputes with its timeline, or null if it is not theirs or does not exist.</summary>
     Task<Dispute?> FindAsync(Guid customerId, Guid disputeId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The dispute the client lodged with this Idempotency-Key, with its timeline, or null. Reads from the database,
+    /// not from changes waiting to be saved, so it finds a dispute another request saved first.
+    /// </summary>
+    Task<Dispute?> FindBySubmissionKeyAsync(Guid customerId, string key, CancellationToken cancellationToken);
+
     /// <summary>All the client's disputes, newest first, without their timelines.</summary>
     Task<IReadOnlyList<Dispute>> ListAsync(Guid customerId, CancellationToken cancellationToken);
 
@@ -45,6 +51,7 @@ public interface IDisputeStore
     /// </summary>
     /// <exception cref="DisputeAlreadyOpenException">Another open dispute on the transaction was saved first.</exception>
     /// <exception cref="DisputeChangedException">Someone else changed the dispute since it was read.</exception>
+    /// <exception cref="SubmissionKeyTakenException">Another request with the same Idempotency-Key was saved first.</exception>
     Task SaveAsync(CancellationToken cancellationToken);
 }
 

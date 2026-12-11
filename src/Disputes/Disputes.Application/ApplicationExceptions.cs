@@ -69,3 +69,47 @@ public sealed class DisputeChangedException : Exception
     {
     }
 }
+
+/// <summary>
+/// Another request with the same Idempotency-Key was saved first, typically a retry racing the original. The caller
+/// looks up the dispute that request created instead of reporting an error.
+/// </summary>
+public sealed class SubmissionKeyTakenException : Exception
+{
+    public SubmissionKeyTakenException()
+        : base("A dispute was already lodged with this Idempotency-Key.")
+    {
+    }
+
+    public SubmissionKeyTakenException(string message)
+        : base(message)
+    {
+    }
+
+    public SubmissionKeyTakenException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
+/// <summary>
+/// The Idempotency-Key was already used to lodge a dispute with a different request. That is a mistake in the
+/// client, not a retry, so nothing is lodged and the API returns 422 Unprocessable Content.
+/// </summary>
+public sealed class SubmissionKeyReusedException : Exception
+{
+    public SubmissionKeyReusedException()
+        : base("This Idempotency-Key was already used to lodge a different dispute. Use a new key for a new request.")
+    {
+    }
+
+    public SubmissionKeyReusedException(string message)
+        : base(message)
+    {
+    }
+
+    public SubmissionKeyReusedException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
