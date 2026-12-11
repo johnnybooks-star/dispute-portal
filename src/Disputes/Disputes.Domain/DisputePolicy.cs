@@ -100,7 +100,7 @@ public sealed class DisputePolicy(DisputePolicyOptions options)
     public const string ReasonNotAllowed = "ReasonNotAllowed";
     public const string CurrencyNotSupported = "CurrencyNotSupported";
 
-    public DisputePolicyOptions Options { get; } = options;
+    public DisputePolicyOptions Options { get; } = Validated(options);
 
     public SouthAfricanCalendar Calendar { get; } = new(options.AdditionalPublicHolidays);
 
@@ -184,7 +184,39 @@ public sealed class DisputePolicy(DisputePolicyOptions options)
     public IReadOnlyList<DisputeReason> ReasonsFor(TransactionChannel channel) =>
         [.. Options.Reasons.Where(r => r.Value.Channels.Contains(channel)).Select(r => r.Key)];
 
-    public ReasonRule RuleFor(DisputeReason reason) => Options.Reasons[reason];
+    public ReasonRule RuleFor(DisputeReason reason) =>
+        Options.Reasons.TryGetValue(reason, out var rule)
+            ? rule
+            : throw new ArgumentOutOfRangeException(nameof(reason), reason, "Not a dispute reason.");
+
+    /// <summary>
+    /// Refuses settings that would break a promise to clients: every reason needs a rule, and every number must be
+    /// positive. Better the service fails to start than answers a client wrongly.
+    /// </summary>
+    private static DisputePolicyOptions Validated(DisputePolicyOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var problems = new List<string>();
+
+        problems.AddRange(Enum.GetValues<DisputeReason>()
+            .Where(reason => !options.Reasons.ContainsKey(reason))
+            .Select(reason => $"Reasons has no rule for {reason}."));
+        problems.AddRange(options.Reasons
+            .Where(r => r.Value.ResolutionDays <= 0 || r.Value.Channels.Count == 0)
+            .Select(r => $"Reasons[{r.Key}] needs a positive ResolutionDays and at least one channel."));
+        problems.AddRange(options.DisputeWindowDays
+            .Where(w => w.Value <= 0)
+            .Select(w => $"DisputeWindowDays[{w.Key}] must be positive; leave a channel out to stop online disputes."));
+
+        if (options.AppealWindowDays <= 0) problems.Add("AppealWindowDays must be positive.");
+        if (options.MaxResolutionDateMoveDays < 0) problems.Add("MaxResolutionDateMoveDays can't be negative.");
+        if (options.ClientInfoResponseBusinessDays <= 0) problems.Add("ClientInfoResponseBusinessDays must be positive.");
+        if (options.ApprovalThresholdCents <= 0) problems.Add("ApprovalThresholdCents must be positive.");
+
+        return problems.Count == 0
+            ? options
+            : throw new ArgumentException("Invalid dispute policy settings: " + string.Join(" ", problems), nameof(options));
+    }
 
     /// <summary>When a dispute submitted (or appealed) now must be resolved. Never falls on a weekend or public holiday.</summary>
     public DateTimeOffset ResolutionDueAt(DisputeReason reason, DateTimeOffset now) =>
@@ -210,7 +242,11 @@ public sealed class DisputePolicy(DisputePolicyOptions options)
         const string OlderDebitOrders =
             "For an older debit order, please call us, or ask the company that collected it for a refund.";
 
-        var days = Options.DisputeWindowDays.GetValueOrDefault(channel);
+        if (!Options.DisputeWindowDays.TryGetValue(channel, out var days))
+        {
+            return "Transactions like this can't be disputed online. Please call us.";
+        }
+
         return channel == TransactionChannel.DebitOrder
             ? string.Create(CultureInfo.InvariantCulture,
                 $"Debit orders can only be disputed online within {days} days. {OlderDebitOrders}")

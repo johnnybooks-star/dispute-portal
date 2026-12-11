@@ -80,12 +80,36 @@ public sealed class DisputeTests
     [InlineData("Charged \u0007twice.")]
     [InlineData("Charged \u202Eecivwt.")]
     [InlineData("Charged \u2066twice.\u2069")]
+    [InlineData("Charged\u200B twice.")]
+    [InlineData("Charged \u200Ftwice.")]
+    [InlineData("Charged \uFEFFtwice.")]
+    [InlineData("Charged \u061Ctwice.")]
     public void Text_with_hidden_control_characters_is_rejected(string description) =>
         // NUL cannot be stored in PostgreSQL's jsonb, and bidirectional overrides can make text read differently to
         // an agent than it was written. Rejecting them keeps the record honest and the save from failing later.
         Should.Throw<DisputeRuleViolationException>(() => Dispute.Submit(
             Guid.CreateVersion7(), "DSP-2026-000124", CustomerId, CardPurchase(), DisputeReason.DuplicateCharge,
             description, Money.Zar(25_000), Policy, Now)).Violations[0].Code.ShouldBe("TextHasControlCharacters");
+
+    [Fact]
+    public void Half_of_a_surrogate_pair_is_rejected()
+    {
+        // Built here rather than as test data: the test runner passes data as UTF-8, which would replace a lone
+        // surrogate with U+FFFD before the check ever saw it.
+        foreach (var description in new[] { "Charged " + '\uD83D' + " twice.", "Charged twice. " + '\uDE00' })
+        {
+            Should.Throw<DisputeRuleViolationException>(() => Dispute.Submit(
+                Guid.CreateVersion7(), "DSP-2026-000124", CustomerId, CardPurchase(), DisputeReason.DuplicateCharge,
+                description, Money.Zar(25_000), Policy, Now)).Violations[0].Code.ShouldBe("TextHasControlCharacters");
+        }
+    }
+
+    [Fact]
+    public void Emoji_and_accented_names_are_allowed_in_text() =>
+        // A properly paired surrogate (an emoji) and letters from South African languages are ordinary text.
+        Dispute.Submit(Guid.CreateVersion7(), "DSP-2026-000124", CustomerId, CardPurchase(), DisputeReason.DuplicateCharge,
+            "Charged twice at Caf\u00E9 Ng\u00FCni \uD83D\uDE21", Money.Zar(25_000), Policy, Now)
+            .Description.ShouldBe("Charged twice at Caf\u00E9 Ng\u00FCni \uD83D\uDE21");
 
     [Fact]
     public void Line_breaks_and_tabs_are_allowed_in_text() =>

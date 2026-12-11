@@ -602,7 +602,7 @@ public sealed class Dispute
                 CultureInfo.InvariantCulture, $"Please keep {parameterName} to {maxLength} characters or fewer.")));
         }
 
-        if (trimmed.Any(IsHiddenControlCharacter))
+        if (HasHiddenCharacters(trimmed))
         {
             throw new DisputeRuleViolationException(new RuleViolation(
                 "TextHasControlCharacters", "Please remove any special or hidden characters from the text."));
@@ -612,14 +612,39 @@ public sealed class Dispute
     }
 
     /// <summary>
-    /// Control characters other than tab and line breaks, and the Unicode marks that reverse or isolate the direction
-    /// of text. PostgreSQL cannot store NUL in JSON, and direction marks can make a note read differently on an agent's
-    /// screen from what the client typed.
+    /// Text a person cannot see but software reads: control characters other than tab and line breaks; the marks that
+    /// reverse or isolate the direction of text; zero-width characters and the byte order mark; and half of a
+    /// surrogate pair, which is not valid Unicode. PostgreSQL cannot store NUL in JSON, direction marks can make a note
+    /// read differently on an agent's screen from what the client typed, and invisible characters can hide words from
+    /// a search or make two references look the same.
     /// </summary>
-    private static bool IsHiddenControlCharacter(char c) =>
+    private static bool HasHiddenCharacters(string text)
+    {
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                i++;
+                continue;
+            }
+
+            if (char.IsSurrogate(c) || IsHiddenCharacter(c))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsHiddenCharacter(char c) =>
         (char.IsControl(c) && c is not ('\t' or '\r' or '\n'))
-        || c is >= (char)0x202A and <= (char)0x202E
-        || c is >= (char)0x2066 and <= (char)0x2069;
+        || c is >= (char)0x200B and <= (char)0x200F   // zero-width space, joiners, left-to-right and right-to-left marks
+        || c is >= (char)0x202A and <= (char)0x202E   // direction embeddings and overrides
+        || c is >= (char)0x2060 and <= (char)0x2064   // word joiner and invisible operators
+        || c is >= (char)0x2066 and <= (char)0x2069   // direction isolates
+        || c is (char)0x061C or (char)0xFEFF;         // Arabic letter mark, byte order mark
 
     private static string Format(DateTimeOffset moment) => moment.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
 }

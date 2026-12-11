@@ -162,6 +162,42 @@ public sealed class DisputePolicyTests
         _policy.ClientInfoDueAt(TestData.Now).ShouldBe(new DateTimeOffset(2026, 12, 18, 10, 0, 0, SouthAfricanCalendar.Offset));
 
     [Fact]
+    public void Settings_that_would_break_a_promise_are_refused_at_start_up()
+    {
+        // Missing a reason's rule, a window of zero days, or an approval limit of nothing would each surface later as
+        // a crash or a wrong answer to a client. They fail when the service starts instead.
+        var missingReason = new DisputePolicyOptions
+        {
+            Reasons = TestData.Policy.Options.Reasons.Where(r => r.Key != DisputeReason.CashNotDispensed).ToDictionary(),
+        };
+        Should.Throw<ArgumentException>(() => new DisputePolicy(missingReason)).Message.ShouldContain("CashNotDispensed");
+
+        Should.Throw<ArgumentException>(() => new DisputePolicy(new DisputePolicyOptions { AppealWindowDays = 0 }))
+            .Message.ShouldContain("AppealWindowDays");
+        Should.Throw<ArgumentException>(() => new DisputePolicy(new DisputePolicyOptions { ApprovalThresholdCents = 0 }))
+            .Message.ShouldContain("ApprovalThresholdCents");
+        Should.Throw<ArgumentException>(() => new DisputePolicy(new DisputePolicyOptions
+        {
+            DisputeWindowDays = new Dictionary<TransactionChannel, int> { [TransactionChannel.Card] = 0 },
+        })).Message.ShouldContain("Card");
+    }
+
+    [Fact]
+    public void A_channel_without_a_window_says_to_call_rather_than_quoting_zero_days()
+    {
+        var policy = new DisputePolicy(new DisputePolicyOptions
+        {
+            DisputeWindowDays = new Dictionary<TransactionChannel, int> { [TransactionChannel.Card] = 120 },
+        });
+
+        var violation = policy.CheckEligibility(TestData.CardPurchase(channel: TransactionChannel.Eft, cardLast4: null), TestData.Now)
+            .Single(v => v.Code == DisputePolicy.OutsideDisputeWindow);
+
+        violation.Message.ShouldNotContain("0 days");
+        violation.Message.ShouldContain("call us");
+    }
+
+    [Fact]
     public void The_last_day_to_appeal_is_the_30th_South_African_day_after_the_decline()
     {
         _policy.LastDayToAppeal(TestData.Now).ShouldBe(new DateOnly(2027, 1, 9));
