@@ -10,16 +10,27 @@ export type Route =
   | { page: 'dispute'; id: string }
 
 export function parse(hash: string): Route {
-  const [, page, value] = hash.replace(/^#/, '').split('/')
+  const [, page, raw] = hash.replace(/^#/, '').split('/')
+  const value = decode(raw)
   switch (page) {
     case 'dispute-form':
-      return value ? { page: 'dispute-form', transactionId: decodeURIComponent(value) } : { page: 'transactions' }
+      return value ? { page: 'dispute-form', transactionId: value } : { page: 'transactions' }
     case 'disputes':
       return value === 'history' ? { page: 'disputes', view: 'history' } : { page: 'disputes', view: 'active' }
     case 'dispute':
-      return value ? { page: 'dispute', id: decodeURIComponent(value) } : { page: 'disputes', view: 'active' }
+      return value ? { page: 'dispute', id: value } : { page: 'disputes', view: 'active' }
     default:
       return { page: 'transactions' }
+  }
+}
+
+/** A malformed address, such as a half-copied link, must open the default screen, not throw while rendering. */
+function decode(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return undefined
   }
 }
 

@@ -134,7 +134,8 @@ internal static class CustomerEndpoints
     private static int ExpectedVersion(HttpContext http)
     {
         var header = http.Request.Headers[HeaderNames.IfMatch].ToString();
-        if (EntityTagHeaderValue.TryParse(header, out var tag) && !tag.IsWeak
+        // "*" means "any version", which is exactly what this check exists to refuse, so it counts as no version.
+        if (EntityTagHeaderValue.TryParse(header, out var tag) && !tag.IsWeak && tag.Tag.Length > 2
             && int.TryParse(tag.Tag.AsSpan(1, tag.Tag.Length - 2), out var version))
         {
             return version;

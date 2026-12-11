@@ -50,8 +50,8 @@ var app = builder.Build();
 // `--migrate` applies database migrations and exits. It runs as a one-off job before a release, connected as the
 // schema owner, so the running API can use a role that is not allowed to change the schema.
 //
-// `--seed-demo` adds the fictional demo client's past disputes, once. It runs after migrating, in the same job, in the
-// demo and local environments only.
+// `--seed-demo` adds the fictional demo client's past disputes, once. It runs after migrating, in the same job, and is
+// refused unless the environment is Development or DemoData:Enabled is set (the compose stack and the demo image).
 var migrate = args.Contains("--migrate", StringComparer.Ordinal);
 var seedDemo = args.Contains("--seed-demo", StringComparer.Ordinal);
 if (migrate || seedDemo)
@@ -63,6 +63,14 @@ if (migrate || seedDemo)
 
     if (seedDemo)
     {
+        // Fictional data must never land in a real environment by accident: only development, or a deployment that
+        // explicitly says it is a demo, may seed it.
+        if (!app.Environment.IsDevelopment() && !app.Configuration.GetValue<bool>("DemoData:Enabled"))
+        {
+            Console.Error.WriteLine("--seed-demo is only allowed in Development or with DemoData:Enabled=true.");
+            return 2;
+        }
+
         await app.Services.SeedDemoHistoryAsync();
     }
 

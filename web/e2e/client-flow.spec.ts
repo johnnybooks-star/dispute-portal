@@ -85,6 +85,11 @@ test('the history shows a final decision with the reasons and the ombud', async 
   await expectNoAccessibilityViolations(page)
 })
 
+test('a malformed link opens a screen instead of a blank page', async ({ page }) => {
+  await page.goto('/#/dispute/%E0%A4%A')
+  await expect(page.getByRole('heading', { name: 'My disputes' })).toBeVisible()
+})
+
 test('keyboard users can skip straight to the content without leaving the screen', async ({ page }) => {
   await page.goto('/#/disputes/history')
   await expect(page.getByRole('heading', { name: 'My disputes' })).toBeVisible()

@@ -156,7 +156,7 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
             : null;
 
         return new ClientActions(
-            CanWithdraw: dispute.Status is DisputeStatus.Submitted or DisputeStatus.AwaitingClientInfo,
+            CanWithdraw: dispute.Status is DisputeStatus.Submitted or DisputeStatus.AwaitingClientInfo && dispute.DeclinedAt is null,
             CanAnswer: dispute.Status == DisputeStatus.AwaitingClientInfo,
             Question: question,
             AnswerBy: dispute.ClientInfoDueAt,
@@ -195,15 +195,17 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
     /// </summary>
     private async Task<Dictionary<string, Dispute>> DecidedAsync(Guid customerId, CancellationToken cancellationToken) =>
         (await store.ListAsync(customerId, cancellationToken))
-            .Where(d => d.Status == DisputeStatus.Closed)
+            // A withdrawn dispute counts only if it was withdrawn before any decision. The domain no longer allows
+            // withdrawing after one, and this keeps any older record of it from reopening the transaction.
+            .Where(d => d.Status == DisputeStatus.Closed || d.DeclinedAt is not null)
             .GroupBy(d => d.TransactionId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
-    private RuleViolation AlreadyDecided(Dispute earlier) => earlier.Outcome == DisputeOutcome.Declined
-        ? new(AlreadyDecidedCode,
-            $"We've already made a final decision on this transaction ({earlier.Reference}). If you disagree, you can ask the "
-            + $"{policy.Options.Ombud.Name} to review it: {policy.Options.Ombud.Website}.")
-        : new(AlreadyDecidedCode, $"This transaction was already resolved in your favour ({earlier.Reference}).");
+    private RuleViolation AlreadyDecided(Dispute earlier) => earlier.Outcome is DisputeOutcome.Refunded or DisputeOutcome.Reversed
+        ? new(AlreadyDecidedCode, $"This transaction was already resolved in your favour ({earlier.Reference}).")
+        : new(AlreadyDecidedCode,
+            $"We've already made a decision on this transaction ({earlier.Reference}). If you disagree, you can ask the "
+            + $"{policy.Options.Ombud.Name} to review it: {policy.Options.Ombud.Website}.");
 
     /// <summary>
     /// Loads the client's dispute, refuses the change if it is not the version the client was looking at, applies it

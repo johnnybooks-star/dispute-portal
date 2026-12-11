@@ -11,10 +11,16 @@ namespace DisputePortal.Disputes.Api;
 /// <summary>Body of <c>POST /api/v1/disputes</c>.</summary>
 internal sealed record SubmitDisputeRequest(
     string TransactionId,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<DisputeReason>))] DisputeReason Reason,
+    [property: JsonConverter(typeof(ReasonNameConverter))] DisputeReason Reason,
     string Description,
     long? AmountMinor,
     bool Hardship);
+
+/// <summary>
+/// Reasons are accepted by name only. The default converter would also take a number, and a number that is not a
+/// reason would reach the rules as an unknown value.
+/// </summary>
+internal sealed class ReasonNameConverter() : JsonStringEnumConverter<DisputeReason>(namingPolicy: null, allowIntegerValues: false);
 
 /// <summary>Body for an answer to a question or the grounds of an appeal.</summary>
 internal sealed record TextRequest(string Text);
@@ -91,6 +97,13 @@ internal sealed record DisputeSummaryResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset? ClosedAt)
 {
+    /// <summary>
+    /// The status code a client sees. Waiting for a supervisor's approval is an internal step, so it is reported as
+    /// being reviewed, like its label.
+    /// </summary>
+    private static string ClientStatus(DisputeStatus status) =>
+        (status == DisputeStatus.PendingApproval ? DisputeStatus.InReview : status).ToString();
+
     public static DisputeSummaryResponse From(Dispute d) => new(
         d.Id,
         d.Reference,
@@ -101,7 +114,7 @@ internal sealed record DisputeSummaryResponse(
         d.DisputedAmount.Currency,
         d.Reason.ToString(),
         ClientWording.ReasonLabel(d.Reason),
-        d.Status.ToString(),
+        ClientStatus(d.Status),
         ClientWording.StatusLabel(d.Status),
         d.Outcome?.ToString(),
         d.Priority == DisputePriority.High,

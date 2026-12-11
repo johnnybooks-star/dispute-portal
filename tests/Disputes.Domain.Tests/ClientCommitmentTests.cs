@@ -157,6 +157,20 @@ public sealed class ClientCommitmentTests
     }
 
     [Fact]
+    public void A_dispute_under_appeal_cannot_be_withdrawn_to_start_again()
+    {
+        // Declined, appealed, and the reviewer asks a question: withdrawing now and lodging again would buy a second
+        // first decision and another appeal, so it is refused. The appeal ends in a final decision.
+        var dispute = InStatus(DisputeStatus.Appealed);
+        dispute.Claim(AgentSipho, Later);
+        dispute.RequestInformation(AgentSipho, "Do you have the delivery note?", Policy, Later.AddHours(1));
+
+        Should.Throw<DisputeRuleViolationException>(() => dispute.Withdraw(Later.AddHours(2)))
+            .Violations.ShouldContain(v => v.Code == "DecisionAlreadyMade");
+        dispute.Status.ShouldBe(DisputeStatus.AwaitingClientInfo);
+    }
+
+    [Fact]
     public void A_closed_decline_is_final_and_gives_the_ombud_details()
     {
         var dispute = Declined();
