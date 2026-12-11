@@ -50,9 +50,9 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 | Dispute rules | State machine with per-action guards, windows per channel (60 days for debit orders), four eyes above R5,000, one appeal then the ombud, committed dates, outcome messages, channels, hardship priority, scam route | Built |
 | Data | PostgreSQL schema with constraints, monthly partitions, append-only timeline and audit trail, hash chain per dispute, least-privilege login, migrations as a one-off job | Built |
 | Front end | React 19 and TypeScript, mobile first, design tokens, accessible forms, security and privacy lint rules, browser tests with an accessibility scan | Built |
-| Gateway | YARP routing, security headers, trace boundary, the client's identity set by the gateway only | Built |
+| Gateway | YARP routing, security headers, trace boundary, the client's identity set by the gateway only, forwarding headers from callers removed, health on an unpublished management port | Built |
 | Observability | OpenTelemetry traces, metrics and logs to Grafana in the compose stack | Built |
-| Delivery | Production images per service (chiseled, non-root), compose stack, the one-command demo image, CI with tests, image scans and secret scanning | Built and configured |
+| Delivery | Production images per service (chiseled, non-root), compose stack, the one-command demo image, CI with tests, image scans and secret scanning, rerun weekly | Built and configured |
 | Sign-in | OIDC with a backend-for-frontend in the gateway; the demo signs everyone in as one fictional client ([ADR-0017](docs/adr/0017-demo-identity-simulated-core-banking-and-demo-image.md)) | Designed |
 | Abuse controls | Rate limits per client on the gateway: 30 changes and 300 reads a minute | Built |
 | Abuse controls | An Idempotency-Key on lodging (today a retry is refused by the one-open-dispute rule), and a CSRF header check once sign-in brings a session cookie (with no cookie today there is nothing to forge); a shared rate-limit counter in Valkey across gateway instances | Designed |
@@ -98,14 +98,15 @@ dotnet test --solution DisputePortal.slnx   # the database and API tests start P
 npm --prefix web ci
 npm --prefix web run lint                   # includes security and privacy rules
 npm --prefix web run lint:rules             # proves each of those rules fires
+npm --prefix web run verify:npm-settings    # proves .npmrc stops dependency install scripts
 npm --prefix web run build                  # type check and build
 
 python3 tests/BuildingBlocks.Tests/Auditing/verify-audit-vectors.py   # the audit format, checked outside .NET
 ```
 
 `make test` runs all of these. `make e2e` builds the demo image, starts a fresh container and runs the browser tests
-(Playwright, at phone size, with an axe accessibility scan of every screen against WCAG 2.2 A and AA). Without Docker, the database tests can use an existing PostgreSQL: set
-`TEST_POSTGRES_CONNECTION` to an administrator connection string. Each run creates its own database and login, and
+(Playwright, at phone size, with an axe accessibility scan of every screen against WCAG 2.2 A and AA). Without Docker,
+the database tests can use an existing PostgreSQL: set `TEST_POSTGRES_CONNECTION` to an administrator connection string. Each run creates its own database and login, and
 removes both afterwards.
 
 | Tests | What they prove |
@@ -113,9 +114,9 @@ removes both afterwards.
 | `tests/Disputes.Domain.Tests` | Every rule, every action from every status, the calendar, and that the client terms match the rules |
 | `tests/Disputes.Infrastructure.Tests` | Against real PostgreSQL: migrations, constraints, triggers, roles, partitions and the audit trail |
 | `tests/Disputes.Api.Tests` | The client flow over HTTP against PostgreSQL as the least-privilege login: identity, ownership, versions, errors |
-| `tests/Gateway.Tests` | Routing, security headers, the identity header, rate limits, trace boundary, caching, no cookies |
+| `tests/Gateway.Tests` | Routing, security headers, the identity header, forwarding headers, rate limits, trace boundary, caching, no cookies, and health on the management port only (on real ports) |
 | `tests/BuildingBlocks.Tests` | The audit hash chain and its shared test vectors |
-| `tests/Architecture.Tests` | Layer rules, banned packages, lock files, no writes around the audit trail |
+| `tests/Architecture.Tests` | Layer rules, banned packages, lock files, no writes around the audit trail, every image and CI action pinned by digest |
 | `web/e2e` | The client flow in a real browser at phone size, keyboard access, and no WCAG 2.2 A or AA violations on any screen |
 
 CI also builds the service images and scans them for vulnerabilities, starts the compose stack and the demo container,
@@ -235,9 +236,9 @@ storage" promise is checked on every kind of response and in the web app's code.
 - **Agents.** The workbench screens on top of the rules and queue index that exist: claim, ask, decide, approve.
 - **Platform.** A Helm chart (probes, PodDisruptionBudget, NetworkPolicy, HPA) and Terraform for EKS, RDS, MSK and
   ElastiCache, validated in CI. Nothing is deployed, deliberately: no cloud spend for an assessment.
-- **Open review findings** are tracked, not hidden: the audit table still needs a retention path. It is in the
-  [threat model](docs/threat-model.md)'s residual risks with what closes it. The accepted image vulnerability is in
-  [SECURITY.md](SECURITY.md#accepted-risks).
+- **Open review findings** are tracked, not hidden: the audit table still needs a retention path, which is in the
+  [threat model](docs/threat-model.md)'s residual risks with what closes it, and CI has no static code analysis
+  (CodeQL or Semgrep) yet. The accepted image vulnerability is in [SECURITY.md](SECURITY.md#accepted-risks).
 
 ## Decisions and further reading
 
