@@ -5,8 +5,9 @@ using static DisputePortal.Disputes.Infrastructure.Tests.TestDisputes;
 namespace DisputePortal.Disputes.Infrastructure.Tests;
 
 /// <summary>
-/// What the database itself refuses. The application role gets only the rights its work needs, and the history is
-/// append-only for everyone, including the schema owner.
+/// What the database itself refuses. The application role gets only the rights its work needs, and the history refuses
+/// UPDATE, DELETE and TRUNCATE even from the schema owner. An owner or superuser can still detach a partition or disable
+/// a trigger; the audit chain shows records edited that way, and the planned signed copy of chain heads covers the rest.
 /// </summary>
 public sealed class DatabasePermissionTests(PostgresDatabase database)
 {
@@ -113,6 +114,19 @@ public sealed class DatabasePermissionTests(PostgresDatabase database)
             parameters: [Id(dispute.Id), new NpgsqlParameter("agent", AgentLerato)]));
 
         refused.SqlState.ShouldBe(PostgresErrorCodes.CheckViolation);
+        refused.ConstraintName.ShouldBe("ck_disputes_four_eyes");
+    }
+
+    [Fact]
+    public async Task The_database_refuses_a_credit_decision_with_no_recorded_request()
+    {
+        // NULL compared with anything is NULL, which a check constraint treats as a pass. The rule must say so explicitly.
+        var dispute = await LodgeAsync();
+
+        var refused = await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsync(
+            "UPDATE disputes.disputes SET approval_requested_by = NULL, approval_decided_by = @agent WHERE id = @id",
+            parameters: [Id(dispute.Id), new NpgsqlParameter("agent", SupervisorJohan)]));
+
         refused.ConstraintName.ShouldBe("ck_disputes_four_eyes");
     }
 

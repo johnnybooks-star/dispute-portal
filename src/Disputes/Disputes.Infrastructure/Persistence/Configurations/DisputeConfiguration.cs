@@ -23,7 +23,7 @@ internal sealed class DisputeConfiguration : IEntityTypeConfiguration<Dispute>
             // Four eyes: whoever approves or rejects a credit is never the agent who asked for it, and a dispute can
             // only wait for approval once someone has asked.
             table.HasCheckConstraint("ck_disputes_four_eyes",
-                "approval_decided_by IS NULL OR approval_decided_by <> approval_requested_by");
+                "approval_decided_by IS NULL OR (approval_requested_by IS NOT NULL AND approval_decided_by <> approval_requested_by)");
             table.HasCheckConstraint("ck_disputes_pending_approval_has_requester",
                 "status <> 'PendingApproval' OR approval_requested_by IS NOT NULL");
         });

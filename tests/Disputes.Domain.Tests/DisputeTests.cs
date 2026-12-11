@@ -345,6 +345,18 @@ public sealed class DisputeTests
     }
 
     [Fact]
+    public void The_supervisor_who_rejected_a_credit_cannot_review_the_appeal()
+    {
+        var dispute = InStatus(DisputeStatus.PendingApproval);
+        dispute.RejectCredit(SupervisorJohan, "The evidence does not support a credit.", Later);
+        dispute.Appeal("The merchant confirmed it was one order.", Policy, Later.AddHours(1));
+
+        Should.Throw<DisputeRuleViolationException>(() => dispute.Claim(SupervisorJohan, Later.AddHours(2)))
+            .Violations[0].Code.ShouldBe("AppealNeedsDifferentAgent");
+        Should.Throw<DisputeRuleViolationException>(() => dispute.Claim(AgentLerato, Later.AddHours(2)));
+    }
+
+    [Fact]
     public void A_dispute_can_be_appealed_once_and_then_the_client_is_pointed_to_the_ombud()
     {
         var dispute = Declined();

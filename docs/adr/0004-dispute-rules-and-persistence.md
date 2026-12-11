@@ -50,8 +50,11 @@ which this system does not need.
   A default partition catches anything outside the prepared months. The partition function creates 12 months ahead,
   skips (with a warning) any month whose rows already sit in the default partition, and only the
   `disputes_maintenance` role may run it.
-- The timeline and audit trail are append-only for every role, including the owner: triggers reject UPDATE, DELETE and
-  TRUNCATE on the tables and on every partition.
+- The timeline and audit trail refuse UPDATE, DELETE and TRUNCATE from every role, including the owner, on the
+  tables and on every partition. An owner or superuser can still detach a partition, drop a table or disable a
+  trigger: the hash chain shows any record edited that way, and the signed copy of chain heads (below) is what would
+  catch a removed month or chain. In the local stack the owner is the database's bootstrap superuser; production
+  would use a dedicated owner role without superuser rights (ADR-0013).
 - The application connects with a login in `disputes_app`, which may update only the columns a dispute's life changes
   and cannot delete, rewrite history or change the schema. Migrations run separately as the owner (ADR-0013).
 
@@ -65,8 +68,10 @@ chain, the trace id of the request, and a SHA-256 hash of the previous record's 
   library's defaults, and test vectors are checked in CI by both the .NET code and a Python script that uses only the
   standard library, so an auditor can verify a chain with their own tools.
 - **Personal text is fingerprinted:** questions, answers, explanations and appeal grounds are stored in the audit
-  trail as a salted SHA-256 fingerprint. The text stays in the timeline, which can be archived when retention ends,
-  while the audit trail still proves exactly what was said.
+  trail as a SHA-256 fingerprint salted with the event id. The text stays in the timeline, which can be archived when
+  retention ends, while the audit trail still proves exactly what was said. This is pseudonymisation, not anonymity:
+  the salt is stored alongside, so someone with access could confirm a guess of short text such as "yes". A keyed
+  HMAC, with the key destroyed at the end of retention, would close that and is the next step.
 - The database allows each position in a chain once, so two writers cannot fork it. A save that fails leaves no audit
   record behind, so a retry audits each event once.
 

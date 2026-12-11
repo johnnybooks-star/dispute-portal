@@ -287,7 +287,7 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_disputes_description_length", "char_length(description) <= 2000");
 
-                            t.HasCheckConstraint("ck_disputes_four_eyes", "approval_decided_by IS NULL OR approval_decided_by <> approval_requested_by");
+                            t.HasCheckConstraint("ck_disputes_four_eyes", "approval_decided_by IS NULL OR (approval_requested_by IS NOT NULL AND approval_decided_by <> approval_requested_by)");
 
                             t.HasCheckConstraint("ck_disputes_outcome", "outcome IS NULL OR outcome IN ('Refunded', 'Reversed', 'Declined', 'Withdrawn')");
 

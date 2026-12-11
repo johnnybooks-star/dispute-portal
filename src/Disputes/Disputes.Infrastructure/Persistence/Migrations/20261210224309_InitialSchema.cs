@@ -84,7 +84,7 @@ public partial class InitialSchema : Migration
                 table.CheckConstraint("ck_disputes_amount_positive", "disputed_amount_minor > 0");
                 table.CheckConstraint("ck_disputes_currency", "currency ~ '^[A-Z]{3}$'");
                 table.CheckConstraint("ck_disputes_description_length", "char_length(description) <= 2000");
-                table.CheckConstraint("ck_disputes_four_eyes", "approval_decided_by IS NULL OR approval_decided_by <> approval_requested_by");
+                table.CheckConstraint("ck_disputes_four_eyes", "approval_decided_by IS NULL OR (approval_requested_by IS NOT NULL AND approval_decided_by <> approval_requested_by)");
                 table.CheckConstraint("ck_disputes_outcome", "outcome IS NULL OR outcome IN ('Refunded', 'Reversed', 'Declined', 'Withdrawn')");
                 table.CheckConstraint("ck_disputes_pending_approval_has_requester", "status <> 'PendingApproval' OR approval_requested_by IS NOT NULL");
                 table.CheckConstraint("ck_disputes_reason", "reason IN ('UnauthorisedOrFraud', 'DuplicateCharge', 'IncorrectAmount', 'GoodsOrServicesNotReceived', 'CancelledRecurringStillCharged', 'CashNotDispensed')");

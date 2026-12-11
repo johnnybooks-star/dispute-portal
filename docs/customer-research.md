@@ -2,8 +2,8 @@
 
 This portal is designed around the problems South African bank clients report most often when a transaction goes
 wrong. This page summarises the public evidence, the limits of that evidence, and the feature that answers each
-problem. It describes industry-wide patterns; it does not rate or criticise any individual bank, and it contains no
-reviewer names or personal details.
+problem. It describes industry-wide patterns and names banks only where a source shows them leading on a measure, as
+examples to learn from. It contains no reviewer names or personal details.
 
 Evidence gathered and checked in December 2026.
 

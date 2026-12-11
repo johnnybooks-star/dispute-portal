@@ -85,7 +85,8 @@ internal static class InitialSchemaSql
     /// which only happens if the job has not run for a long time. Such a month is skipped with a warning instead of
     /// failing the whole run, so every other month is still created. Each month is created on its own for the same
     /// reason. The function runs with its owner's rights and a fixed search path, and only the maintenance role may
-    /// call it.
+    /// call it. Its time zone and date style are pinned too: the boundaries are built as text, and a caller's own
+    /// settings would otherwise shift them.
     /// </remarks>
     public const string PartitionFunction = """
         CREATE FUNCTION disputes.create_dispute_event_partitions(months_ahead integer)
@@ -93,6 +94,8 @@ internal static class InitialSchemaSql
         LANGUAGE plpgsql
         SECURITY DEFINER
         SET search_path = pg_catalog, pg_temp
+        SET TimeZone = 'UTC'
+        SET DateStyle = 'ISO, YMD'
         AS $$
         DECLARE
             month_start    timestamptz;

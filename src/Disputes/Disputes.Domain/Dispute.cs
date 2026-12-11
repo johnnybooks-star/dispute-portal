@@ -157,10 +157,11 @@ public sealed class Dispute
         // Only unassigned cases can be claimed. A case waiting for the client still belongs to its agent.
         EnsureAllowedFrom(Status is DisputeStatus.Submitted or DisputeStatus.Appealed, DisputeStatus.InReview);
 
-        if (Status == DisputeStatus.Appealed && agentId == DeclinedByAgentId)
+        // An appeal needs fresh eyes: not the agent who declined it, nor the supervisor who rejected the credit.
+        if (Status == DisputeStatus.Appealed && (agentId == DeclinedByAgentId || agentId == ApprovalDecidedBy))
         {
             throw new DisputeRuleViolationException(new RuleViolation(
-                "AppealNeedsDifferentAgent", "An appeal must be reviewed by a different agent from the one who declined it."));
+                "AppealNeedsDifferentAgent", "An appeal must be reviewed by someone who was not involved in the decision."));
         }
 
         TransitionTo(DisputeStatus.InReview, DisputeEventTypes.CaseClaimed, Actor.Agent(agentId), now);

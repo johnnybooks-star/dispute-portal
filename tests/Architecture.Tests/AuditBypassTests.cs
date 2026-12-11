@@ -3,8 +3,9 @@ using System.Text.RegularExpressions;
 namespace DisputePortal.Architecture.Tests;
 
 /// <summary>
-/// The audit trail is written when tracked entities are saved. Set-based updates and raw SQL skip the change tracker,
-/// so they would change data without an audit record. They are not allowed anywhere in the source code.
+/// The audit trail is written when tracked entities are saved. Set-based updates, raw SQL and direct database commands
+/// skip the change tracker, so they would change data without an audit record. They are not allowed anywhere in the
+/// source code, except in the files listed in <see cref="Allowed"/>, each with its reason.
 /// </summary>
 public sealed partial class AuditBypassTests
 {
@@ -12,6 +13,7 @@ public sealed partial class AuditBypassTests
     public void No_source_file_uses_set_based_updates_or_raw_sql()
     {
         var offenders = SourceFiles()
+            .Where(file => !Allowed.ContainsKey(file.Name))
             .SelectMany(file => File.ReadLines(file.FullName)
                 .Select((line, index) => (Line: line, Number: index + 1))
                 .Where(entry => Bypass().IsMatch(entry.Line))
@@ -35,6 +37,13 @@ public sealed partial class AuditBypassTests
     [InlineData("db.Database.ExecuteSqlRaw(sql);")]
     [InlineData("db.Disputes.FromSqlRaw(\"SELECT * FROM disputes.disputes\");")]
     [InlineData("db.Database.SqlQueryRaw<long>(sql);")]
+    [InlineData("await db.Database.ExecuteSqlAsync($\"UPDATE disputes.disputes SET status = 'Upheld'\");")]
+    [InlineData("db.Database.ExecuteSqlInterpolated($\"DELETE FROM x\");")]
+    [InlineData("db.Disputes.FromSql($\"SELECT * FROM disputes.disputes\");")]
+    [InlineData("db.Database.SqlQuery<long>($\"SELECT 1\");")]
+    [InlineData("using var command = db.Database.GetDbConnection().CreateCommand();")]
+    [InlineData("using var command = new NpgsqlCommand(sql, connection);")]
+    [InlineData("var source = NpgsqlDataSource.Create(connectionString);")]
     public void The_scan_recognises_each_banned_call(string line) => Bypass().IsMatch(line).ShouldBeTrue();
 
     private static IEnumerable<FileInfo> SourceFiles()
@@ -47,6 +56,12 @@ public sealed partial class AuditBypassTests
                 && !file.FullName.Contains(bin, StringComparison.Ordinal));
     }
 
-    [GeneratedRegex(@"\b(ExecuteUpdate|ExecuteDelete|ExecuteSqlRaw|FromSqlRaw|SqlQueryRaw)\w*\s*[<(]")]
+    // Read-only queries that cannot change data. Each entry needs a reason; keep the list short.
+    private static readonly Dictionary<string, string> Allowed = new(StringComparer.Ordinal)
+    {
+        ["DisputeReferences.cs"] = "Reads the next value of the reference sequence with a fixed query.",
+    };
+
+    [GeneratedRegex(@"\b(ExecuteUpdate|ExecuteDelete|ExecuteSql|FromSql|SqlQuery)\w*\s*[<(]|\b(NpgsqlCommand|NpgsqlDataSource|GetDbConnection|CreateCommand)\b")]
     private static partial Regex Bypass();
 }

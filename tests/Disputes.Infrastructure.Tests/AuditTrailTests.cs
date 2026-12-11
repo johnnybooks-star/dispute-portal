@@ -51,6 +51,35 @@ public sealed class AuditTrailTests(PostgresDatabase database)
     }
 
     [Fact]
+    public async Task Every_kind_of_free_text_is_fingerprinted_in_the_audit_trail()
+    {
+        // A question, an answer, a decline explanation and appeal grounds: every key the domain marks as free text.
+        var dispute = await LodgeAsync();
+        await ChangeAsync(dispute.Id, d => d.Claim(AgentLerato, Now));
+        await ChangeAsync(dispute.Id, d => d.RequestInformation(AgentLerato, "Do you have the till slip?", Policy, Now));
+        await ChangeAsync(dispute.Id, d => d.ProvideInformation("Yes, attached.", Now));
+        await ChangeAsync(dispute.Id, d => d.Decline(AgentLerato, "The merchant shows two separate orders.", Now));
+        await ChangeAsync(dispute.Id, d => d.Appeal("The merchant confirmed it was one order.", Policy, Now));
+
+        await using var context = database.CreateContext();
+        var events = (await context.Disputes.Include(d => d.Events).SingleAsync(d => d.Id == dispute.Id, Token)).Events;
+        var chain = await ChainAsync(context, dispute.Id);
+
+        var covered = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var disputeEvent in events)
+        {
+            var record = chain.Single(r => r.Data["eventId"] == disputeEvent.Id.ToString());
+            foreach (var key in disputeEvent.Data.Keys.Where(DisputeEvent.FreeTextKeys.Contains))
+            {
+                record.Data[key].ShouldBe(DisputesDbContext.Fingerprint(disputeEvent.Id, disputeEvent.Data[key]));
+                covered.Add(key);
+            }
+        }
+
+        covered.ShouldBe(DisputeEvent.FreeTextKeys, ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task Audit_records_carry_the_trace_id_of_the_request_that_made_the_change()
     {
         using var request = new Activity("submit-dispute").Start();

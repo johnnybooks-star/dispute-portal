@@ -59,19 +59,19 @@ public sealed class MigrationTests(PostgresDatabase database)
     [Fact]
     public async Task A_month_that_already_has_rows_in_the_default_partition_is_skipped_instead_of_failing_the_run()
     {
-        // An event dated 20 months ahead lands in the default partition, because no partition exists for that month.
+        // An event dated 32 months ahead lands in the default partition, because no partition exists for that month.
         // PostgreSQL then refuses to create the month's partition. The run must skip that month and create the others.
-        var months = await MonthPartitionNamesAsync(18, 21);
+        var months = await MonthPartitionNamesAsync(30, 33);
         await database.ExecuteAsync(
             """
             INSERT INTO disputes.dispute_events (id, dispute_id, occurred_at, type, actor_type, actor_id, data)
             VALUES (gen_random_uuid(), gen_random_uuid(),
-                    date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' + interval '20 months 3 days',
+                    date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' + interval '32 months 3 days',
                     'Test', 'System', 'test', '{}')
             """,
             asOwner: true);
 
-        await database.ExecuteAsync("SELECT disputes.create_dispute_event_partitions(21)", asOwner: true);
+        await database.ExecuteAsync("SELECT disputes.create_dispute_event_partitions(33)", asOwner: true);
 
         var existing = await TimelinePartitionsAsync();
         existing.ShouldContain(months[0]);
@@ -79,6 +79,44 @@ public sealed class MigrationTests(PostgresDatabase database)
         existing.ShouldNotContain(months[2]);
         existing.ShouldContain(months[3]);
     }
+
+    [Fact]
+    public async Task Partition_boundaries_are_midnight_utc_whatever_the_caller_s_session_settings()
+    {
+        // The function builds its boundaries as text. Without pinned settings, a caller's time zone and date style
+        // would shift them, and later months would overlap and be skipped.
+        await database.ExecuteAsync(
+            """
+            SET TimeZone = 'Asia/Kolkata';
+            SET DateStyle = 'Postgres, DMY';
+            SELECT disputes.create_dispute_event_partitions(24);
+            """,
+            asOwner: true);
+
+        await using var connection = new NpgsqlConnection(
+            new NpgsqlConnectionStringBuilder(database.OwnerConnectionString) { Timezone = "UTC" }.ConnectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT count(*)
+            FROM pg_inherits
+            JOIN pg_class parent ON parent.oid = pg_inherits.inhparent
+            JOIN pg_class child ON child.oid = pg_inherits.inhrelid
+            WHERE parent.relname = 'dispute_events'
+              AND child.relname <> 'dispute_events_default'
+              AND pg_get_expr(child.relpartbound, child.oid)
+                  NOT LIKE 'FOR VALUES FROM (''____-__-01 00:00:00+00'') TO (''____-__-01 00:00:00+00'')'
+            """,
+            connection);
+
+        ((long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!).ShouldBe(0);
+        (await TimelinePartitionsAsync()).Count.ShouldBeGreaterThanOrEqualTo(25);
+    }
+
+    [Fact]
+    public void The_initial_migration_cannot_be_rolled_back() =>
+        // Rolling it back would delete the audit trail.
+        Should.Throw<NotSupportedException>(() => new Persistence.Migrations.InitialSchema().DownOperations);
 
     private async Task<List<string>> TimelinePartitionsAsync()
     {

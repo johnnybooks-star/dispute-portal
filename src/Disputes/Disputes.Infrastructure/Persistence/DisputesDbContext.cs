@@ -35,19 +35,19 @@ public sealed class DisputesDbContext(DbContextOptions<DisputesDbContext> option
 
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
-        var auditRecords = await AddAuditRecordsAsync(cancellationToken);
         try
         {
+            await AddAuditRecordsAsync(cancellationToken);
             return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         }
         catch
         {
-            // Nothing was written. Forget the audit records prepared for this attempt, so a retry (after the caller has
-            // reloaded the dispute) builds the chain again from what the database actually holds, and no event is
-            // audited twice.
-            foreach (var record in auditRecords)
+            // Nothing was written. Forget every audit record prepared for this attempt, including any prepared before a
+            // failure part-way through, so a retry (after the caller has reloaded the dispute) builds the chain again
+            // from what the database actually holds, and no event is audited twice.
+            foreach (var entry in ChangeTracker.Entries<AuditRecord>().Where(e => e.State == EntityState.Added).ToList())
             {
-                Entry(record).State = EntityState.Detached;
+                entry.State = EntityState.Detached;
             }
 
             throw;
@@ -71,9 +71,8 @@ public sealed class DisputesDbContext(DbContextOptions<DisputesDbContext> option
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(DisputesDbContext).Assembly);
     }
 
-    private async Task<List<AuditRecord>> AddAuditRecordsAsync(CancellationToken cancellationToken)
+    private async Task AddAuditRecordsAsync(CancellationToken cancellationToken)
     {
-        var added = new List<AuditRecord>();
         var changedDisputes = ChangeTracker.Entries<Dispute>()
             .Where(entry => entry.State is EntityState.Added or EntityState.Modified)
             .ToList();
@@ -120,12 +119,9 @@ public sealed class DisputesDbContext(DbContextOptions<DisputesDbContext> option
                     previousHash);
 
                 AuditRecords.Add(record);
-                added.Add(record);
                 previousHash = record.Hash;
             }
         }
-
-        return added;
     }
 
     /// <summary>
