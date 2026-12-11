@@ -50,7 +50,7 @@ public sealed class PostgresDatabase : IAsyncLifetime
 
         await using (var services = new ServiceCollection()
             .AddLogging()
-            .AddDisputesPersistence(OwnerConnectionString)
+            .AddDisputesPersistence(OwnerConnectionString, Fingerprint)
             .BuildServiceProvider())
         {
             await services.MigrateDisputesDatabaseAsync();
@@ -84,12 +84,21 @@ public sealed class PostgresDatabase : IAsyncLifetime
         }
     }
 
+    /// <summary>
+    /// The audit fingerprint key the tests use, as hex, for hosts that read it from configuration. Deliberately all
+    /// zeros: it protects nothing, and must never look like a real secret to a scanner or a reader.
+    /// </summary>
+    public const string FingerprintKeyHex = "0000000000000000000000000000000000000000000000000000000000000000";
+
+    /// <summary>The audit fingerprint the test contexts use, so tests can work out the expected fingerprints.</summary>
+    public static AuditFingerprint Fingerprint { get; } = AuditFingerprint.FromHex(FingerprintKeyHex);
+
     /// <summary>A new context, connected as the application (the default) or as the schema owner.</summary>
     public DisputesDbContext CreateContext(bool asOwner = false)
     {
         var options = new DbContextOptionsBuilder<DisputesDbContext>();
         PersistenceRegistration.Configure(options, asOwner ? OwnerConnectionString : AppConnectionString);
-        return new DisputesDbContext(options.Options);
+        return new DisputesDbContext(options.Options, Fingerprint);
     }
 
     /// <summary>Runs SQL as the application or as the owner. Throws <see cref="PostgresException"/> when refused.</summary>

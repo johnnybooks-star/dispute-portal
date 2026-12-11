@@ -37,11 +37,14 @@ e2e: ## Run the browser tests against a fresh single-container demo on port 8081
 	npx --prefix web playwright install chromium
 	E2E_BASE_URL=http://localhost:8081 npm --prefix web run e2e; status=$$?; docker rm --force dispute-portal-e2e > /dev/null; exit $$status
 
-# Creates .env on first use with random local database passwords. umask 077 makes the file readable by its owner only.
+# Creates .env on first use with random local secrets: the two database passwords and the audit fingerprint key.
+# umask 077 makes the file readable by its owner only.
 .env:
-	@owner=$$(openssl rand -hex 16) && app=$$(openssl rand -hex 16) && test -n "$$owner" && test -n "$$app" \
-		|| { echo "openssl could not generate a password" >&2; exit 1; }; \
+	@owner=$$(openssl rand -hex 16) && app=$$(openssl rand -hex 16) && audit=$$(openssl rand -hex 32) \
+		&& test -n "$$owner" && test -n "$$app" && test -n "$$audit" \
+		|| { echo "openssl could not generate a secret" >&2; exit 1; }; \
 	umask 077 && cp .env.example .env && \
-	sed -i.bak -e "s/^POSTGRES_PASSWORD=$$/POSTGRES_PASSWORD=$$owner/" -e "s/^DISPUTES_APP_PASSWORD=$$/DISPUTES_APP_PASSWORD=$$app/" .env && \
+	sed -i.bak -e "s/^POSTGRES_PASSWORD=$$/POSTGRES_PASSWORD=$$owner/" -e "s/^DISPUTES_APP_PASSWORD=$$/DISPUTES_APP_PASSWORD=$$app/" \
+		-e "s/^AUDIT_FINGERPRINT_KEY=$$/AUDIT_FINGERPRINT_KEY=$$audit/" .env && \
 	rm -f .env.bak
-	@echo "Created .env with generated local database passwords."
+	@echo "Created .env with generated local secrets."

@@ -26,6 +26,9 @@ public sealed class CustomerApiFactory(PostgresDatabase database) : WebApplicati
         return client;
     }
 
-    protected override void ConfigureWebHost(IWebHostBuilder builder) =>
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
         builder.UseSetting("ConnectionStrings:Disputes", database.AppConnectionString);
+        builder.UseSetting(DisputePortal.Disputes.Infrastructure.Persistence.AuditFingerprint.ConfigurationKey, PostgresDatabase.FingerprintKeyHex);
+    }
 }

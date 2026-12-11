@@ -5,7 +5,7 @@
 #   Web app and API:                    http://localhost:8080
 #   Grafana (traces, metrics and logs): http://localhost:3000
 #
-# Needs a .env file with POSTGRES_PASSWORD and DISPUTES_APP_PASSWORD set: copy .env.example to .env, or run `make up`,
+# Needs a .env file with POSTGRES_PASSWORD, DISPUTES_APP_PASSWORD and AUDIT_FINGERPRINT_KEY set: copy .env.example to .env, or run `make up`,
 # which creates one. The database is set up when its volume is first created; after pulling changes to the database
 # set-up, run `make nuke` once to start from a fresh volume.
 # Ports are published on the loopback interface only, so the stack is not reachable from other machines.
@@ -59,6 +59,7 @@ services:
     # schema, delete disputes or rewrite history. It starts only once the migrations have been applied.
     environment:
       ConnectionStrings__Disputes: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=disputes_api;Password=${DISPUTES_APP_PASSWORD:?Set DISPUTES_APP_PASSWORD in .env (see .env.example)}
+      Audit__FingerprintKey: ${AUDIT_FINGERPRINT_KEY:?Set AUDIT_FINGERPRINT_KEY in .env (see .env.example)}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
     depends_on:
       migrate:
@@ -79,6 +80,8 @@ services:
     command: ["--migrate", "--seed-demo"]
     environment:
       ConnectionStrings__Disputes: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=${POSTGRES_USER:-disputes};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
+      # The seeded history writes audit records, so the migrate job needs the same key as the API.
+      Audit__FingerprintKey: ${AUDIT_FINGERPRINT_KEY:?Set AUDIT_FINGERPRINT_KEY in .env (see .env.example)}
       # This stack is a demo of the production layout with fictional data; a real deployment leaves this unset.
       DemoData__Enabled: "true"
     depends_on:

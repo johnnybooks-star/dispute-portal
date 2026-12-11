@@ -8,10 +8,13 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence;
 
 public static partial class PersistenceRegistration
 {
-    /// <summary>Registers the disputes database for the given connection string.</summary>
-    public static IServiceCollection AddDisputesPersistence(this IServiceCollection services, string connectionString)
+    /// <summary>Registers the disputes database for the given connection string and audit fingerprint key.</summary>
+    public static IServiceCollection AddDisputesPersistence(
+        this IServiceCollection services, string connectionString, AuditFingerprint fingerprint)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        ArgumentNullException.ThrowIfNull(fingerprint);
+        services.AddSingleton(fingerprint);
         services.AddDbContext<DisputesDbContext>(options => Configure(options, connectionString));
         services.AddScoped<IDisputeStore, DisputeStore>();
         return services;
@@ -54,6 +57,7 @@ internal sealed class DisputesDbContextDesignTimeFactory : IDesignTimeDbContextF
     {
         var options = new DbContextOptionsBuilder<DisputesDbContext>();
         PersistenceRegistration.Configure(options, "Host=localhost;Database=disputes;Username=design-time-only");
-        return new DisputesDbContext(options.Options);
+        // Design-time tools build the model and never save, so a throwaway key is enough.
+        return new DisputesDbContext(options.Options, AuditFingerprint.Ephemeral());
     }
 }
