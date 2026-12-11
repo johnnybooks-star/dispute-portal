@@ -1,0 +1,197 @@
+using System.Globalization;
+
+namespace DisputePortal.Disputes.Domain;
+
+/// <summary>
+/// Business settings for disputes. These are configuration, so the business can change a window or threshold without
+/// a code change; changes to them are audited.
+/// </summary>
+public sealed class DisputePolicyOptions
+{
+    /// <summary>
+    /// How many calendar days after a transaction it can still be disputed online, per channel. The count starts the
+    /// day after the transaction, by South African date, and includes the last day. A channel missing from this list
+    /// cannot be disputed online.
+    /// </summary>
+    public IReadOnlyDictionary<TransactionChannel, int> DisputeWindowDays { get; init; } = DefaultDisputeWindowDays;
+
+    /// <summary>The only currency disputes are handled in online. Other currencies go to the call centre.</summary>
+    public string Currency { get; init; } = Money.Rand;
+
+    /// <summary>How long after a decline the client may appeal.</summary>
+    public int AppealWindowDays { get; init; } = 30;
+
+    /// <summary>Business days the client has to answer a request for information before the dispute is declined.</summary>
+    public int ClientInfoResponseBusinessDays { get; init; } = 5;
+
+    /// <summary>Provisional credits above this amount need a supervisor's approval (maker-checker).</summary>
+    public long ApprovalThresholdCents { get; init; } = 500_000;
+
+    /// <summary>Public holidays declared at short notice, such as election days.</summary>
+    public IReadOnlyList<DateOnly> AdditionalPublicHolidays { get; init; } = [];
+
+    public IReadOnlyDictionary<DisputeReason, ReasonRule> Reasons { get; init; } = DefaultReasons;
+
+    /// <summary>
+    /// Card schemes allow about 120 days for most chargebacks. Debit orders follow the payment system's rule in force
+    /// since 13 April 2026: at most 60 calendar days, counted from the day after the debit.
+    /// </summary>
+    public static IReadOnlyDictionary<TransactionChannel, int> DefaultDisputeWindowDays { get; } =
+        new Dictionary<TransactionChannel, int>
+        {
+            [TransactionChannel.Card] = 120,
+            [TransactionChannel.Eft] = 120,
+            [TransactionChannel.Atm] = 120,
+            [TransactionChannel.DebitOrder] = 60,
+        };
+
+    /// <summary>The reason rules agreed with the business. See docs/adr/0004-dispute-rules-and-persistence.md.</summary>
+    public static IReadOnlyDictionary<DisputeReason, ReasonRule> DefaultReasons { get; } =
+        new Dictionary<DisputeReason, ReasonRule>
+        {
+            [DisputeReason.UnauthorisedOrFraud] = new(
+                new HashSet<TransactionChannel> { TransactionChannel.Card, TransactionChannel.Eft, TransactionChannel.DebitOrder },
+                ResolutionDays: 30, ChargebackEligible: true, ProvisionalCredit.Full),
+            [DisputeReason.DuplicateCharge] = new(
+                new HashSet<TransactionChannel> { TransactionChannel.Card },
+                ResolutionDays: 30, ChargebackEligible: true, ProvisionalCredit.Full),
+            [DisputeReason.IncorrectAmount] = new(
+                new HashSet<TransactionChannel> { TransactionChannel.Card },
+                ResolutionDays: 30, ChargebackEligible: true, ProvisionalCredit.Difference),
+            [DisputeReason.GoodsOrServicesNotReceived] = new(
+                new HashSet<TransactionChannel> { TransactionChannel.Card },
+                ResolutionDays: 45, ChargebackEligible: true, ProvisionalCredit.None),
+            [DisputeReason.CancelledRecurringStillCharged] = new(
+                new HashSet<TransactionChannel> { TransactionChannel.Card, TransactionChannel.DebitOrder },
+                ResolutionDays: 30, ChargebackEligible: true, ProvisionalCredit.Full),
+            [DisputeReason.CashNotDispensed] = new(
+                new HashSet<TransactionChannel> { TransactionChannel.Atm },
+                ResolutionDays: 10, ChargebackEligible: false, ProvisionalCredit.Full),
+        };
+}
+
+/// <summary>
+/// The dispute rules: whether a transaction can be disputed, which reasons apply, and when things are due.
+/// Every message is written for the client and is shown in the app as it is.
+/// </summary>
+public sealed class DisputePolicy(DisputePolicyOptions options)
+{
+    public const string TransactionPending = "TransactionPending";
+    public const string OutsideDisputeWindow = "OutsideDisputeWindow";
+    public const string NotADisputableDebit = "NotADisputableDebit";
+    public const string OpenDisputeExists = "OpenDisputeExists";
+    public const string AmountNotPositive = "AmountNotPositive";
+    public const string AmountExceedsTransaction = "AmountExceedsTransaction";
+    public const string ReasonNotAllowed = "ReasonNotAllowed";
+    public const string CurrencyNotSupported = "CurrencyNotSupported";
+
+    public DisputePolicyOptions Options { get; } = options;
+
+    public SouthAfricanCalendar Calendar { get; } = new(options.AdditionalPublicHolidays);
+
+    public Money ApprovalThreshold => new(Options.ApprovalThresholdCents, Options.Currency);
+
+    /// <summary>
+    /// Checks whether a transaction can be disputed. Returns every rule that fails, so the client sees all the reasons
+    /// at once rather than fixing them one by one.
+    /// </summary>
+    /// <param name="transaction">The transaction to check.</param>
+    /// <param name="now">The current time.</param>
+    /// <param name="openDisputeReference">Reference of an open dispute on the same transaction, if there is one.</param>
+    /// <param name="requestedAmount">The amount the client wants to dispute, when known.</param>
+    public IReadOnlyList<RuleViolation> CheckEligibility(
+        TransactionSnapshot transaction,
+        DateTimeOffset now,
+        string? openDisputeReference = null,
+        Money? requestedAmount = null)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        var violations = new List<RuleViolation>();
+
+        if (transaction.Status == TransactionStatus.Pending)
+        {
+            violations.Add(new(TransactionPending,
+                "This transaction hasn't cleared yet. You can dispute it once it shows as posted."));
+        }
+
+        var isDisputableDebit = transaction.Direction == TransactionDirection.Debit
+            && transaction.Channel != TransactionChannel.InternalTransfer;
+
+        if (!isDisputableDebit)
+        {
+            violations.Add(new(NotADisputableDebit, "Money you moved between your own accounts or received can't be disputed."));
+        }
+        else if (SouthAfricanCalendar.DateOf(now) > DisputeDeadline(transaction))
+        {
+            violations.Add(new(OutsideDisputeWindow, OutsideWindowMessage(transaction.Channel)));
+        }
+
+        if (transaction.Amount.Currency != Options.Currency)
+        {
+            violations.Add(new(CurrencyNotSupported, "Only transactions in rand can be disputed online. Please call us."));
+        }
+
+        if (openDisputeReference is not null)
+        {
+            violations.Add(new(OpenDisputeExists,
+                $"You already have an open dispute for this transaction ({openDisputeReference})."));
+        }
+
+        if (requestedAmount is { } amount)
+        {
+            if (!amount.IsPositive)
+            {
+                violations.Add(new(AmountNotPositive, "The amount must be more than zero."));
+            }
+            else if (amount.Currency != transaction.Amount.Currency || amount > transaction.Amount)
+            {
+                violations.Add(new(AmountExceedsTransaction, "The amount can't be more than the transaction amount."));
+            }
+        }
+
+        return violations;
+    }
+
+    /// <summary>
+    /// The last South African date on which the transaction can be disputed online. Shown to the client before they
+    /// start, so the app never promises a dispute the rules would refuse.
+    /// </summary>
+    public DateOnly DisputeDeadline(TransactionSnapshot transaction)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        // Fail safe: a channel nobody configured a window for gets none, rather than an unlimited one.
+        var windowDays = Options.DisputeWindowDays.GetValueOrDefault(transaction.Channel, -1);
+        return SouthAfricanCalendar.DateOf(transaction.OccurredAt).AddDays(windowDays);
+    }
+
+    /// <summary>The reasons a client can choose for a transaction from this channel.</summary>
+    public IReadOnlyList<DisputeReason> ReasonsFor(TransactionChannel channel) =>
+        [.. Options.Reasons.Where(r => r.Value.Channels.Contains(channel)).Select(r => r.Key)];
+
+    public ReasonRule RuleFor(DisputeReason reason) => Options.Reasons[reason];
+
+    /// <summary>When a dispute submitted (or appealed) now must be resolved. Never falls on a weekend or public holiday.</summary>
+    public DateTimeOffset ResolutionDueAt(DisputeReason reason, DateTimeOffset now) =>
+        Calendar.NextBusinessDayIfClosed(now.AddDays(RuleFor(reason).ResolutionDays));
+
+    /// <summary>When the client's answer to a request for information is due.</summary>
+    public DateTimeOffset ClientInfoDueAt(DateTimeOffset now) =>
+        Calendar.AddBusinessDays(now, Options.ClientInfoResponseBusinessDays);
+
+    /// <summary>The last moment a declined dispute can be appealed.</summary>
+    public DateTimeOffset AppealDeadline(DateTimeOffset declinedAt) => declinedAt.AddDays(Options.AppealWindowDays);
+
+    private string OutsideWindowMessage(TransactionChannel channel)
+    {
+        const string OlderDebitOrders =
+            "For an older debit order, please call us, or ask the company that collected it for a refund.";
+
+        var days = Options.DisputeWindowDays.GetValueOrDefault(channel);
+        return channel == TransactionChannel.DebitOrder
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"Debit orders can only be disputed online within {days} days. {OlderDebitOrders}")
+            : string.Create(CultureInfo.InvariantCulture,
+                $"Transactions older than {days} days can't be disputed online. Please call us.");
+    }
+}

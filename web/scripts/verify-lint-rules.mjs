@@ -1,21 +1,25 @@
-// Proves the security lint rules in .oxlintrc.json actually fire.
+// Proves the security and privacy lint rules in .oxlintrc.json actually fire.
 //
-// Lints lint-fixtures/banned-patterns.tsx, which contains one example of each banned pattern, and fails unless every
-// expected rule reports it. Without this check, a misconfigured or renamed rule would pass silently because the real
-// code contains none of these patterns.
+// Lints lint-fixtures/banned-patterns.tsx, which contains examples of each banned pattern, and fails unless every
+// expected rule reports at least as many problems as the fixture has examples for it. Counting matters where one rule
+// bans several things: otherwise one entry firing would hide another that is misconfigured. Without this check, a
+// misconfigured or renamed rule would pass silently because the real code contains none of these patterns.
 
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-const expectedRules = [
-  'eslint(no-eval)',
-  'eslint(no-implied-eval)',
-  'eslint(no-new-func)',
-  'eslint(no-script-url)',
-  'react(no-danger)',
-  'react(jsx-no-script-url)',
-  'react(jsx-no-target-blank)',
-]
+// Rule, and how many examples of it the fixture contains.
+const expectedRules = new Map([
+  ['eslint(no-eval)', 1],
+  ['eslint(no-implied-eval)', 1],
+  ['eslint(no-new-func)', 1],
+  ['eslint(no-script-url)', 1],
+  ['eslint(no-restricted-globals)', 3],
+  ['eslint(no-restricted-properties)', 4],
+  ['react(no-danger)', 1],
+  ['react(jsx-no-script-url)', 1],
+  ['react(jsx-no-target-blank)', 1],
+])
 
 const webRoot = fileURLToPath(new URL('..', import.meta.url))
 
@@ -34,12 +38,18 @@ try {
   process.exit(1)
 }
 
-const reported = new Set(diagnostics.map((diagnostic) => diagnostic.code))
-const missing = expectedRules.filter((rule) => !reported.has(rule))
+const counts = new Map()
+for (const diagnostic of diagnostics) {
+  counts.set(diagnostic.code, (counts.get(diagnostic.code) ?? 0) + 1)
+}
+
+const missing = [...expectedRules]
+  .filter(([rule, expected]) => (counts.get(rule) ?? 0) < expected)
+  .map(([rule, expected]) => `${rule} (expected ${expected}, got ${counts.get(rule) ?? 0})`)
 
 if (missing.length > 0) {
-  console.error(`These security lint rules did not fire on the fixture: ${missing.join(', ')}`)
+  console.error(`These lint rules did not fire on every example in the fixture: ${missing.join(', ')}`)
   process.exit(1)
 }
 
-console.log(`All ${expectedRules.length} security lint rules fired on the fixture.`)
+console.log(`All ${expectedRules.size} security and privacy lint rules fired on every example in the fixture.`)

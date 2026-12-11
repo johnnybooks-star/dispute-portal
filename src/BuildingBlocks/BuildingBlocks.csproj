@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Cross-cutting infrastructure shared by all services: outbox, inbox, idempotency, telemetry, resilience and error handling. -->
+  <!-- Shared by all services: hosting defaults (health checks, telemetry, error handling) and the audit hash chain. -->
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

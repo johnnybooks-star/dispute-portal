@@ -1,0 +1,103 @@
+using System.Globalization;
+
+namespace DisputePortal.Disputes.Domain.Tests;
+
+/// <summary>
+/// The client terms (docs/legal/terms-and-conditions.md) quote the rules the system applies. If a rule changed and the
+/// terms did not, the bank would promise one thing and do another, so the build fails until both agree.
+/// </summary>
+public sealed class DisputeTermsTests
+{
+    private static readonly DisputePolicyOptions Rules = new();
+
+    private static readonly string Terms = File.ReadAllText(RepoPath("docs", "legal", "terms-and-conditions.md"));
+
+    // How the terms name things for clients.
+    private static readonly Dictionary<TransactionChannel, string> TimeLimitRows = new()
+    {
+        [TransactionChannel.Card] = "Card payments",
+        [TransactionChannel.Eft] = "EFT payments",
+        [TransactionChannel.Atm] = "ATM withdrawals",
+        [TransactionChannel.DebitOrder] = "Debit orders",
+    };
+
+    private static readonly (TransactionChannel Channel, string Name)[] ChannelNames =
+    [
+        (TransactionChannel.Card, "card"),
+        (TransactionChannel.Eft, "EFT"),
+        (TransactionChannel.DebitOrder, "debit order"),
+        (TransactionChannel.Atm, "ATM"),
+    ];
+
+    private static readonly Dictionary<DisputeReason, string> ReasonLabels = new()
+    {
+        [DisputeReason.UnauthorisedOrFraud] = "I didn't make or authorise this payment",
+        [DisputeReason.DuplicateCharge] = "I was charged twice",
+        [DisputeReason.IncorrectAmount] = "I was charged the wrong amount",
+        [DisputeReason.GoodsOrServicesNotReceived] = "I didn't receive what I paid for",
+        [DisputeReason.CancelledRecurringStillCharged] = "I cancelled, but I'm still being charged",
+        [DisputeReason.CashNotDispensed] = "The ATM didn't give me my cash",
+    };
+
+    private static readonly Dictionary<ProvisionalCredit, string> CreditLabels = new()
+    {
+        [ProvisionalCredit.Full] = "The full amount",
+        [ProvisionalCredit.Difference] = "The difference",
+        [ProvisionalCredit.None] = "None",
+    };
+
+    [Fact]
+    public void The_time_limit_for_each_channel_matches_the_rules()
+    {
+        foreach (var (channel, days) in Rules.DisputeWindowDays)
+        {
+            Terms.ShouldContain($"| {TimeLimitRows[channel]} | {days} days |", customMessage: channel.ToString());
+        }
+    }
+
+    [Fact]
+    public void Each_reason_its_channels_resolution_time_and_provisional_credit_match_the_rules()
+    {
+        foreach (var (reason, rule) in Rules.Reasons)
+        {
+            var row = $"| {ReasonLabels[reason]} | {AppliesTo(rule.Channels)} | {rule.ResolutionDays} days | {CreditLabels[rule.ProvisionalCredit]} |";
+            Terms.ShouldContain(row, customMessage: reason.ToString());
+        }
+    }
+
+    [Fact]
+    public void The_key_numbers_match_the_rules()
+    {
+        var threshold = (Rules.ApprovalThresholdCents / 100).ToString("N0", CultureInfo.InvariantCulture);
+
+        Terms.ShouldContain($"| Answer a question from us | {Rules.ClientInfoResponseBusinessDays} business days |");
+        Terms.ShouldContain($"| Appeal a declined dispute | {Rules.AppealWindowDays} days |");
+        Terms.ShouldContain($"| Credits above this amount are approved by a second person | R{threshold} |");
+    }
+
+    [Fact]
+    public void Every_reason_and_channel_has_client_wording()
+    {
+        // Adding a reason or channel without wording for the terms fails here first, with a clear message.
+        Enum.GetValues<DisputeReason>().ShouldAllBe(reason => ReasonLabels.ContainsKey(reason));
+        Rules.DisputeWindowDays.Keys.ShouldAllBe(channel => TimeLimitRows.ContainsKey(channel));
+    }
+
+    /// <summary>"Card, EFT, debit order": the channels in a fixed order, as the terms list them.</summary>
+    private static string AppliesTo(IReadOnlySet<TransactionChannel> channels)
+    {
+        var names = string.Join(", ", ChannelNames.Where(c => channels.Contains(c.Channel)).Select(c => c.Name));
+        return char.ToUpperInvariant(names[0]) + names[1..];
+    }
+
+    private static string RepoPath(params string[] parts)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "DisputePortal.slnx")))
+        {
+            directory = directory.Parent;
+        }
+
+        return Path.Combine([directory?.FullName ?? throw new DirectoryNotFoundException("Repository root not found."), .. parts]);
+    }
+}

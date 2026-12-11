@@ -41,6 +41,11 @@ dotnet_naming_style.underscore_camel.capitalization = camel_case
 # Async methods must pass their CancellationToken on to the methods they call
 dotnet_diagnostic.CA2016.severity = warning
 
+[**/Migrations/{*.Designer.cs,*ModelSnapshot.cs}]
+# Written entirely by the dotnet-ef tool and never edited by hand, so style and analyser rules do not apply. The
+# migration classes themselves are reviewed and edited, so they follow the same rules as the rest of the code.
+generated_code = true
+
 [tests/**.cs]
 # Test method names use underscores so they read as sentences, e.g. Domain_has_no_dependencies
 dotnet_diagnostic.CA1707.severity = none

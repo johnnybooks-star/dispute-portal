@@ -46,8 +46,14 @@ jobs:
       - name: Build
         run: dotnet build DisputePortal.slnx --configuration Release --no-restore
 
+      # The database tests start PostgreSQL in a container (Testcontainers), using Docker on the runner.
       - name: Test
         run: dotnet test --solution DisputePortal.slnx --configuration Release --no-build
+
+      # The same audit chain vectors the .NET tests check, recomputed with Python's standard library only. Agreement
+      # proves an auditor can verify our audit chains with their own tools.
+      - name: Audit chain vectors match an independent implementation
+        run: python3 tests/BuildingBlocks.Tests/Auditing/verify-audit-vectors.py
 
   frontend:
     name: Front end
@@ -97,9 +103,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # A random password for this run only; nothing is stored.
+      # Random passwords for this run only; nothing is stored.
       - name: Create .env
-        run: echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" > .env
+        run: |
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" > .env
+          echo "DISPUTES_APP_PASSWORD=$(openssl rand -hex 16)" >> .env
 
       - name: Build the images
         run: docker compose build
@@ -144,16 +152,37 @@ jobs:
       - name: API is ready
         run: docker compose exec -T api dotnet DisputePortal.Disputes.Api.dll --healthcheck=ready
 
-      - name: Images run as a non-root user and contain no shell
+      # Passing proves the API's connection really is the least-privilege login, and that nothing else is connected
+      # as the database owner once the migrate job has finished.
+      - name: API uses the least-privilege database login
+        run: |
+          docker compose exec -T postgres sh -c '
+            set -eu
+            query() { psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --tuples-only --no-align --command "$1"; }
+            test "$(query "SELECT rolsuper FROM pg_roles WHERE rolname = '"'"'disputes_api'"'"'")" = "f"
+            test "$(query "SELECT count(*) FROM pg_stat_activity WHERE usename = '"'"'disputes_api'"'"'")" -gt 0
+            test "$(query "SELECT count(*) FROM pg_stat_activity WHERE usename = current_user AND pid <> pg_backend_pid() AND backend_type = '"'"'client backend'"'"'")" = "0"
+          '
+
+      - name: Containers are hardened, run as a non-root user and contain no shell
         run: |
           for service in api gateway; do
             user=$(docker inspect --format '{{.Config.User}}' "dispute-portal-$service")
             echo "$service runs as user '$user'"
             test -n "$user" && test "$user" != "root" && test "$user" != "0"
-            if docker compose exec -T "$service" sh -c true 2>/dev/null; then
+
+            for container in $(docker compose ps --quiet "$service"); do
+              settings=$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}}' "$container")
+              echo "$service container: $settings"
+              test "$settings" = "true [ALL] [no-new-privileges:true]"
+            done
+
+            # The shell must be missing, not merely failing for another reason.
+            if output=$(docker compose exec -T "$service" sh -c true 2>&1); then
               echo "$service image contains a shell" >&2
               exit 1
             fi
+            echo "$output" | grep --quiet "executable file not found" || { echo "unexpected: $output" >&2; exit 1; }
           done
 
       - name: Show logs

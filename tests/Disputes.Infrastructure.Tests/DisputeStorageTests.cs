@@ -1,0 +1,158 @@
+using DisputePortal.Disputes.Domain;
+using DisputePortal.Disputes.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using static DisputePortal.Disputes.Infrastructure.Tests.TestDisputes;
+
+namespace DisputePortal.Disputes.Infrastructure.Tests;
+
+/// <summary>Disputes and their timelines as stored by the application's least-privilege login.</summary>
+public sealed class DisputeStorageTests(PostgresDatabase database)
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task A_dispute_and_its_timeline_come_back_exactly_as_they_were_saved()
+    {
+        var dispute = New();
+        await SaveNewAsync(dispute);
+
+        await using var context = database.CreateContext();
+        var loaded = await context.Disputes.Include(d => d.Events).SingleAsync(d => d.Id == dispute.Id, Token);
+
+        loaded.Reference.ShouldBe(dispute.Reference);
+        loaded.CustomerId.ShouldBe(dispute.CustomerId);
+        loaded.Status.ShouldBe(DisputeStatus.Submitted);
+        loaded.Reason.ShouldBe(DisputeReason.DuplicateCharge);
+        loaded.DisputedAmount.ShouldBe(Money.Zar(25_000));
+        loaded.Transaction.ShouldBe(dispute.Transaction);
+        loaded.SlaDueAt.ShouldBe(dispute.SlaDueAt);
+        loaded.CreatedAt.ShouldBe(dispute.CreatedAt);
+        loaded.Version.ShouldBe(dispute.Version);
+        loaded.Events.Count.ShouldBe(1);
+        loaded.Events[0].Type.ShouldBe(DisputeEventTypes.Submitted);
+        // jsonb stores object keys in its own order, so compare the details as a set.
+        loaded.Events[0].Data.OrderBy(p => p.Key).ShouldBe(dispute.Events[0].Data.OrderBy(p => p.Key));
+    }
+
+    [Fact]
+    public async Task South_african_times_are_stored_as_the_same_moment_in_utc()
+    {
+        // The resolution date is calculated in South African time (+02:00). PostgreSQL keeps the moment, not the offset.
+        var dispute = New();
+        dispute.SlaDueAt.Offset.ShouldBe(SouthAfricanCalendar.Offset);
+        await SaveNewAsync(dispute);
+
+        await using var context = database.CreateContext();
+        var loaded = await context.Disputes.SingleAsync(d => d.Id == dispute.Id, Token);
+
+        loaded.SlaDueAt.ShouldBe(dispute.SlaDueAt);
+        loaded.SlaDueAt.Offset.ShouldBe(TimeSpan.Zero);
+    }
+
+    [Fact]
+    public async Task References_come_from_a_database_sequence_shared_by_every_instance()
+    {
+        await using var context = database.CreateContext();
+        var now = new DateTimeOffset(2026, 12, 31, 23, 30, 0, SouthAfricanCalendar.Offset);
+
+        var first = await DisputeReferences.NextAsync(context, now, Token);
+        var second = await DisputeReferences.NextAsync(context, now, Token);
+
+        first.ShouldMatch(@"^DSP-2026-\d{6}$");
+        int.Parse(second[^6..], System.Globalization.CultureInfo.InvariantCulture)
+            .ShouldBe(int.Parse(first[^6..], System.Globalization.CultureInfo.InvariantCulture) + 1);
+    }
+
+    [Fact]
+    public async Task A_second_open_dispute_on_the_same_transaction_is_refused_by_the_database()
+    {
+        // The application checks first for a friendly message, but two simultaneous submissions can both pass that
+        // check. Only one can pass the unique index.
+        var transactionId = NewTransactionId();
+        await SaveNewAsync(New(transactionId));
+
+        var refused = await Should.ThrowAsync<DbUpdateException>(() => SaveNewAsync(New(transactionId)));
+
+        var postgres = refused.InnerException.ShouldBeOfType<PostgresException>();
+        postgres.SqlState.ShouldBe(PostgresErrorCodes.UniqueViolation);
+        postgres.ConstraintName.ShouldBe("ux_disputes_open_per_transaction");
+    }
+
+    [Fact]
+    public async Task A_withdrawn_dispute_no_longer_blocks_a_new_one()
+    {
+        var transactionId = NewTransactionId();
+        var first = New(transactionId);
+        first.Withdraw(first.CreatedAt.AddMinutes(5));
+        await SaveNewAsync(first);
+
+        await SaveNewAsync(New(transactionId));
+    }
+
+    [Fact]
+    public async Task A_declined_dispute_still_blocks_a_new_one_while_it_can_be_appealed()
+    {
+        var transactionId = NewTransactionId();
+        var first = New(transactionId);
+        first.Claim(AgentLerato, first.CreatedAt.AddMinutes(5));
+        first.Decline(AgentLerato, "The merchant shows two separate orders.", first.CreatedAt.AddMinutes(10));
+        await SaveNewAsync(first);
+
+        var refused = await Should.ThrowAsync<DbUpdateException>(() => SaveNewAsync(New(transactionId)));
+
+        refused.InnerException.ShouldBeOfType<PostgresException>().ConstraintName.ShouldBe("ux_disputes_open_per_transaction");
+    }
+
+    [Fact]
+    public async Task A_stale_update_fails_instead_of_overwriting_someone_else_s_change()
+    {
+        var dispute = New();
+        await SaveNewAsync(dispute);
+        await using var agentContext = database.CreateContext();
+        await using var clientContext = database.CreateContext();
+        var asSeenByAgent = await agentContext.Disputes.SingleAsync(d => d.Id == dispute.Id, Token);
+        var asSeenByClient = await clientContext.Disputes.SingleAsync(d => d.Id == dispute.Id, Token);
+
+        asSeenByAgent.Claim(AgentLerato, Now);
+        await agentContext.SaveChangesAsync(Token);
+        asSeenByClient.Withdraw(Now);
+
+        await Should.ThrowAsync<DbUpdateConcurrencyException>(() => clientContext.SaveChangesAsync(Token));
+
+        await using var check = database.CreateContext();
+        (await check.Disputes.SingleAsync(d => d.Id == dispute.Id, Token)).Status.ShouldBe(DisputeStatus.InReview);
+    }
+
+    [Fact]
+    public async Task Timeline_events_are_stored_in_their_month_s_partition()
+    {
+        var dispute = New();
+        await SaveNewAsync(dispute);
+
+        var partition = await PartitionOfFirstEventAsync(dispute.Id);
+
+        partition.ShouldBe($"disputes.dispute_events_{dispute.Events[0].OccurredAt.UtcDateTime:yyyy_MM}");
+    }
+
+    [Fact]
+    public async Task Events_outside_the_prepared_months_go_to_the_default_partition()
+    {
+        var dispute = New(at: new DateTimeOffset(2020, 5, 4, 9, 0, 0, SouthAfricanCalendar.Offset));
+        await SaveNewAsync(dispute);
+
+        (await PartitionOfFirstEventAsync(dispute.Id)).ShouldBe("disputes.dispute_events_default");
+    }
+
+    private async Task SaveNewAsync(Dispute dispute)
+    {
+        await using var context = database.CreateContext();
+        context.Disputes.Add(dispute);
+        await context.SaveChangesAsync(Token);
+    }
+
+    private Task<string> PartitionOfFirstEventAsync(Guid disputeId) =>
+        database.ScalarAsync<string>(
+            "SELECT tableoid::regclass::text FROM disputes.dispute_events WHERE dispute_id = @id LIMIT 1",
+            parameters: [Id(disputeId)]);
+}

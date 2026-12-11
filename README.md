@@ -14,9 +14,13 @@ Kubernetes (Helm), Terraform on AWS, GitHub Actions and OpenTelemetry.
 You need Docker with Compose v2.
 
 ```bash
-cp .env.example .env          # then set POSTGRES_PASSWORD, or run `make up`, which generates one
+cp .env.example .env          # then set POSTGRES_PASSWORD and DISPUTES_APP_PASSWORD, or run `make up`, which generates both
 docker compose up --build --wait
 ```
+
+A one-off `migrate` service applies the database migrations as the schema owner, then the API starts with its own
+least-privilege login (`disputes_api`). The database login is created when the database volume is first created, so if
+you ran the stack before this was added, run `make nuke` once to start from a fresh volume.
 
 | What | Where |
 |---|---|
@@ -36,17 +40,21 @@ Node.js 22 (CI uses the exact version in `.nvmrc`; 22.12 or later works locally)
 
 ```bash
 dotnet build DisputePortal.slnx
-dotnet test --solution DisputePortal.slnx
+dotnet test --solution DisputePortal.slnx   # the database tests start PostgreSQL in Docker (Testcontainers)
 
 npm --prefix web ci
 npm --prefix web run lint
 npm --prefix web run build
 ```
 
-To run the services from source: start the database with `docker compose up postgres --wait`, set `PGPASSWORD` to the
-password from `.env`, then run `dotnet run --project src/Disputes/Disputes.Api` (port 5101),
-`dotnet run --project src/Gateway` (port 8080) and `npm --prefix web run dev` (port 5173, which sends `/api` calls to
-the gateway).
+Without Docker, the database tests can use an existing PostgreSQL: set `TEST_POSTGRES_CONNECTION` to an administrator
+connection string. Each run creates its own database and login, and removes both afterwards.
+
+To run the services from source: start the database with `docker compose up postgres --wait`, set `PGPASSWORD` to
+`POSTGRES_PASSWORD` from `.env`, apply the migrations with `dotnet run --project src/Disputes/Disputes.Api -- --migrate`,
+then run `dotnet run --project src/Disputes/Disputes.Api` (port 5101), `dotnet run --project src/Gateway` (port 8080)
+and `npm --prefix web run dev` (port 5173, which sends `/api` calls to the gateway). For convenience the API then
+connects as the database owner; the compose stack and CI use the least-privilege login.
 
 ## Architecture so far
 
@@ -55,6 +63,7 @@ flowchart LR
   browser([Browser]) -- HTTP :8080 --> gateway[Gateway<br/>routing, security headers,<br/>hosts the web app]
   gateway -- /api --> api[Disputes API<br/>x2 instances]
   api --> postgres[(PostgreSQL)]
+  migrate[Migrate job<br/>runs once per release] -- schema owner --> postgres
   gateway -. traces, metrics, logs .-> lgtm[(Grafana LGTM)]
   api -. traces, metrics, logs .-> lgtm
 ```
@@ -67,8 +76,8 @@ Only the gateway is exposed. Service boundaries are explained in [ADR-0003](docs
 |---|---|---|
 | Foundations | Repository layout, build guard rails, architecture tests, CI | Done |
 | Walking skeleton | Gateway, API, health checks, compose stack, tracing | Done |
-| Domain and data | State machine, eligibility rules, PostgreSQL schema, audit chain | Next |
-| Core banking simulator | gRPC read path, caching, resilience | Planned |
+| Domain and data | State machine, eligibility rules, PostgreSQL schema, audit chain | Done |
+| Core banking simulator | gRPC read path, caching, resilience | Next |
 | Disputes and history | Commands, idempotency, evidence, active and history views | Planned |
 | Events | Outbox, Kafka, notifications, live updates | Planned |
 | Agents and money | Work queue, approvals, resolution saga, webhooks, SLA sweeper | Planned |
@@ -91,7 +100,21 @@ Each control links to where it is implemented and how it is proven.
 | Errors are problem details with a trace id; exception messages and stack traces never reach the caller; upstream failures return 502 without internal details | [`ServiceDefaults`](src/BuildingBlocks/Hosting/ServiceDefaults.cs) | [`ErrorHandlingTests`](tests/Disputes.Api.Tests/ErrorHandlingTests.cs), [`StatusEndpointTests`](tests/Disputes.Api.Tests/StatusEndpointTests.cs), [`RoutingTests`](tests/Gateway.Tests/RoutingTests.cs) |
 | Liveness never depends on other systems; readiness fails only when PostgreSQL is down | [`ServiceDefaults`](src/BuildingBlocks/Hosting/ServiceDefaults.cs), [ADR-0016](docs/adr/0016-health-probes.md) | [`HealthEndpointTests`](tests/Disputes.Api.Tests/HealthEndpointTests.cs) |
 | Hashed assets cached for a year; `index.html` revalidated on every load | [`WebAppHosting`](src/Gateway/WebAppHosting.cs) | [`WebAppHostingTests`](tests/Gateway.Tests/WebAppHostingTests.cs) |
-| Runtime images have no shell and no setuid or setgid files, and run as a non-root user; containers run with a read-only file system and no Linux capabilities | [`Dockerfile`](Dockerfile), [`docker-compose.yml`](docker-compose.yml) | Container stack job in [CI](.github/workflows/ci.yml) checks the user, the absence of a shell, and every file in the images for setuid and setgid bits |
+| Runtime images have no shell and no setuid or setgid files, and run as a non-root user; containers run with a read-only file system and no Linux capabilities | [`Dockerfile`](Dockerfile), [`docker-compose.yml`](docker-compose.yml) | Container stack job in [CI](.github/workflows/ci.yml) checks the user, the read-only file system, the dropped capabilities, that the shell is missing rather than failing for another reason, and every file in the images for setuid and setgid bits |
+| Each dispute action is possible only from the statuses where it makes sense; the transition table is checked on every change | [`Dispute`](src/Disputes/Disputes.Domain/Dispute.cs), [`DisputeTransitions`](src/Disputes/Disputes.Domain/DisputeStatus.cs) | [`DisputeActionGuardTests`](tests/Disputes.Domain.Tests/DisputeActionGuardTests.cs) tries every action from every status; [`DisputeTransitionsTests`](tests/Disputes.Domain.Tests/DisputeTransitionsTests.cs) |
+| Four eyes: a credit above the threshold is approved by someone other than the agent who asked for it, in the domain and in the database | [`Dispute`](src/Disputes/Disputes.Domain/Dispute.cs), [`DisputeConfiguration`](src/Disputes/Disputes.Infrastructure/Persistence/Configurations/DisputeConfiguration.cs) | [`DisputeTests`](tests/Disputes.Domain.Tests/DisputeTests.cs), [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs) |
+| Dispute windows follow the payment rules per channel, including 60 days for debit orders, in South African dates | [`DisputePolicy`](src/Disputes/Disputes.Domain/DisputePolicy.cs) | [`DisputePolicyTests`](tests/Disputes.Domain.Tests/DisputePolicyTests.cs) |
+| One open dispute per transaction, even when two submissions arrive at once | Partial unique index in [`DisputeConfiguration`](src/Disputes/Disputes.Infrastructure/Persistence/Configurations/DisputeConfiguration.cs) | [`DisputeStorageTests`](tests/Disputes.Infrastructure.Tests/DisputeStorageTests.cs) |
+| A stale update fails instead of overwriting someone else's change | `version` concurrency token in [`DisputeConfiguration`](src/Disputes/Disputes.Infrastructure/Persistence/Configurations/DisputeConfiguration.cs) | [`DisputeStorageTests`](tests/Disputes.Infrastructure.Tests/DisputeStorageTests.cs), [`AuditTrailTests`](tests/Disputes.Infrastructure.Tests/AuditTrailTests.cs) |
+| The timeline and audit trail refuse updates, deletes and truncation from every role, including the schema owner, on every partition (an owner can still detach or disable; see ADR-0004) | Triggers in [`InitialSchemaSql`](src/Disputes/Disputes.Infrastructure/Persistence/Sql/InitialSchemaSql.cs) | [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs) |
+| The API connects with a least-privilege login: it cannot delete disputes, change who a dispute belongs to or what was disputed, rewrite history, change the schema or run maintenance | Roles and grants in [`InitialSchemaSql`](src/Disputes/Disputes.Infrastructure/Persistence/Sql/InitialSchemaSql.cs), [login set-up](deploy/postgres/initdb/10-application-login.sh), [`docker-compose.yml`](docker-compose.yml) | [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs); the container stack job in [CI](.github/workflows/ci.yml) checks the running API's login |
+| Every change to a dispute is audited in the same transaction, in a hash chain per dispute that pinpoints any record changed, inserted, deleted or reordered | [`DisputesDbContext`](src/Disputes/Disputes.Infrastructure/Persistence/DisputesDbContext.cs), [`AuditHash`](src/BuildingBlocks/Auditing/AuditHash.cs) | [`AuditTrailTests`](tests/Disputes.Infrastructure.Tests/AuditTrailTests.cs), [`AuditHashTests`](tests/BuildingBlocks.Tests/Auditing/AuditHashTests.cs). Limits are in [ADR-0004](docs/adr/0004-dispute-rules-and-persistence.md) |
+| The audit format can be verified with standard tools, independently of .NET | [`AuditHash.CanonicalJson`](src/BuildingBlocks/Auditing/AuditHash.cs) | [`AuditHashVectorTests`](tests/BuildingBlocks.Tests/Auditing/AuditHashVectorTests.cs) and [`verify-audit-vectors.py`](tests/BuildingBlocks.Tests/Auditing/verify-audit-vectors.py) check the same vectors in CI |
+| Free text a person wrote is kept out of the permanent audit trail; only a fingerprint is stored | [`DisputesDbContext`](src/Disputes/Disputes.Infrastructure/Persistence/DisputesDbContext.cs) | [`AuditTrailTests`](tests/Disputes.Infrastructure.Tests/AuditTrailTests.cs) |
+| No code can change data around the audit trail with set-based updates or raw SQL | [`DisputesDbContext`](src/Disputes/Disputes.Infrastructure/Persistence/DisputesDbContext.cs) | [`AuditBypassTests`](tests/Architecture.Tests/AuditBypassTests.cs) |
+| Migrations run once per release as the owner, never at start-up, and are never rolled back | `--migrate` in [`Program`](src/Disputes/Disputes.Api/Program.cs), [ADR-0013](docs/adr/0013-migrations-as-a-one-off-job.md) | [`MigrationTests`](tests/Disputes.Infrastructure.Tests/MigrationTests.cs) |
+| The client terms state exactly the time limits, resolution times, appeal window and approval threshold the system applies | [Terms](docs/legal/terms-and-conditions.md), [`DisputePolicy`](src/Disputes/Disputes.Domain/DisputePolicy.cs) | [`DisputeTermsTests`](tests/Disputes.Domain.Tests/DisputeTermsTests.cs) fails the build if either changes without the other |
+| No cookies and no browser storage, as the cookie policy promises | [Cookie policy](docs/legal/cookie-policy.md), [`.oxlintrc.json`](web/.oxlintrc.json) | Gateway [`CookieTests`](tests/Gateway.Tests/CookieTests.cs) and API [`CookieTests`](tests/Disputes.Api.Tests/CookieTests.cs) check every kind of response; `npm run lint:rules` proves the storage and `document.cookie` bans fire |
 | Domain has no dependencies; Application depends only on Domain | [`src/Disputes`](src/Disputes) | [`DependencyRuleTests`](tests/Architecture.Tests/DependencyRuleTests.cs) checks lock files and compiled assemblies |
 | Packages excluded by [ADR-0015](docs/adr/0015-licence-hygiene.md), and their extensions, never enter the .NET build, directly or transitively | [`Directory.Packages.props`](Directory.Packages.props), lock files | [`LicenceHygieneTests`](tests/Architecture.Tests/LicenceHygieneTests.cs) |
 | No `dangerouslySetInnerHTML`, `eval`, `new Function`, string timers or `javascript:` URLs in the front end | [`web/.oxlintrc.json`](web/.oxlintrc.json) | `npm run lint:rules` proves each rule fires on [a fixture](web/lint-fixtures/banned-patterns.tsx) |
@@ -99,6 +122,14 @@ Each control links to where it is implemented and how it is proven.
 | Packages come only from nuget.org; npm install scripts are disabled | [`nuget.config`](nuget.config), [`web/.npmrc`](web/.npmrc) | Restore and install in [CI](.github/workflows/ci.yml) |
 | Reproducible builds | SDK, analyser rules and Node.js pinned; container images pinned by version and digest; central package versions; committed lock files | Locked-mode restore in [CI](.github/workflows/ci.yml) |
 | No secrets in the repository | `.gitignore`, `.env.example` | gitleaks over full history in [CI](.github/workflows/ci.yml), binary verified by a pinned hash |
+
+## Privacy, terms and cookies
+
+The client-facing [privacy notice](docs/legal/privacy-notice.md), [dispute terms and conditions](docs/legal/terms-and-conditions.md)
+and [cookie policy](docs/legal/cookie-policy.md) are written for the product as a bank would launch it, under POPIA and
+in plain language. They are part of the demonstration, not the documents of any real bank. Their promises are tested
+like any other control: the terms are checked against the rules the system applies, and the "no cookies, no browser
+storage" promise is checked on every kind of response and in the web app's code. See [docs/legal](docs/legal/README.md).
 
 ## Decisions
 

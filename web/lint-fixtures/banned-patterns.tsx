@@ -6,6 +6,13 @@ export function BannedPatterns({ html, code }: { html: string; code: string }) {
   setTimeout('document.title = "x"', 10) // eslint(no-implied-eval)
   const run = new Function(code) // eslint(no-new-func)
   const href = 'javascript:void(0)' // eslint(no-script-url)
+  localStorage.setItem('seen', 'yes') // eslint(no-restricted-globals)
+  sessionStorage.clear() // eslint(no-restricted-globals)
+  void indexedDB.open('cache') // eslint(no-restricted-globals)
+  document.cookie = 'seen=yes' // eslint(no-restricted-properties)
+  window.localStorage.clear() // eslint(no-restricted-properties)
+  window.sessionStorage.clear() // eslint(no-restricted-properties)
+  void window.indexedDB // eslint(no-restricted-properties)
 
   return (
     <div>
