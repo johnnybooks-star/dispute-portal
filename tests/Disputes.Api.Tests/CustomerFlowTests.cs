@@ -216,6 +216,35 @@ public sealed class CustomerFlowTests(PostgresDatabase database) : IAsyncLifetim
         transactions.Single(t => t.GetProperty("id").GetString() == "TXN-D001-0112").GetProperty("canDispute").GetBoolean().ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData("*")]
+    [InlineData("\"\"")]
+    [InlineData("W/\"0\"")]
+    public async Task A_version_that_is_not_a_specific_version_is_refused_as_missing(string ifMatch)
+    {
+        var client = _api.ClientFor(DemoClient);
+        var created = await SubmitAsync(client, "TXN-D001-0109", "UnauthorisedOrFraud", "I never signed up for this gym.");
+        var id = created.Json.GetProperty("summary").GetProperty("id").GetString();
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/disputes/{id}/withdraw");
+        request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        (await client.SendAsync(request, Token)).StatusCode.ShouldBe(HttpStatusCode.PreconditionRequired);
+
+        // Clean up, so the transaction is free for the next case of this theory.
+        (await PostAsync(client, $"/api/v1/disputes/{id}/withdraw", created.ETag)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task A_reason_sent_as_a_number_is_a_bad_request_not_a_server_error()
+    {
+        var response = await _api.ClientFor(DemoClient).PostAsJsonAsync(
+            new Uri("/api/v1/disputes", UriKind.Relative),
+            new { transactionId = "TXN-D001-0108", reason = 99, description = "Test.", hardship = false },
+            Token);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
     [Fact]
     public async Task An_unknown_view_is_a_bad_request() =>
         (await _api.ClientFor(DemoClient).GetAsync(new Uri("/api/v1/disputes?view=everything", UriKind.Relative), Token))

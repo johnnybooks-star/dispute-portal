@@ -229,6 +229,15 @@ public sealed class Dispute
     /// <summary>The client withdraws the dispute. Only possible before a decision is made.</summary>
     public void Withdraw(DateTimeOffset now, ClientContact? contact = null)
     {
+        // Once a decision has been made, the dispute ends in a final decision, not a withdrawal. Otherwise a client
+        // could withdraw during the appeal and lodge again, for a new first decision and another appeal.
+        if (DeclinedAt is not null && Status is DisputeStatus.Submitted or DisputeStatus.AwaitingClientInfo)
+        {
+            throw new DisputeRuleViolationException(new RuleViolation(
+                "DecisionAlreadyMade",
+                "This dispute already has a decision, and your appeal will end in a final one. It can't be withdrawn now."));
+        }
+
         contact ??= ClientContact.Online;
         TransitionTo(DisputeStatus.Withdrawn, DisputeEventTypes.Withdrawn, contact.ActorFor(CustomerId), now,
             new() { ["nextSteps"] = ClientWording.Withdrawn }, contact.Channel);

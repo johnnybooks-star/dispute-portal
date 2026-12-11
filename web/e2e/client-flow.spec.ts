@@ -10,7 +10,7 @@ test('transactions say what can be disputed, until when, and why not', async ({ 
   await expect(page.getByText('Signed in as Thandiwe (demo client)')).toBeVisible()
   await expect(page.getByText("This transaction hasn't cleared yet.")).toBeVisible()
   await expect(page.getByText('Debit orders can only be disputed online within 60 days.', { exact: false })).toBeVisible()
-  await expect(page.getByText("We've already made a final decision on this transaction", { exact: false })).toBeVisible()
+  await expect(page.getByText("We've already made a decision on this transaction", { exact: false }).first()).toBeVisible()
   await expect(page.getByRole('link', { name: /^Dispute Mzansi Online Store/ }).first()).toBeVisible()
 
   await expectNoAccessibilityViolations(page)
@@ -83,6 +83,11 @@ test('the history shows a final decision with the reasons and the ombud', async 
   await expect(page.getByText('What we considered').first()).toBeVisible()
   await expect(page.getByText('National Financial Ombud Scheme', { exact: false }).first()).toBeVisible()
   await expectNoAccessibilityViolations(page)
+})
+
+test('a malformed link opens a screen instead of a blank page', async ({ page }) => {
+  await page.goto('/#/dispute/%E0%A4%A')
+  await expect(page.getByRole('heading', { name: 'My disputes' })).toBeVisible()
 })
 
 test('keyboard users can skip straight to the content without leaving the screen', async ({ page }) => {

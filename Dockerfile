@@ -2,7 +2,7 @@
 #
 # Multi-stage build for the Dispute Portal.
 #
-#   docker build -t dispute-portal . && docker run -p 8080:8080 dispute-portal
+#   docker build -t dispute-portal . && docker run -p 127.0.0.1:8080:8080 dispute-portal
 #       The default target: the whole portal in one container (PostgreSQL, API and gateway), for trying it out.
 #       Open http://localhost:8080.
 #
@@ -93,8 +93,11 @@ LABEL org.opencontainers.image.source="https://github.com/johnnybooks-star/dispu
       org.opencontainers.image.revision="${SOURCE_REVISION}" \
       org.opencontainers.image.description="Dispute Portal demo: fictional data, not a Capitec product"
 
-# The native libraries .NET needs that the PostgreSQL image does not already have.
-RUN apk add --no-cache libgcc libstdc++ ca-certificates-bundle
+# The native libraries .NET needs that the PostgreSQL image does not already have, su-exec to start each process as
+# its own user, and one user each for the API and the gateway (no shell, no home).
+RUN apk add --no-cache libgcc libstdc++ ca-certificates-bundle su-exec \
+    && adduser -S -D -H -s /sbin/nologin api \
+    && adduser -S -D -H -s /sbin/nologin gateway
 COPY --from=dotnet-alpine /usr/share/dotnet /usr/share/dotnet
 RUN ln -s /usr/share/dotnet/dotnet /usr/bin/dotnet
 
@@ -110,9 +113,10 @@ ENV DOTNET_RUNNING_IN_CONTAINER=true \
     AllowedHosts="localhost;127.0.0.1" \
     DemoIdentity__CustomerId=0193f1a2-5a1e-7000-8000-00000000d001
 
-USER postgres
+# The entry point starts as root only to start PostgreSQL, the API and the gateway as their own users, and to stop
+# them cleanly; it runs no application code itself. See deploy/demo/start.sh.
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=3 \
-    CMD ["dotnet", "/app/gateway/DisputePortal.Gateway.dll", "--healthcheck"]
+    CMD ["su-exec", "gateway", "dotnet", "/app/gateway/DisputePortal.Gateway.dll", "--healthcheck"]
 ENTRYPOINT ["/usr/local/bin/dispute-portal-demo"]
 CMD []
