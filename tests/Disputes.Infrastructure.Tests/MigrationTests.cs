@@ -18,7 +18,7 @@ public sealed class MigrationTests(PostgresDatabase database)
 
         await using var services = new ServiceCollection()
             .AddLogging()
-            .AddDisputesPersistence(database.OwnerConnectionString)
+            .AddDisputesPersistence(database.OwnerConnectionString, PostgresDatabase.Fingerprint)
             .BuildServiceProvider();
         await services.MigrateDisputesDatabaseAsync(TestContext.Current.CancellationToken);
 
@@ -71,7 +71,8 @@ public sealed class MigrationTests(PostgresDatabase database)
             """,
             asOwner: true);
 
-        await database.ExecuteAsync("SELECT disputes.create_dispute_event_partitions(33)", asOwner: true);
+        // The run reports the month it skipped, so a scheduled job can alert instead of looking successful.
+        (await database.ScalarAsync<int>("SELECT disputes.create_dispute_event_partitions(33)", asOwner: true)).ShouldBe(1);
 
         var existing = await TimelinePartitionsAsync();
         existing.ShouldContain(months[0]);
@@ -79,6 +80,14 @@ public sealed class MigrationTests(PostgresDatabase database)
         existing.ShouldNotContain(months[2]);
         existing.ShouldContain(months[3]);
     }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(37)]
+    public async Task Partition_maintenance_refuses_a_horizon_outside_three_years(int monthsAhead) =>
+        (await Should.ThrowAsync<PostgresException>(() =>
+            database.ExecuteAsync($"SELECT disputes.create_dispute_event_partitions({monthsAhead})", asOwner: true)))
+            .MessageText.ShouldContain("months_ahead");
 
     [Fact]
     public async Task Partition_boundaries_are_midnight_utc_whatever_the_caller_s_session_settings()

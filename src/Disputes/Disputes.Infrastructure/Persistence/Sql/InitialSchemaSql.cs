@@ -94,7 +94,7 @@ internal static class InitialSchemaSql
     /// </remarks>
     public const string PartitionFunction = """
         CREATE FUNCTION disputes.create_dispute_event_partitions(months_ahead integer)
-        RETURNS void
+        RETURNS integer
         LANGUAGE plpgsql
         SECURITY DEFINER
         SET search_path = pg_catalog, pg_temp
@@ -105,7 +105,12 @@ internal static class InitialSchemaSql
             month_start    timestamptz;
             month_end      timestamptz;
             partition_name text;
+            skipped        integer := 0;
         BEGIN
+            IF months_ahead IS NULL OR months_ahead NOT BETWEEN 0 AND 36 THEN
+                RAISE EXCEPTION 'months_ahead must be between 0 and 36, not %', months_ahead;
+            END IF;
+
             FOR i IN 0..months_ahead LOOP
                 month_start := (date_trunc('month', now() AT TIME ZONE 'UTC') + make_interval(months => i)) AT TIME ZONE 'UTC';
                 month_end := (date_trunc('month', now() AT TIME ZONE 'UTC') + make_interval(months => i + 1)) AT TIME ZONE 'UTC';
@@ -118,6 +123,7 @@ internal static class InitialSchemaSql
                     WHERE occurred_at >= month_start AND occurred_at < month_end
                 ) THEN
                     RAISE WARNING 'Partition % was not created: the default partition already holds rows for that month', partition_name;
+                    skipped := skipped + 1;
                     CONTINUE;
                 END IF;
 
@@ -130,8 +136,12 @@ internal static class InitialSchemaSql
                         partition_name);
                 EXCEPTION WHEN OTHERS THEN
                     RAISE WARNING 'Partition % was not created: %', partition_name, SQLERRM;
+                    skipped := skipped + 1;
                 END;
             END LOOP;
+
+            -- The number of months that still have no partition. A scheduled run alerts when it is not zero.
+            RETURN skipped;
         END
         $$;
 
@@ -167,13 +177,22 @@ internal static class InitialSchemaSql
     /// </summary>
     public const string Roles = """
         DO $$
+        DECLARE
+            role_name text;
         BEGIN
-            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'disputes_app') THEN
-                CREATE ROLE disputes_app NOLOGIN;
-            END IF;
-            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'disputes_maintenance') THEN
-                CREATE ROLE disputes_maintenance NOLOGIN;
-            END IF;
+            -- Roles are shared by every database on the server, so one may already exist. Build on it only if it has
+            -- no more power than this migration would give it.
+            FOREACH role_name IN ARRAY ARRAY['disputes_app', 'disputes_maintenance'] LOOP
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+                    EXECUTE format('CREATE ROLE %I NOLOGIN', role_name);
+                ELSIF EXISTS (
+                    SELECT 1 FROM pg_roles
+                    WHERE rolname = role_name
+                      AND (rolcanlogin OR rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls OR rolreplication)
+                ) THEN
+                    RAISE EXCEPTION 'Role % already exists with login or administrative rights; it must be a plain NOLOGIN role', role_name;
+                END IF;
+            END LOOP;
         END
         $$;
 
@@ -186,7 +205,11 @@ internal static class InitialSchemaSql
             closed_at, version
         ) ON disputes.disputes TO disputes_app;
         GRANT SELECT, INSERT ON disputes.dispute_events TO disputes_app;
-        GRANT SELECT, INSERT ON disputes.audit_records TO disputes_app;
+        -- Every column except recorded_at, which is always the database's own clock.
+        GRANT SELECT ON disputes.audit_records TO disputes_app;
+        GRANT INSERT (
+            seq, position, occurred_at, actor_type, actor_id, action, entity_type, entity_id, data, trace_id, prev_hash, hash
+        ) ON disputes.audit_records TO disputes_app;
         GRANT USAGE ON SEQUENCE disputes.dispute_reference_seq TO disputes_app;
 
         GRANT EXECUTE ON FUNCTION disputes.create_dispute_event_partitions(integer) TO disputes_maintenance;

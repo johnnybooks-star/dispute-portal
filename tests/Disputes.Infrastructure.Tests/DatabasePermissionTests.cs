@@ -1,4 +1,6 @@
 using DisputePortal.Disputes.Domain;
+using DisputePortal.Disputes.Infrastructure.Persistence;
+using DisputePortal.Disputes.Infrastructure.Persistence.Sql;
 using Npgsql;
 using static DisputePortal.Disputes.Infrastructure.Tests.TestDisputes;
 
@@ -83,6 +85,11 @@ public sealed class DatabasePermissionTests(PostgresDatabase database)
     [InlineData("disputed_amount_minor = 1")]
     [InlineData("created_at = now()")]
     [InlineData("transaction_snapshot = '{}'")]
+    [InlineData("account_id = 'ACC-OTHER'")]
+    [InlineData("reason = 'DuplicateCharge'")]
+    [InlineData("description = 'Something else.'")]
+    [InlineData("currency = 'USD'")]
+    [InlineData("id = gen_random_uuid()")]
     public async Task The_application_cannot_change_whose_dispute_it_is_what_was_disputed_or_when(string change)
     {
         var dispute = await LodgeAsync();
@@ -90,6 +97,52 @@ public sealed class DatabasePermissionTests(PostgresDatabase database)
         (await Should.ThrowAsync<PostgresException>(() =>
                 database.ExecuteAsync($"UPDATE disputes.disputes SET {change} WHERE id = @id", parameters: [Id(dispute.Id)])))
             .SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    [Theory]
+    [InlineData("disputes.dispute_events", "UPDATE")]
+    [InlineData("disputes.dispute_events", "DELETE")]
+    [InlineData("disputes.dispute_events", "TRUNCATE")]
+    [InlineData("disputes.audit_records", "UPDATE")]
+    [InlineData("disputes.audit_records", "DELETE")]
+    [InlineData("disputes.audit_records", "TRUNCATE")]
+    [InlineData("disputes.disputes", "DELETE")]
+    [InlineData("disputes.disputes", "TRUNCATE")]
+    public async Task The_application_role_holds_no_privilege_to_rewrite_history(string table, string privilege) =>
+        // Checked as a privilege, not by trying: a refused attempt could also come from the append-only triggers, and
+        // this must hold even if a trigger is ever disabled.
+        (await database.ScalarAsync<bool>(
+            $"SELECT has_table_privilege('{DisputesDbContext.AppRole}', '{table}', '{privilege}')", asOwner: true))
+            .ShouldBeFalse();
+
+    [Fact]
+    public async Task The_application_cannot_choose_when_an_audit_record_was_recorded()
+    {
+        // recorded_at is the database's own clock, the one time the application cannot backdate.
+        (await database.ScalarAsync<bool>(
+            $"SELECT has_column_privilege('{DisputesDbContext.AppRole}', 'disputes.audit_records', 'recorded_at', 'INSERT')",
+            asOwner: true)).ShouldBeFalse();
+        (await database.ScalarAsync<bool>(
+            $"SELECT has_column_privilege('{DisputesDbContext.AppRole}', 'disputes.audit_records', 'hash', 'INSERT')",
+            asOwner: true)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_role_that_already_exists_with_more_power_than_it_should_stops_the_migration()
+    {
+        // Roles are shared by every database on the server. If disputes_app already exists and can log in or bypass
+        // the rules, the migration must refuse to build on it rather than trust it silently.
+        await database.ExecuteAsync($"ALTER ROLE {DisputesDbContext.AppRole} LOGIN", asOwner: true);
+        try
+        {
+            var refused = await Should.ThrowAsync<PostgresException>(() =>
+                database.ExecuteAsync(InitialSchemaSql.Roles, asOwner: true));
+            refused.MessageText.ShouldContain(DisputesDbContext.AppRole);
+        }
+        finally
+        {
+            await database.ExecuteAsync($"ALTER ROLE {DisputesDbContext.AppRole} NOLOGIN", asOwner: true);
+        }
     }
 
     [Fact]

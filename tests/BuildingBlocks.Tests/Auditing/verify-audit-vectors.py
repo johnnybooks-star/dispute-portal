@@ -36,8 +36,12 @@ def main() -> int:
 
     problems = []
     previous = None
-    for record in records:
+    for expected_position, record in enumerate(records, start=1):
         position = record["position"]
+        # Positions count from 1 without gaps, so a removed or reordered record shows even when its neighbours'
+        # hashes were recomputed to match.
+        if position != expected_position:
+            problems.append(f"position {position}: expected position {expected_position}")
         if record["prevHash"] != previous:
             problems.append(f"position {position}: previous hash does not link to the record before it")
         if canonical(record).decode("utf-8") != record["canonical"]:
