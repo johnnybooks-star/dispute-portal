@@ -9,6 +9,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Weekly, so a vulnerability published after the last change still turns the build red: the dependency audits and
+  # image scans run against the latest advisories even when nobody has pushed.
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
 
 # Jobs can read the repository and nothing else.
 permissions:
@@ -73,9 +78,14 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      # Install exactly what package-lock.json specifies, without running package install scripts.
+      # Proves .npmrc stops dependency install scripts before anything is installed with it.
+      - name: Verify npm settings
+        run: npm run verify:npm-settings
+
+      # Install exactly what package-lock.json specifies. No --ignore-scripts here: this installs the way the
+      # Dockerfile does, relying on the .npmrc proven above.
       - name: Install
-        run: npm ci --ignore-scripts
+        run: npm ci
 
       # Fails on any known vulnerability rated high or critical, in direct or transitive dependencies.
       - name: Audit dependencies
