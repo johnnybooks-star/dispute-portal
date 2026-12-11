@@ -47,6 +47,8 @@ public sealed class FakeApi : IAsyncDisposable
             request.Headers["X-Real-IP"].ToString(),
             request.Headers["X-Customer-Id"].ToString())));
 
+        app.MapPost(EchoPath, () => Results.Ok());
+
         // Simulates a misconfigured internal service that sends headers the gateway must override or remove.
         app.MapGet(HostileHeadersPath, (HttpResponse response) =>
         {

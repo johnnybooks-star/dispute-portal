@@ -54,7 +54,8 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 | Observability | OpenTelemetry traces, metrics and logs to Grafana in the compose stack | Built |
 | Delivery | Production images per service (chiseled, non-root), compose stack, the one-command demo image, CI with tests, image scans and secret scanning | Built and configured |
 | Sign-in | OIDC with a backend-for-frontend in the gateway; the demo signs everyone in as one fictional client ([ADR-0017](docs/adr/0017-demo-identity-simulated-core-banking-and-demo-image.md)) | Designed |
-| Abuse controls | Rate limits per client on the gateway, an Idempotency-Key on lodging (today a retry is refused by the one-open-dispute rule), and a CSRF header check once sign-in brings a session cookie (with no cookie today there is nothing to forge) | Designed |
+| Abuse controls | Rate limits per client on the gateway: 30 changes and 300 reads a minute | Built |
+| Abuse controls | An Idempotency-Key on lodging (today a retry is refused by the one-open-dispute rule), and a CSRF header check once sign-in brings a session cookie (with no cookie today there is nothing to forge); a shared rate-limit counter in Valkey across gateway instances | Designed |
 | Core banking | Simulated behind `ICoreBanking`; a gRPC adapter with timeouts, retries and caching replaces it | Designed |
 | Agents | Work queue, decisions, approvals; the rules and the queue index exist, the workbench screens do not | Designed |
 | Events | Outbox, Kafka, notifications (date changes, decisions), Valkey cache | Designed |
@@ -112,7 +113,7 @@ removes both afterwards.
 | `tests/Disputes.Domain.Tests` | Every rule, every action from every status, the calendar, and that the client terms match the rules |
 | `tests/Disputes.Infrastructure.Tests` | Against real PostgreSQL: migrations, constraints, triggers, roles, partitions and the audit trail |
 | `tests/Disputes.Api.Tests` | The client flow over HTTP against PostgreSQL as the least-privilege login: identity, ownership, versions, errors |
-| `tests/Gateway.Tests` | Routing, security headers, the identity header, trace boundary, caching, no cookies |
+| `tests/Gateway.Tests` | Routing, security headers, the identity header, rate limits, trace boundary, caching, no cookies |
 | `tests/BuildingBlocks.Tests` | The audit hash chain and its shared test vectors |
 | `tests/Architecture.Tests` | Layer rules, banned packages, lock files, no writes around the audit trail |
 | `web/e2e` | The client flow in a real browser at phone size, keyboard access, and no WCAG 2.2 A or AA violations on any screen |
@@ -182,6 +183,7 @@ Each control links to where it is implemented and how it is proven.
 | Dispute windows follow the payment rules per channel, including 60 days for debit orders, in South African dates | [`DisputePolicy`](src/Disputes/Disputes.Domain/DisputePolicy.cs) | [`DisputePolicyTests`](tests/Disputes.Domain.Tests/DisputePolicyTests.cs) |
 | Nothing closes in silence: every decline gives the reasons and what was considered, and every decline, withdrawal and closure tells the client what happens next, with the ombud's details on a final decision | [`Dispute`](src/Disputes/Disputes.Domain/Dispute.cs), [`ClientWording`](src/Disputes/Disputes.Domain/ClientWording.cs) | [`ClientCommitmentTests`](tests/Disputes.Domain.Tests/ClientCommitmentTests.cs) walks every way a dispute can end; [`DisputeTermsTests`](tests/Disputes.Domain.Tests/DisputeTermsTests.cs) checks the ombud's details |
 | A resolution date moves only with a reason the client sees, only into the future, and at most 30 days past the date first promised | [`Dispute.ChangeResolutionDate`](src/Disputes/Disputes.Domain/Dispute.cs) | [`ClientCommitmentTests`](tests/Disputes.Domain.Tests/ClientCommitmentTests.cs) |
+| One client cannot flood the API: changes and reads have separate per-client budgets, refused with 429 and Retry-After; the web app's own files are not limited | [`RateLimits`](src/Gateway/RateLimits.cs) | [`RateLimitTests`](tests/Gateway.Tests/RateLimitTests.cs) |
 | Only the gateway decides who the client is: an `X-Customer-Id` sent by the browser is removed on every route | [`DemoIdentity`](src/Gateway/DemoIdentity.cs) | [`IdentityTests`](tests/Gateway.Tests/IdentityTests.cs) |
 | A client can only read or change their own disputes; anyone else's is a 404, never a 403 that confirms it exists | [`DisputeStore`](src/Disputes/Disputes.Infrastructure/Persistence/DisputeStore.cs), [`CustomerIdentity`](src/Disputes/Disputes.Api/CustomerEndpoints.cs) | [`CustomerFlowTests`](tests/Disputes.Api.Tests/CustomerFlowTests.cs) |
 | A change is never made to a version the client has not seen: If-Match is required (428) and checked (412), backed by the database version check | [`CustomerEndpoints`](src/Disputes/Disputes.Api/CustomerEndpoints.cs), [`ClientDisputes`](src/Disputes/Disputes.Application/ClientDisputes.cs) | [`CustomerFlowTests`](tests/Disputes.Api.Tests/CustomerFlowTests.cs) |
