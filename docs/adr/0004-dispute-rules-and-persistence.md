@@ -64,6 +64,9 @@ which this system does not need.
 
 - A partial unique index allows one open dispute per transaction. The application checks first for a friendly
   message; the index stops two simultaneous submissions.
+  It is keyed on the transaction id alone, which assumes core banking gives every transaction an id that is unique
+  across the bank (true of the simulator, and of a card or payment switch reference). If an adapter ever returned ids
+  unique only per account, the index would become (account id, transaction id).
 - Check constraints allow only known statuses, reasons and outcomes, a valid currency, and four eyes.
 - `version` is an optimistic concurrency token: a stale update fails instead of overwriting someone else's change.
 - `dispute_events` is partitioned by month, so indexes stay small and old months can be archived by detaching them.

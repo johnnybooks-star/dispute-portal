@@ -1,0 +1,32 @@
+# Changelog
+
+What changed, by release. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions
+follow [Semantic Versioning](https://semver.org/).
+
+## [1.0.0] - assessment submission, December 2026
+
+The first release: a client can view their transactions, dispute one, follow it and see a history of every dispute.
+
+### Added
+
+- Customer flow: transactions with whether each can be disputed and why not, lodging a dispute with a committed
+  resolution date, active and history views, the timeline, and withdraw, answer, appeal and an urgent flag for
+  clients who can't cover essentials.
+- Dispute rules: a state machine with a guard on every action, dispute windows per channel (60 days for debit
+  orders), four eyes above R5,000, one appeal then the ombud, outcome messages with next steps, a channel on every
+  event, and a route for scams.
+- PostgreSQL schema with constraints, monthly timeline partitions, append-only timeline and audit trail, a hash chain
+  per dispute, keyed fingerprints for free text, and least-privilege roles.
+- Gateway: routing, security headers, the client's identity set by the gateway only, per-client rate limits and the
+  web app.
+- One-command demo container, a Docker Compose stack, and CI with unit, database, API and browser tests, an
+  accessibility scan, image and dependency scans and secret scanning.
+- Privacy notice, terms and conditions and cookie policy for the product, tested against the rules they state.
+- Threat model and operations guide.
+
+### Security
+
+- Two independent reviews; every Critical, High and Medium finding fixed with a test before release. Open Low items
+  are listed in the README.
+- CVE-2026-136270 in the .NET runtime base image is accepted until 25 December 2026 with compensating controls; see
+  SECURITY.md.

@@ -233,14 +233,19 @@ storage" promise is checked on every kind of response and in the web app's code.
 - **Agents.** The workbench screens on top of the rules and queue index that exist: claim, ask, decide, approve.
 - **Platform.** A Helm chart (probes, PodDisruptionBudget, NetworkPolicy, HPA) and Terraform for EKS, RDS, MSK and
   ElastiCache, validated in CI. Nothing is deployed, deliberately: no cloud spend for an assessment.
-- **Open review findings** are tracked, not hidden: a retention path for the audit table (partitioning it like the
-  timeline), a sequence number to order timeline events written in the same microsecond, and keying the
-  one-open-dispute rule by account as well as transaction if core banking ids are ever not unique. The accepted image vulnerability is in
+- **Open review findings** are tracked, not hidden: a retention path for the audit table, and a sequence number to
+  order timeline events written in the same microsecond. Both are in the [threat model](docs/threat-model.md)'s
+  residual risks or this list, with what closes them. The accepted image vulnerability is in
   [SECURITY.md](SECURITY.md#accepted-risks).
 
-## Decisions
+## Decisions and further reading
 
-Architecture decisions are recorded in [`docs/adr`](docs/adr).
+- Architecture decisions: [`docs/adr`](docs/adr).
+- What can go wrong, the control for each threat and the test that proves it: [threat model](docs/threat-model.md).
+- Releasing, rolling back, backups and restores, the audit key and partition maintenance: [operations](docs/operations.md).
+- What clients complain about, and how the design answers it: [customer research](docs/customer-research.md).
+- The privacy notice, terms and cookie policy written for this product: [`docs/legal`](docs/legal).
+- What changed in each release: [changelog](CHANGELOG.md).
 
 ## Contributing and security
 
