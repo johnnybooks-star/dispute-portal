@@ -48,6 +48,9 @@ public sealed record ClientActions(
 /// </summary>
 public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking, DisputePolicy policy, TimeProvider clock)
 {
+    /// <summary>The transaction already had a dispute that ended in a refund or a final decline.</summary>
+    public const string AlreadyDecidedCode = "AlreadyDecided";
+
     public Task<CustomerProfile?> FindCustomerAsync(Guid customerId, CancellationToken cancellationToken) =>
         coreBanking.FindCustomerAsync(customerId, cancellationToken);
 
@@ -58,11 +61,17 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
         var transactions = await coreBanking.ListTransactionsAsync(customerId, cancellationToken);
         var open = (await store.ListOpenAsync(customerId, cancellationToken))
             .ToDictionary(d => d.TransactionId, StringComparer.Ordinal);
+        var decided = await DecidedAsync(customerId, cancellationToken);
 
         return [.. transactions.Select(transaction =>
         {
             var openDispute = open.GetValueOrDefault(transaction.TransactionId);
-            var blockers = policy.CheckEligibility(transaction, now, openDispute?.Reference);
+            List<RuleViolation> blockers = [.. policy.CheckEligibility(transaction, now, openDispute?.Reference)];
+            if (decided.GetValueOrDefault(transaction.TransactionId) is { } earlier)
+            {
+                blockers.Add(AlreadyDecided(earlier));
+            }
+
             var isDebit = transaction.Direction == TransactionDirection.Debit
                 && transaction.Channel != TransactionChannel.InternalTransfer;
 
@@ -92,6 +101,11 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
         if (open is not null)
         {
             throw new DisputeAlreadyOpenException(open);
+        }
+
+        if ((await DecidedAsync(customerId, cancellationToken)).GetValueOrDefault(transaction.TransactionId) is { } earlier)
+        {
+            throw new DisputeRuleViolationException(AlreadyDecided(earlier));
         }
 
         var amount = new Money(command.AmountMinor ?? transaction.Amount.Minor, transaction.Amount.Currency);
@@ -173,6 +187,23 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
                 d.RemoveHardship(now);
             }
         }, cancellationToken);
+
+    /// <summary>
+    /// The client's disputes that ended in a decision, by transaction. A transaction that was refunded, or declined
+    /// with a final decision, cannot be disputed again: the next step after a final decision is the ombud, not a new
+    /// dispute. Only a withdrawn dispute leaves the transaction open to dispute again.
+    /// </summary>
+    private async Task<Dictionary<string, Dispute>> DecidedAsync(Guid customerId, CancellationToken cancellationToken) =>
+        (await store.ListAsync(customerId, cancellationToken))
+            .Where(d => d.Status == DisputeStatus.Closed)
+            .GroupBy(d => d.TransactionId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+    private RuleViolation AlreadyDecided(Dispute earlier) => earlier.Outcome == DisputeOutcome.Declined
+        ? new(AlreadyDecidedCode,
+            $"We've already made a final decision on this transaction ({earlier.Reference}). If you disagree, you can ask the "
+            + $"{policy.Options.Ombud.Name} to review it: {policy.Options.Ombud.Website}.")
+        : new(AlreadyDecidedCode, $"This transaction was already resolved in your favour ({earlier.Reference}).");
 
     /// <summary>
     /// Loads the client's dispute, refuses the change if it is not the version the client was looking at, applies it

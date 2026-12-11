@@ -195,6 +195,28 @@ public sealed class CustomerFlowTests(PostgresDatabase database) : IAsyncLifetim
     }
 
     [Fact]
+    public async Task A_transaction_that_was_refunded_or_finally_declined_cannot_be_disputed_again()
+    {
+        var client = _api.ClientFor(DemoClient);
+        var transactions = (await GetJsonAsync(client, "/api/v1/transactions")).EnumerateArray().ToList();
+
+        // The seeded history: TXN-D001-0113 was refunded and TXN-D001-0114 ended in a final decline.
+        foreach (var id in new[] { "TXN-D001-0113", "TXN-D001-0114" })
+        {
+            var transaction = transactions.Single(t => t.GetProperty("id").GetString() == id);
+            transaction.GetProperty("canDispute").GetBoolean().ShouldBeFalse();
+            BlockersOf(transaction).ShouldContain("AlreadyDecided");
+        }
+
+        var again = await SubmitAsync(client, "TXN-D001-0114", "UnauthorisedOrFraud", "Please look again.");
+        again.Status.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        again.Json.GetProperty("violations")[0].GetProperty("message").GetString()!.ShouldContain("National Financial Ombud");
+
+        // A withdrawn dispute leaves the transaction open to dispute again (TXN-D001-0112 was withdrawn).
+        transactions.Single(t => t.GetProperty("id").GetString() == "TXN-D001-0112").GetProperty("canDispute").GetBoolean().ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task An_unknown_view_is_a_bad_request() =>
         (await _api.ClientFor(DemoClient).GetAsync(new Uri("/api/v1/disputes?view=everything", UriKind.Relative), Token))
             .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
