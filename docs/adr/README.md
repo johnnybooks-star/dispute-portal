@@ -14,6 +14,7 @@ New records start from [template.md](template.md).
 | [0013](0013-migrations-as-a-one-off-job.md) | Database migrations run as a one-off job, never at start-up | Accepted |
 | [0015](0015-licence-hygiene.md) | Exclude commercially licensed and untrusted packages | Accepted |
 | [0016](0016-health-probes.md) | Health probes check only what decides each probe's outcome | Accepted |
+| [0017](0017-demo-identity-simulated-core-banking-and-demo-image.md) | A demo identity, simulated core banking and a single-container demo | Accepted |
 
 Numbers 0005 to 0012 and 0014 are reserved for the decisions that follow (messaging, sagas, authentication,
 service-to-service calls, realtime, concurrency, caching, ingress and design tokens).
