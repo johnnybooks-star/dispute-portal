@@ -165,13 +165,15 @@ internal static class InitialSchemaSql
         """;
 
     /// <summary>
-    /// The roles the running system uses, both without a login of their own: each environment's setup creates login
+    /// The roles the running system uses, all without a login of their own: each environment's setup creates login
     /// users that are members of them.
     /// <list type="bullet">
     /// <item><c>disputes_app</c> (the API): reads and adds disputes, but may only update the columns a dispute's life
     /// changes, never who it belongs to, the amount or when it was lodged. It can only add to the timeline and the
     /// audit trail, and cannot delete anything or change the schema.</item>
     /// <item><c>disputes_maintenance</c> (scheduled jobs): may only run the partition function.</item>
+    /// <item><c>disputes_owner</c>: owns the timeline and the partition function, so the function runs with the right
+    /// to add a partition and nothing more. Never a login.</item>
     /// </list>
     /// Migrations run separately, as the schema owner.
     /// </summary>
@@ -182,7 +184,7 @@ internal static class InitialSchemaSql
         BEGIN
             -- Roles are shared by every database on the server, so one may already exist. Build on it only if it has
             -- no more power than this migration would give it.
-            FOREACH role_name IN ARRAY ARRAY['disputes_app', 'disputes_maintenance'] LOOP
+            FOREACH role_name IN ARRAY ARRAY['disputes_app', 'disputes_maintenance', 'disputes_owner'] LOOP
                 IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
                     EXECUTE format('CREATE ROLE %I NOLOGIN', role_name);
                 ELSIF EXISTS (
@@ -213,5 +215,14 @@ internal static class InitialSchemaSql
         GRANT USAGE ON SEQUENCE disputes.dispute_reference_seq TO disputes_app;
 
         GRANT EXECUTE ON FUNCTION disputes.create_dispute_event_partitions(integer) TO disputes_maintenance;
+
+        -- The partition function runs with its owner's rights (SECURITY DEFINER). It and the timeline it manages
+        -- belong to disputes_owner, which can create partitions of the timeline and nothing more, instead of to the
+        -- superuser who ran this migration. Partitions it creates belong to it too.
+        GRANT USAGE, CREATE ON SCHEMA disputes TO disputes_owner;
+        GRANT SELECT ON disputes.dispute_events_default TO disputes_owner;
+        GRANT EXECUTE ON FUNCTION disputes.reject_change() TO disputes_owner;
+        ALTER TABLE disputes.dispute_events OWNER TO disputes_owner;
+        ALTER FUNCTION disputes.create_dispute_event_partitions(integer) OWNER TO disputes_owner;
         """;
 }

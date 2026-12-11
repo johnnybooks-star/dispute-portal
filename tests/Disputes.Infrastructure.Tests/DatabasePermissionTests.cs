@@ -238,15 +238,40 @@ public sealed class DatabasePermissionTests(PostgresDatabase database)
     }
 
     [Fact]
-    public async Task The_maintenance_role_can_run_partition_maintenance()
+    public async Task The_partition_function_runs_with_a_dedicated_owner_not_a_superuser()
+    {
+        // It is SECURITY DEFINER, so it runs with its owner's rights. Owned by the superuser who ran the migration, a
+        // flaw in it would be a flaw with superuser power; owned by disputes_owner, it can only manage the timeline.
+        (await database.ScalarAsync<string>(
+            """
+            SELECT r.rolname || ':' || r.rolsuper || ':' || r.rolcanlogin
+            FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
+            WHERE p.proname = 'create_dispute_event_partitions'
+            """,
+            asOwner: true)).ShouldBe("disputes_owner:false:false");
+    }
+
+    [Fact]
+    public async Task The_maintenance_role_can_create_partitions_which_refuse_truncation_like_the_others()
     {
         await database.ExecuteAsync(
             """
             SET ROLE disputes_maintenance;
-            SELECT disputes.create_dispute_event_partitions(1);
+            SELECT disputes.create_dispute_event_partitions(20);
             RESET ROLE;
             """,
             asOwner: true);
+
+        // The partition for 20 months ahead now exists, belongs to disputes_owner and has its TRUNCATE trigger.
+        var partition = await database.ScalarAsync<string>(
+            "SELECT 'dispute_events_' || to_char(date_trunc('month', now() AT TIME ZONE 'UTC') + interval '20 months', 'YYYY_MM')",
+            asOwner: true);
+        (await database.ScalarAsync<string>(
+            $"SELECT pg_get_userbyid(relowner) FROM pg_class WHERE relname = '{partition}'", asOwner: true))
+            .ShouldBe("disputes_owner");
+        (await database.ScalarAsync<long>(
+            $"SELECT count(*) FROM pg_trigger WHERE tgname = 'no_truncate' AND tgrelid = 'disputes.{partition}'::regclass",
+            asOwner: true)).ShouldBe(1);
     }
 
     [Fact]
