@@ -15,6 +15,7 @@ builder.AddServiceDefaults("gateway");
 builder.AddTraceContextBoundary();
 builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
+    .RemoveUntrustedRequestHeaders()
     .AddCustomerIdentity(builder.Configuration);
 builder.Services.AddClientRateLimits(builder.Configuration);
 
