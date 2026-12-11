@@ -23,6 +23,8 @@ The first release: a client can view their transactions, dispute one, follow it 
   accessibility scan, image and dependency scans and secret scanning.
 - Privacy notice, terms and conditions and cookie policy for the product, tested against the rules they state.
 - Threat model and operations guide.
+- Every timeline event carries a sequence number within its dispute, so events written in the same instant keep
+  their order.
 
 ### Security
 

@@ -233,9 +233,8 @@ storage" promise is checked on every kind of response and in the web app's code.
 - **Agents.** The workbench screens on top of the rules and queue index that exist: claim, ask, decide, approve.
 - **Platform.** A Helm chart (probes, PodDisruptionBudget, NetworkPolicy, HPA) and Terraform for EKS, RDS, MSK and
   ElastiCache, validated in CI. Nothing is deployed, deliberately: no cloud spend for an assessment.
-- **Open review findings** are tracked, not hidden: a retention path for the audit table, and a sequence number to
-  order timeline events written in the same microsecond. Both are in the [threat model](docs/threat-model.md)'s
-  residual risks or this list, with what closes them. The accepted image vulnerability is in
+- **Open review findings** are tracked, not hidden: the audit table still needs a retention path. It is in the
+  [threat model](docs/threat-model.md)'s residual risks with what closes it. The accepted image vulnerability is in
   [SECURITY.md](SECURITY.md#accepted-risks).
 
 ## Decisions and further reading
