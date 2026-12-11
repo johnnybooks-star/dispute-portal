@@ -30,8 +30,11 @@ public static class HealthCheckCommand
 
         var endpoint = argument == $"{Argument}=ready" ? "/health/ready" : "/health/live";
 
-        // ASPNETCORE_HTTP_PORTS can list several ports separated by semicolons; the first is the main one.
-        var port = Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS")?.Split(';', ',')[0].Trim() ?? "8080";
+        // Health answers only on the management port when one is set (see ServiceDefaults). Otherwise use the main
+        // port: ASPNETCORE_HTTP_PORTS can list several, separated by semicolons, and the first is the main one.
+        var port = Environment.GetEnvironmentVariable("Management__Port")
+            ?? Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS")?.Split(';', ',')[0].Trim()
+            ?? "8080";
 
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
         try

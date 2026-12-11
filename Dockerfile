@@ -78,6 +78,10 @@ ENTRYPOINT ["dotnet", "DisputePortal.Disputes.Api.dll"]
 FROM runtime AS gateway
 COPY --from=build /out/gateway ./
 COPY --from=web-build /web/dist ./wwwroot
+# Health answers only on 8081, which is never published, so it is not reachable from the internet (see
+# ServiceDefaults). Only 8080 is exposed.
+ENV ASPNETCORE_HTTP_PORTS="8080;8081" \
+    Management__Port=8081
 HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=3 \
     CMD ["dotnet", "DisputePortal.Gateway.dll", "--healthcheck"]
 ENTRYPOINT ["dotnet", "DisputePortal.Gateway.dll"]
@@ -109,7 +113,8 @@ COPY --chmod=0755 deploy/demo/start.sh /usr/local/bin/dispute-portal-demo
 # Everyone who opens the demo is signed in as its one fictional client (see src/Gateway/DemoIdentity.cs).
 ENV DOTNET_RUNNING_IN_CONTAINER=true \
     DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=true \
-    ASPNETCORE_HTTP_PORTS=8080 \
+    ASPNETCORE_HTTP_PORTS="8080;8081" \
+    Management__Port=8081 \
     AllowedHosts="localhost;127.0.0.1" \
     DemoIdentity__CustomerId=0193f1a2-5a1e-7000-8000-00000000d001
 

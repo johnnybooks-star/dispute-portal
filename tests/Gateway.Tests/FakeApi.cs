@@ -16,6 +16,7 @@ public sealed class FakeApi : IAsyncDisposable
 {
     public const string EchoPath = "/api/v1/status";
     public const string HostileHeadersPath = "/api/v1/hostile-headers";
+    public const string HeadersPath = "/api/v1/headers";
 
     private readonly WebApplication _app;
 
@@ -48,6 +49,10 @@ public sealed class FakeApi : IAsyncDisposable
             request.Headers["X-Customer-Id"].ToString())));
 
         app.MapPost(EchoPath, () => Results.Ok());
+
+        // Every request header that arrived, with names in lower case, so tests can check what was not forwarded.
+        app.MapGet(HeadersPath, (HttpRequest request) => Results.Ok(
+            request.Headers.ToDictionary(header => header.Key.ToLowerInvariant(), header => header.Value.ToString())));
 
         // Simulates a misconfigured internal service that sends headers the gateway must override or remove.
         app.MapGet(HostileHeadersPath, (HttpResponse response) =>

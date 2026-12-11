@@ -1,7 +1,10 @@
 using System.Diagnostics;
+using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
@@ -46,10 +49,34 @@ public static class ServiceDefaults
         return builder;
     }
 
+    /// <summary>
+    /// Optional setting naming a separate port for health endpoints. When set, health answers only there and that port
+    /// answers nothing else, so the public port never exposes health and the management port never exposes the app.
+    /// </summary>
+    public const string ManagementPortSetting = "Management:Port";
+
     public static WebApplication UseServiceDefaults(this WebApplication app)
     {
         app.UseExceptionHandler();
         app.UseStatusCodePages();
+
+        if (ManagementPort(app.Configuration) is { } managementPort)
+        {
+            // Judged by the port the connection arrived on. RequireHost("*:port") would judge by the Host header,
+            // which the caller writes, so a request to the public port could simply claim the management port.
+            app.Use((context, next) =>
+            {
+                var isHealth = context.Request.Path.StartsWithSegments("/health");
+                var onManagementPort = context.Connection.LocalPort == managementPort;
+                if (isHealth != onManagementPort)
+                {
+                    context.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return Task.CompletedTask;
+                }
+
+                return next(context);
+            });
+        }
 
         app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = check => check.Tags.Contains(LiveTag) });
         app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains(ReadyTag) });
@@ -59,5 +86,24 @@ public static class ServiceDefaults
         app.MapHealthChecks("/health/startup", new HealthCheckOptions { Predicate = check => check.Tags.Contains(LiveTag) });
 
         return app;
+    }
+
+    /// <summary>Reads <see cref="ManagementPortSetting"/>, refusing to start on a value that is not a usable port.</summary>
+    public static int? ManagementPort(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        var value = configuration[ManagementPortSetting];
+        if (value is null)
+        {
+            return null;
+        }
+
+        if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var port) || port is < 1 or > 65535)
+        {
+            throw new InvalidOperationException($"{ManagementPortSetting} must be a port number from 1 to 65535.");
+        }
+
+        return port;
     }
 }
