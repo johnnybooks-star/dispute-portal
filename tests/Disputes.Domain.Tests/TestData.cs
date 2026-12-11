@@ -10,6 +10,11 @@ internal static class TestData
     public static readonly Guid AgentLerato = Guid.Parse("0193f1a2-0000-7000-8000-0000000000a1");
     public static readonly Guid AgentSipho = Guid.Parse("0193f1a2-0000-7000-8000-0000000000a2");
     public static readonly Guid SupervisorJohan = Guid.Parse("0193f1a2-0000-7000-8000-0000000000b1");
+    public static readonly Guid ConsultantThandi = Guid.Parse("0193f1a2-0000-7000-8000-0000000000c1");
+
+    /// <summary>The explanation an agent gives when declining: the reasons, and what was looked at.</summary>
+    public static readonly DeclineExplanation Explanation = new(
+        "The merchant shows two separate orders.", "The merchant's order history and your card statement.");
 
     public static DisputePolicy Policy { get; } = new(new DisputePolicyOptions());
 
@@ -56,7 +61,7 @@ internal static class TestData
     public static Dispute Declined()
     {
         var dispute = InReview();
-        dispute.Decline(AgentLerato, "The merchant shows two separate orders.", Now.AddHours(2));
+        dispute.Decline(AgentLerato, Explanation, Policy, Now.AddHours(2));
         return dispute;
     }
 
@@ -91,11 +96,11 @@ internal static class TestData
                 break;
             case DisputeStatus.Declined:
                 dispute.Claim(AgentLerato, Now.AddHours(1));
-                dispute.Decline(AgentLerato, "The merchant shows two separate orders.", Now.AddHours(2));
+                dispute.Decline(AgentLerato, Explanation, Policy, Now.AddHours(2));
                 break;
             case DisputeStatus.Appealed:
                 dispute.Claim(AgentLerato, Now.AddHours(1));
-                dispute.Decline(AgentLerato, "The merchant shows two separate orders.", Now.AddHours(2));
+                dispute.Decline(AgentLerato, Explanation, Policy, Now.AddHours(2));
                 dispute.Appeal("The merchant confirmed it was one order.", Policy, Now.AddHours(3));
                 break;
             case DisputeStatus.Withdrawn:

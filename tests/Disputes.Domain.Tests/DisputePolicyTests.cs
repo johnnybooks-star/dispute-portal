@@ -162,8 +162,19 @@ public sealed class DisputePolicyTests
         _policy.ClientInfoDueAt(TestData.Now).ShouldBe(new DateTimeOffset(2026, 12, 18, 10, 0, 0, SouthAfricanCalendar.Offset));
 
     [Fact]
-    public void The_appeal_deadline_is_30_days_after_the_decline() =>
-        _policy.AppealDeadline(TestData.Now).ShouldBe(TestData.Now.AddDays(30));
+    public void The_last_day_to_appeal_is_the_30th_South_African_day_after_the_decline()
+    {
+        _policy.LastDayToAppeal(TestData.Now).ShouldBe(new DateOnly(2027, 1, 9));
+
+        // 23:30 UTC on 9 December is already 10 December in South Africa, so the count starts from 10 December.
+        _policy.LastDayToAppeal(new DateTimeOffset(2026, 12, 9, 23, 30, 0, TimeSpan.Zero)).ShouldBe(new DateOnly(2027, 1, 9));
+    }
+
+    [Fact]
+    public void A_resolution_date_can_move_at_most_the_configured_number_of_days_past_the_original_one() =>
+        _policy.LatestResolutionDate(DisputeReason.DuplicateCharge, TestData.Now).ShouldBe(
+            _policy.Calendar.NextBusinessDayIfClosed(
+                _policy.ResolutionDueAt(DisputeReason.DuplicateCharge, TestData.Now).AddDays(_policy.Options.MaxResolutionDateMoveDays)));
 
     [Fact]
     public void Settings_come_from_configuration()

@@ -11,6 +11,8 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations;
 public partial class InitialSchema : Migration
 {
     private static readonly string[] ChainPositionColumns = ["entity_id", "position"];
+    private static readonly string[] QueueColumns = ["priority", "sla_due_at"];
+    private static readonly bool[] QueueDescending = [true, false];
 
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -68,6 +70,8 @@ public partial class InitialSchema : Migration
                 approval_requested_by = table.Column<Guid>(type: "uuid", nullable: true),
                 approval_decided_by = table.Column<Guid>(type: "uuid", nullable: true),
                 appealed_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                hardship_declared_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                priority = table.Column<short>(type: "smallint", nullable: false),
                 client_info_due_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                 sla_due_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                 created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
@@ -83,11 +87,14 @@ public partial class InitialSchema : Migration
                 table.PrimaryKey("pk_disputes", x => x.id);
                 table.CheckConstraint("ck_disputes_amount_positive", "disputed_amount_minor > 0");
                 table.CheckConstraint("ck_disputes_currency", "currency ~ '^[A-Z]{3}$'");
+                table.CheckConstraint("ck_disputes_declined_has_date", "status <> 'Declined' OR declined_at IS NOT NULL");
                 table.CheckConstraint("ck_disputes_description_length", "char_length(description) <= 2000");
                 table.CheckConstraint("ck_disputes_four_eyes", "approval_decided_by IS NULL OR (approval_requested_by IS NOT NULL AND approval_decided_by <> approval_requested_by)");
+                table.CheckConstraint("ck_disputes_hardship_is_priority", "hardship_declared_at IS NULL OR priority = 1");
                 table.CheckConstraint("ck_disputes_outcome", "outcome IS NULL OR outcome IN ('Refunded', 'Reversed', 'Declined', 'Withdrawn')");
                 table.CheckConstraint("ck_disputes_pending_approval_has_requester", "status <> 'PendingApproval' OR approval_requested_by IS NOT NULL");
-                table.CheckConstraint("ck_disputes_reason", "reason IN ('UnauthorisedOrFraud', 'DuplicateCharge', 'IncorrectAmount', 'GoodsOrServicesNotReceived', 'CancelledRecurringStillCharged', 'CashNotDispensed')");
+                table.CheckConstraint("ck_disputes_priority", "priority IN (0, 1)");
+                table.CheckConstraint("ck_disputes_reason", "reason IN ('UnauthorisedOrFraud', 'DuplicateCharge', 'IncorrectAmount', 'GoodsOrServicesNotReceived', 'CancelledRecurringStillCharged', 'CashNotDispensed', 'AuthorisedPaymentScam')");
                 table.CheckConstraint("ck_disputes_status", "status IN ('Submitted', 'InReview', 'AwaitingClientInfo', 'PendingApproval', 'Upheld', 'Declined', 'Appealed', 'Withdrawn', 'Closed')");
                 table.CheckConstraint("ck_disputes_version", "version >= 0");
             });
@@ -103,7 +110,8 @@ public partial class InitialSchema : Migration
             name: "ix_disputes_queue",
             schema: "disputes",
             table: "disputes",
-            column: "sla_due_at",
+            columns: QueueColumns,
+            descending: QueueDescending,
             filter: "assigned_agent_id IS NULL AND status IN ('Submitted', 'Appealed')");
 
         migrationBuilder.CreateIndex(

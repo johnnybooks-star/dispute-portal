@@ -36,6 +36,33 @@ public sealed class DisputeStorageTests(PostgresDatabase database)
     }
 
     [Fact]
+    public async Task Every_channel_and_the_hardship_priority_are_stored_and_read_back()
+    {
+        // One case across every channel: lodged by phone, hardship declared in chat and withdrawn online, worked in the
+        // workbench, answered in a branch, and closed by the resolution saga. The database's channel check must accept
+        // every channel the domain knows.
+        var now = Now;
+        var dispute = New(at: now, contact: ClientContact.ThroughConsultant(ContactChannel.CallCentre, ConsultantThandi));
+        dispute.DeclareHardship(now.AddMinutes(1), ClientContact.ThroughConsultant(ContactChannel.Chat, ConsultantThandi));
+        dispute.RemoveHardship(now.AddMinutes(2));
+        dispute.DeclareHardship(now.AddMinutes(3));
+        dispute.Claim(AgentLerato, now.AddMinutes(4));
+        dispute.RequestInformation(AgentLerato, "Do you have the till slip?", Policy, now.AddMinutes(5));
+        dispute.ProvideInformation("Shown at the branch.", now.AddMinutes(6), ClientContact.ThroughConsultant(ContactChannel.Branch, ConsultantThandi));
+        dispute.Uphold(AgentLerato, Policy, now.AddMinutes(7));
+        dispute.CompleteResolution(DisputeOutcome.Refunded, now.AddMinutes(8));
+        await SaveNewAsync(dispute);
+
+        await using var context = database.CreateContext();
+        var loaded = await context.Disputes.Include(d => d.Events).SingleAsync(d => d.Id == dispute.Id, Token);
+
+        loaded.Events.Select(e => e.Channel).Distinct().ShouldBe(Enum.GetValues<ContactChannel>(), ignoreOrder: true);
+        loaded.Events.OrderBy(e => e.OccurredAt).Select(e => e.Channel).ShouldBe(dispute.Events.Select(e => e.Channel));
+        loaded.Priority.ShouldBe(DisputePriority.High);
+        loaded.HardshipDeclaredAt.ShouldBe(now.AddMinutes(3));
+    }
+
+    [Fact]
     public async Task South_african_times_are_stored_as_the_same_moment_in_utc()
     {
         // The resolution date is calculated in South African time (+02:00). PostgreSQL keeps the moment, not the offset.
@@ -96,7 +123,7 @@ public sealed class DisputeStorageTests(PostgresDatabase database)
         var transactionId = NewTransactionId();
         var first = New(transactionId);
         first.Claim(AgentLerato, first.CreatedAt.AddMinutes(5));
-        first.Decline(AgentLerato, "The merchant shows two separate orders.", first.CreatedAt.AddMinutes(10));
+        first.Decline(AgentLerato, Explanation, Policy, first.CreatedAt.AddMinutes(10));
         await SaveNewAsync(first);
 
         var refused = await Should.ThrowAsync<DbUpdateException>(() => SaveNewAsync(New(transactionId)));

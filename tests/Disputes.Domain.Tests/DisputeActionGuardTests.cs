@@ -13,6 +13,14 @@ public sealed class DisputeActionGuardTests
     // Two days after the dispute was lodged: inside every window, after every setup step.
     private static readonly DateTimeOffset Soon = Now.AddDays(2);
 
+    private static readonly DisputeStatus[] OpenStatuses = [.. Enum.GetValues<DisputeStatus>().Except(DisputeTransitions.InactiveStatuses)];
+
+    // Steps an action needs first in a status where it is allowed, for example a flag to remove.
+    private static readonly Dictionary<string, Action<Dispute>> Preparation = new()
+    {
+        ["RemoveHardship"] = d => d.DeclareHardship(Soon),
+    };
+
     private static readonly Dictionary<string, (Action<Dispute> Act, DisputeStatus[] AllowedFrom)> Actions = new()
     {
         ["Claim"] = (d => d.Claim(AgentSipho, Soon), [DisputeStatus.Submitted, DisputeStatus.Appealed]),
@@ -21,18 +29,25 @@ public sealed class DisputeActionGuardTests
         ["ProvideInformation"] =
             (d => d.ProvideInformation("Till slip attached.", Soon), [DisputeStatus.AwaitingClientInfo]),
         ["ExpireInformationRequest"] =
-            (d => d.ExpireInformationRequest(Now.AddDays(30)), [DisputeStatus.AwaitingClientInfo]),
+            (d => d.ExpireInformationRequest(Policy, Now.AddDays(30)), [DisputeStatus.AwaitingClientInfo]),
         ["Withdraw"] = (d => d.Withdraw(Soon), [DisputeStatus.Submitted, DisputeStatus.AwaitingClientInfo]),
         ["Uphold"] = (d => d.Uphold(AgentLerato, Policy, Soon), [DisputeStatus.InReview]),
         ["ApproveCredit"] = (d => d.ApproveCredit(SupervisorJohan, Soon), [DisputeStatus.PendingApproval]),
         ["RejectCredit"] =
-            (d => d.RejectCredit(SupervisorJohan, "The evidence does not support a credit.", Soon), [DisputeStatus.PendingApproval]),
+            (d => d.RejectCredit(SupervisorJohan, Explanation, Policy, Soon), [DisputeStatus.PendingApproval]),
         ["Decline"] =
-            (d => d.Decline(AgentLerato, "The merchant shows two separate orders.", Soon), [DisputeStatus.InReview]),
+            (d => d.Decline(AgentLerato, Explanation, Policy, Soon), [DisputeStatus.InReview]),
         ["Appeal"] =
             (d => d.Appeal("The merchant confirmed it was one order.", Policy, Soon), [DisputeStatus.Declined]),
         ["CompleteResolution"] = (d => d.CompleteResolution(DisputeOutcome.Refunded, Soon), [DisputeStatus.Upheld]),
         ["CloseAfterAppealWindow"] = (d => d.CloseAfterAppealWindow(Policy, Now.AddDays(60)), [DisputeStatus.Declined]),
+        ["ChangeResolutionDate"] =
+            (d => d.ChangeResolutionDate(AgentLerato, Now.AddDays(40), "Waiting for the merchant's records.", Policy, Soon),
+                [DisputeStatus.InReview, DisputeStatus.AwaitingClientInfo]),
+
+        // Hardship can be declared at any point while the dispute is still open, including while an appeal is possible.
+        ["DeclareHardship"] = (d => d.DeclareHardship(Soon), OpenStatuses),
+        ["RemoveHardship"] = (d => d.RemoveHardship(Soon.AddMinutes(1)), OpenStatuses),
     };
 
     public static TheoryData<string, DisputeStatus> Every_action_from_every_status()
@@ -55,6 +70,11 @@ public sealed class DisputeActionGuardTests
     {
         var (act, allowedFrom) = Actions[action];
         var dispute = InStatus(status);
+        if (allowedFrom.Contains(status) && Preparation.TryGetValue(action, out var prepare))
+        {
+            prepare(dispute);
+        }
+
         var version = dispute.Version;
         var events = dispute.Events.Count;
 

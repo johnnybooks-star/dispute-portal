@@ -11,13 +11,20 @@ public sealed class DisputeEvent
     {
     }
 
-    internal DisputeEvent(Guid disputeId, string type, Actor actor, DateTimeOffset occurredAt, IReadOnlyDictionary<string, string> data)
+    internal DisputeEvent(
+        Guid disputeId,
+        string type,
+        Actor actor,
+        ContactChannel channel,
+        DateTimeOffset occurredAt,
+        IReadOnlyDictionary<string, string> data)
     {
         Id = Guid.CreateVersion7(occurredAt);
         DisputeId = disputeId;
         Type = type;
         ActorType = actor.Type;
         ActorId = actor.Id;
+        Channel = channel;
         OccurredAt = occurredAt;
         Data = data;
     }
@@ -33,18 +40,23 @@ public sealed class DisputeEvent
 
     public string ActorId { get; private set; } = string.Empty;
 
+    /// <summary>How this step reached the bank: online, chat, the call centre, a branch, the workbench or a process.</summary>
+    public ContactChannel Channel { get; private set; }
+
     public DateTimeOffset OccurredAt { get; private set; }
 
     /// <summary>Event details as text values, for example the explanation given when a dispute was declined.</summary>
     public IReadOnlyDictionary<string, string> Data { get; private set; } = new Dictionary<string, string>();
 
     /// <summary>
-    /// Keys in <see cref="Data"/> that hold text a person wrote: a question, an answer, an explanation or the grounds
-    /// for an appeal. It can contain personal information, so the permanent audit trail keeps a fingerprint of it, not
+    /// Keys in <see cref="Data"/> that hold text a person wrote: a question, an answer, an explanation, what was
+    /// considered, the grounds for an appeal or the reason a date moved. It can contain personal information, so the permanent audit trail keeps a fingerprint of it, not
     /// the text itself; the text stays in the timeline, which can be archived and deleted when retention ends.
     /// </summary>
     public static IReadOnlySet<string> FreeTextKeys { get; } =
-        new HashSet<string>(StringComparer.Ordinal) { "question", "answer", "explanation", "grounds" };
+        new HashSet<string>(StringComparer.Ordinal) {
+            "question", "answer", "explanation", "considered", "grounds", "changeReason",
+        };
 
     /// <summary>Schema version of <see cref="Data"/>, so older events can still be read after the shape changes.</summary>
     public short SchemaVersion { get; private set; } = 1;
@@ -66,4 +78,7 @@ public static class DisputeEventTypes
     public const string Declined = "DisputeDeclined";
     public const string Appealed = "DisputeAppealed";
     public const string Closed = "DisputeClosed";
+    public const string ResolutionDateChanged = "ResolutionDateChanged";
+    public const string HardshipDeclared = "HardshipDeclared";
+    public const string HardshipRemoved = "HardshipRemoved";
 }

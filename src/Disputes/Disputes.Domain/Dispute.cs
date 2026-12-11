@@ -69,6 +69,15 @@ public sealed class Dispute
     /// <summary>When the client appealed. A dispute can be appealed once; after that the client can go to the ombud.</summary>
     public DateTimeOffset? AppealedAt { get; private set; }
 
+    /// <summary>
+    /// When the client told us they can't cover essentials without this money. Stored as a flag and a time only: the
+    /// client's circumstances are not recorded.
+    /// </summary>
+    public DateTimeOffset? HardshipDeclaredAt { get; private set; }
+
+    /// <summary>Where the dispute sits in the agent queue.</summary>
+    public DisputePriority Priority { get; private set; }
+
     /// <summary>When the client's answer to a request for information is due, while one is outstanding.</summary>
     public DateTimeOffset? ClientInfoDueAt { get; private set; }
 
@@ -88,8 +97,9 @@ public sealed class Dispute
     public IReadOnlyList<DisputeEvent> Events => _events;
 
     /// <summary>
-    /// Lodges a new dispute. The transaction must pass every eligibility rule except "one open dispute per
-    /// transaction", which the application checks for a friendly message and the database enforces against races.
+    /// Lodges a new dispute, online by the client or by a consultant for them. The transaction must pass every
+    /// eligibility rule except "one open dispute per transaction", which the application checks for a friendly message
+    /// and the database enforces against races.
     /// </summary>
     public static Dispute Submit(
         Guid id,
@@ -100,7 +110,8 @@ public sealed class Dispute
         string description,
         Money amount,
         DisputePolicy policy,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        ClientContact? contact = null)
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(policy);
@@ -139,7 +150,8 @@ public sealed class Dispute
             UpdatedAt = now,
         };
 
-        dispute.Record(DisputeEventTypes.Submitted, Actor.Client(customerId), now, new()
+        contact ??= ClientContact.Online;
+        dispute.Record(DisputeEventTypes.Submitted, contact.ActorFor(customerId), contact.Channel, now, new()
         {
             ["reason"] = reason.ToString(),
             ["transactionId"] = transaction.TransactionId,
@@ -183,18 +195,23 @@ public sealed class Dispute
     }
 
     /// <summary>The client answers a request for information, and the case goes back to the agent.</summary>
-    public void ProvideInformation(string answer, DateTimeOffset now)
+    public void ProvideInformation(string answer, DateTimeOffset now, ClientContact? contact = null)
     {
         EnsureAllowedFrom(Status == DisputeStatus.AwaitingClientInfo, DisputeStatus.InReview);
         var text = RequireText(answer, MaxNoteLength, nameof(answer));
-        TransitionTo(DisputeStatus.InReview, DisputeEventTypes.InformationProvided, Actor.Client(CustomerId), now,
-            new() { ["answer"] = text });
+        contact ??= ClientContact.Online;
+        TransitionTo(DisputeStatus.InReview, DisputeEventTypes.InformationProvided, contact.ActorFor(CustomerId), now,
+            new() { ["answer"] = text }, contact.Channel);
         ClientInfoDueAt = null;
     }
 
-    /// <summary>The client did not answer in time, so the dispute is declined. Run by the SLA sweeper.</summary>
-    public void ExpireInformationRequest(DateTimeOffset now)
+    /// <summary>
+    /// The client did not answer in time, so the dispute is declined, with an explanation and the right to appeal like
+    /// any other decline. Run by the SLA sweeper.
+    /// </summary>
+    public void ExpireInformationRequest(DisputePolicy policy, DateTimeOffset now)
     {
+        ArgumentNullException.ThrowIfNull(policy);
         EnsureAllowedFrom(Status == DisputeStatus.AwaitingClientInfo, DisputeStatus.Declined);
 
         if (ClientInfoDueAt is not { } dueAt || now <= dueAt)
@@ -203,14 +220,18 @@ public sealed class Dispute
                 "InformationNotOverdue", "The client still has time to answer the request for information."));
         }
 
-        TransitionTo(DisputeStatus.Declined, DisputeEventTypes.InformationRequestExpired, Actor.System("sla-sweeper"), now);
+        var explanation = new DeclineExplanation(ClientWording.UnansweredReasons, ClientWording.UnansweredConsidered);
+        TransitionTo(DisputeStatus.Declined, DisputeEventTypes.InformationRequestExpired, Actor.System("sla-sweeper"), now,
+            DeclineData(explanation, policy, now));
         MarkDeclined(AssignedAgentId, now);
     }
 
     /// <summary>The client withdraws the dispute. Only possible before a decision is made.</summary>
-    public void Withdraw(DateTimeOffset now)
+    public void Withdraw(DateTimeOffset now, ClientContact? contact = null)
     {
-        TransitionTo(DisputeStatus.Withdrawn, DisputeEventTypes.Withdrawn, Actor.Client(CustomerId), now);
+        contact ??= ClientContact.Online;
+        TransitionTo(DisputeStatus.Withdrawn, DisputeEventTypes.Withdrawn, contact.ActorFor(CustomerId), now,
+            new() { ["nextSteps"] = ClientWording.Withdrawn }, contact.Channel);
         ClientInfoDueAt = null;
         End(DisputeOutcome.Withdrawn, now);
     }
@@ -249,27 +270,34 @@ public sealed class Dispute
         ApprovalDecidedBy = supervisorId;
     }
 
-    /// <summary>A supervisor rejects the credit, which declines the dispute. Same rules as approval.</summary>
-    public void RejectCredit(Guid supervisorId, string reason, DateTimeOffset now)
+    /// <summary>
+    /// A supervisor rejects the credit, which declines the dispute. Same rules as approval, and the same explanation
+    /// as any other decline.
+    /// </summary>
+    public void RejectCredit(Guid supervisorId, DeclineExplanation explanation, DisputePolicy policy, DateTimeOffset now)
     {
+        ArgumentNullException.ThrowIfNull(policy);
         EnsureAllowedFrom(Status == DisputeStatus.PendingApproval, DisputeStatus.Declined);
         EnsureFourEyes(supervisorId);
-        var text = RequireText(reason, MaxNoteLength, nameof(reason));
-        TransitionTo(DisputeStatus.Declined, DisputeEventTypes.CreditRejected, Actor.Supervisor(supervisorId), now,
-            new() { ["explanation"] = text });
+        var data = DeclineData(RequireExplanation(explanation), policy, now);
+        TransitionTo(DisputeStatus.Declined, DisputeEventTypes.CreditRejected, Actor.Supervisor(supervisorId), now, data);
         ApprovalDecidedBy = supervisorId;
         MarkDeclined(AssignedAgentId, now);
     }
 
-    /// <summary>The assigned agent declines the dispute, with a reason the client will see.</summary>
-    public void Decline(Guid agentId, string reason, DateTimeOffset now)
+    /// <summary>
+    /// The assigned agent declines the dispute. The client sees the reasons, what was considered, and what they can do
+    /// next: appeal, or, once the decision is final, go to the ombud.
+    /// </summary>
+    public void Decline(Guid agentId, DeclineExplanation explanation, DisputePolicy policy, DateTimeOffset now)
     {
+        ArgumentNullException.ThrowIfNull(policy);
+
         // Not while waiting for the client: they were promised time to answer. The SLA sweeper declines it if they don't.
         EnsureAllowedFrom(Status == DisputeStatus.InReview, DisputeStatus.Declined);
         EnsureAssignedTo(agentId);
-        var text = RequireText(reason, MaxNoteLength, nameof(reason));
-        TransitionTo(DisputeStatus.Declined, DisputeEventTypes.Declined, Actor.Agent(agentId), now,
-            new() { ["explanation"] = text });
+        var data = DeclineData(RequireExplanation(explanation), policy, now);
+        TransitionTo(DisputeStatus.Declined, DisputeEventTypes.Declined, Actor.Agent(agentId), now, data);
         MarkDeclined(agentId, now);
     }
 
@@ -277,7 +305,7 @@ public sealed class Dispute
     /// The client appeals a decline within the appeal window. A new resolution date applies. There is one appeal per
     /// dispute: a second decline is the bank's final answer, and the client can take it to the National Financial Ombud.
     /// </summary>
-    public void Appeal(string grounds, DisputePolicy policy, DateTimeOffset now)
+    public void Appeal(string grounds, DisputePolicy policy, DateTimeOffset now, ClientContact? contact = null)
     {
         ArgumentNullException.ThrowIfNull(policy);
         EnsureAllowedFrom(Status == DisputeStatus.Declined, DisputeStatus.Appealed);
@@ -290,7 +318,7 @@ public sealed class Dispute
                 + "If you disagree, you can ask the National Financial Ombud to review it."));
         }
 
-        if (DeclinedAt is { } declinedAt && now > policy.AppealDeadline(declinedAt))
+        if (SouthAfricanCalendar.DateOf(now) > policy.LastDayToAppeal(RequireDeclinedAt()))
         {
             throw new DisputeRuleViolationException(new RuleViolation(
                 "AppealWindowClosed", string.Create(CultureInfo.InvariantCulture,
@@ -299,8 +327,9 @@ public sealed class Dispute
 
         var text = RequireText(grounds, MaxNoteLength, nameof(grounds));
         var dueAt = policy.ResolutionDueAt(Reason, now);
-        TransitionTo(DisputeStatus.Appealed, DisputeEventTypes.Appealed, Actor.Client(CustomerId), now,
-            new() { ["grounds"] = text, ["slaDueAt"] = Format(dueAt) });
+        contact ??= ClientContact.Online;
+        TransitionTo(DisputeStatus.Appealed, DisputeEventTypes.Appealed, contact.ActorFor(CustomerId), now,
+            new() { ["grounds"] = text, ["slaDueAt"] = Format(dueAt) }, contact.Channel);
         AssignedAgentId = null;
         AppealedAt = now;
         SlaDueAt = dueAt;
@@ -320,28 +349,111 @@ public sealed class Dispute
         }
 
         TransitionTo(DisputeStatus.Closed, DisputeEventTypes.Closed, Actor.System("resolution-saga"), now,
-            new() { ["outcome"] = outcome.ToString() });
+            new() { ["outcome"] = outcome.ToString(), ["nextSteps"] = ClientWording.Refunded });
         End(outcome, now);
     }
 
     /// <summary>
     /// Closes a declined dispute once it can no longer be appealed: straight away if the appeal has been used,
-    /// otherwise after the appeal window. Run by the SLA sweeper.
+    /// otherwise after the last day to appeal. The decline is now final, so the client is given the ombud's details.
+    /// Run by the SLA sweeper.
     /// </summary>
     public void CloseAfterAppealWindow(DisputePolicy policy, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(policy);
         EnsureAllowedFrom(Status == DisputeStatus.Declined, DisputeStatus.Closed);
 
-        if (AppealedAt is null && DeclinedAt is { } declinedAt && now <= policy.AppealDeadline(declinedAt))
+        if (AppealedAt is null && SouthAfricanCalendar.DateOf(now) <= policy.LastDayToAppeal(RequireDeclinedAt()))
         {
             throw new DisputeRuleViolationException(new RuleViolation(
                 "AppealWindowOpen", "The client can still appeal this dispute."));
         }
 
         TransitionTo(DisputeStatus.Closed, DisputeEventTypes.Closed, Actor.System("sla-sweeper"), now,
-            new() { ["outcome"] = nameof(DisputeOutcome.Declined) });
+            new() { ["outcome"] = nameof(DisputeOutcome.Declined), ["nextSteps"] = ClientWording.FinalDecision(policy.Options.Ombud) });
         End(DisputeOutcome.Declined, now);
+    }
+
+    /// <summary>
+    /// The assigned agent moves the resolution date the client was promised, for example while a merchant or card
+    /// scheme responds. The client sees the new date and the reason, and a date can only move so far past the one first
+    /// promised. An earlier date is allowed: it is good news.
+    /// </summary>
+    public void ChangeResolutionDate(Guid agentId, DateTimeOffset newDueAt, string reason, DisputePolicy policy, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        EnsureActionAllowed(Status is DisputeStatus.InReview or DisputeStatus.AwaitingClientInfo, "Moving the resolution date");
+        EnsureAssignedTo(agentId);
+        var text = RequireText(reason, MaxNoteLength, nameof(reason));
+        var dueAt = policy.Calendar.NextBusinessDayIfClosed(newDueAt);
+
+        if (dueAt <= now)
+        {
+            throw new DisputeRuleViolationException(new RuleViolation(
+                "ResolutionDateInPast", "The new resolution date must be in the future."));
+        }
+
+        if (dueAt == SlaDueAt)
+        {
+            throw new DisputeRuleViolationException(new RuleViolation(
+                "ResolutionDateUnchanged", "That is already the resolution date."));
+        }
+
+        if (dueAt > policy.LatestResolutionDate(Reason, AppealedAt ?? CreatedAt))
+        {
+            throw new DisputeRuleViolationException(new RuleViolation("ResolutionDateTooLate", string.Create(
+                CultureInfo.InvariantCulture,
+                $"A resolution date can move at most {policy.Options.MaxResolutionDateMoveDays} days past the date first promised.")));
+        }
+
+        RecordChange(DisputeEventTypes.ResolutionDateChanged, Actor.Agent(agentId), now, new()
+        {
+            ["previousDueAt"] = Format(SlaDueAt),
+            ["slaDueAt"] = Format(dueAt),
+            ["changeReason"] = text,
+        });
+        SlaDueAt = dueAt;
+    }
+
+    /// <summary>
+    /// The client tells us they can't cover essentials without this money, so the case moves up the agent queue. Only
+    /// the fact and the time are recorded. Declaring it again changes nothing.
+    /// </summary>
+    public void DeclareHardship(DateTimeOffset now, ClientContact? contact = null)
+    {
+        EnsureActionAllowed(!DisputeTransitions.InactiveStatuses.Contains(Status), "Declaring hardship");
+
+        if (HardshipDeclaredAt is not null)
+        {
+            return;
+        }
+
+        contact ??= ClientContact.Online;
+        RecordChange(DisputeEventTypes.HardshipDeclared, contact.ActorFor(CustomerId), now,
+            new() { ["priority"] = nameof(DisputePriority.High) }, contact.Channel);
+        HardshipDeclaredAt = now;
+        Priority = DisputePriority.High;
+    }
+
+    /// <summary>
+    /// The client withdraws their consent to the hardship flag. The flag is cleared and the dispute goes back to its
+    /// normal place in the queue; the timeline keeps the fact that it was declared and removed.
+    /// </summary>
+    public void RemoveHardship(DateTimeOffset now, ClientContact? contact = null)
+    {
+        EnsureActionAllowed(!DisputeTransitions.InactiveStatuses.Contains(Status), "Removing the hardship flag");
+
+        if (HardshipDeclaredAt is null)
+        {
+            throw new DisputeRuleViolationException(new RuleViolation(
+                "NoHardshipDeclared", "This dispute isn't marked as urgent."));
+        }
+
+        contact ??= ClientContact.Online;
+        RecordChange(DisputeEventTypes.HardshipRemoved, contact.ActorFor(CustomerId), now,
+            new() { ["priority"] = nameof(DisputePriority.Standard) }, contact.Channel);
+        HardshipDeclaredAt = null;
+        Priority = DisputePriority.Standard;
     }
 
     /// <summary>The single place where the status changes: checks the state machine, then records the event.</summary>
@@ -350,7 +462,8 @@ public sealed class Dispute
         string eventType,
         Actor actor,
         DateTimeOffset now,
-        Dictionary<string, string>? data = null)
+        Dictionary<string, string>? data = null,
+        ContactChannel? channel = null)
     {
         if (!DisputeTransitions.IsAllowed(Status, target))
         {
@@ -359,17 +472,51 @@ public sealed class Dispute
 
         var from = Status;
         Status = target;
-        UpdatedAt = now;
-        Version++;
 
         data ??= [];
         data["from"] = from.ToString();
         data["to"] = target.ToString();
-        Record(eventType, actor, now, data);
+        RecordChange(eventType, actor, now, data, channel);
     }
 
-    private void Record(string eventType, Actor actor, DateTimeOffset now, Dictionary<string, string> data) =>
-        _events.Add(new DisputeEvent(Id, eventType, actor, now, data));
+    /// <summary>Records a change that is not a status change, such as a new resolution date, and bumps the version.</summary>
+    private void RecordChange(
+        string eventType,
+        Actor actor,
+        DateTimeOffset now,
+        Dictionary<string, string> data,
+        ContactChannel? channel = null)
+    {
+        UpdatedAt = now;
+        Version++;
+        Record(eventType, actor, channel ?? DefaultChannel(actor), now, data);
+    }
+
+    private void Record(string eventType, Actor actor, ContactChannel channel, DateTimeOffset now, Dictionary<string, string> data) =>
+        _events.Add(new DisputeEvent(Id, eventType, actor, channel, now, data));
+
+    /// <summary>
+    /// The channel for staff and processes: staff act in the workbench, processes automatically. Actions a client asks
+    /// for always say how they reached us, through <see cref="ClientContact"/>.
+    /// </summary>
+    private static ContactChannel DefaultChannel(Actor actor) =>
+        actor.Type == ActorType.System ? ContactChannel.Automated : ContactChannel.Workbench;
+
+    /// <summary>
+    /// The timeline data for any decline: the reasons, what was considered, and what the client can do next. A decline
+    /// after an appeal is final, so it points to the ombud instead of offering another appeal.
+    /// </summary>
+    private Dictionary<string, string> DeclineData(DeclineExplanation explanation, DisputePolicy policy, DateTimeOffset now) => new()
+    {
+        ["explanation"] = explanation.Reasons,
+        ["considered"] = explanation.Considered,
+        ["nextSteps"] = AppealedAt is null
+            ? ClientWording.AppealPossible(policy.LastDayToAppeal(now))
+            : ClientWording.FinalDecision(policy.Options.Ombud),
+    };
+
+    private DateTimeOffset RequireDeclinedAt() =>
+        DeclinedAt ?? throw new InvalidOperationException("A declined dispute must record when it was declined.");
 
     private void MarkDeclined(Guid? agentId, DateTimeOffset now)
     {
@@ -397,6 +544,15 @@ public sealed class Dispute
         }
     }
 
+    /// <summary>The same guard for actions that do not change the status, such as moving the resolution date.</summary>
+    private void EnsureActionAllowed(bool currentStatusAllowsIt, string action)
+    {
+        if (!currentStatusAllowsIt)
+        {
+            throw new InvalidDisputeTransitionException(Status, action);
+        }
+    }
+
     private void EnsureAssignedTo(Guid agentId)
     {
         if (AssignedAgentId != agentId)
@@ -413,6 +569,14 @@ public sealed class Dispute
             throw new DisputeRuleViolationException(new RuleViolation(
                 "FourEyesRequired", "A credit must be approved by someone other than the agent who requested it."));
         }
+    }
+
+    private static DeclineExplanation RequireExplanation(DeclineExplanation explanation)
+    {
+        ArgumentNullException.ThrowIfNull(explanation);
+        return new(
+            RequireText(explanation.Reasons, MaxNoteLength, "the reasons"),
+            RequireText(explanation.Considered, MaxNoteLength, "what was considered"));
     }
 
     private static string RequireText(string? text, int maxLength, string parameterName)

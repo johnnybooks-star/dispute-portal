@@ -130,6 +130,37 @@ public sealed class DatabasePermissionTests(PostgresDatabase database)
         refused.ConstraintName.ShouldBe("ck_disputes_four_eyes");
     }
 
+    [Theory]
+    [InlineData("status = 'Declined'", "ck_disputes_declined_has_date")]
+    [InlineData("hardship_declared_at = now()", "ck_disputes_hardship_is_priority")]
+    [InlineData("priority = 7", "ck_disputes_priority")]
+    public async Task The_database_refuses_states_the_domain_could_never_produce(string change, string constraint)
+    {
+        var dispute = await LodgeAsync();
+
+        var refused = await Should.ThrowAsync<PostgresException>(() =>
+            database.ExecuteAsync($"UPDATE disputes.disputes SET {change} WHERE id = @id", parameters: [Id(dispute.Id)]));
+
+        refused.SqlState.ShouldBe(PostgresErrorCodes.CheckViolation);
+        refused.ConstraintName.ShouldBe(constraint);
+    }
+
+    [Fact]
+    public async Task The_database_refuses_a_timeline_event_from_a_channel_the_domain_does_not_know()
+    {
+        var dispute = await LodgeAsync();
+
+        var refused = await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsync(
+            """
+            INSERT INTO disputes.dispute_events (id, dispute_id, occurred_at, type, actor_type, actor_id, channel, data)
+            VALUES (gen_random_uuid(), @id, now(), 'DisputeWithdrawn', 'Client', 'someone', 'Fax', '{}')
+            """,
+            parameters: [Id(dispute.Id)]));
+
+        refused.SqlState.ShouldBe(PostgresErrorCodes.CheckViolation);
+        refused.ConstraintName.ShouldBe("ck_dispute_events_channel");
+    }
+
     [Fact]
     public async Task A_dispute_cannot_wait_for_approval_that_nobody_asked_for()
     {
@@ -173,7 +204,9 @@ public sealed class DatabasePermissionTests(PostgresDatabase database)
         await using (var context = database.CreateContext())
         {
             var loaded = context.Disputes.Single(d => d.Id == dispute.Id);
+            loaded.DeclareHardship(Now);
             loaded.Claim(AgentLerato, Now);
+            loaded.ChangeResolutionDate(AgentLerato, Now.AddDays(40), "Waiting for the merchant.", Policy, Now);
             loaded.Uphold(AgentLerato, Policy, Now);
             await context.SaveChangesAsync(Token);
         }
