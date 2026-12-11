@@ -146,6 +146,9 @@ jobs:
         run: |
           curl --fail --silent --show-error http://localhost:8080/api/v1/status
           curl --fail --silent --show-error --output /dev/null http://localhost:8080/
+          # The client flow: the demo client's transactions and the history seeded by the migrate job.
+          curl --fail --silent --show-error http://localhost:8080/api/v1/transactions | jq -e 'length > 0'
+          curl --fail --silent --show-error 'http://localhost:8080/api/v1/disputes?view=history' | jq -e 'length >= 3'
 
       # The API's readiness endpoint is not exposed, so the check runs inside the container. Passing proves the API
       # reached PostgreSQL.
@@ -192,6 +195,61 @@ jobs:
       - name: Stop the stack
         if: always()
         run: docker compose down --volumes
+
+  # The recruiter's command: docker build, then docker run, with nothing else. Proves the default target starts the
+  # whole portal on its own and serves the client flow.
+  demo:
+    name: Single-container demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: docker build
+        run: docker build --build-arg SOURCE_REVISION="${{ github.sha }}" -t dispute-portal .
+
+      - name: docker run
+        run: docker run --detach --name demo -p 127.0.0.1:8080:8080 dispute-portal
+
+      - name: Wait until it is healthy
+        run: |
+          for attempt in $(seq 1 60); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' demo)
+            echo "health: $status"
+            [ "$status" = healthy ] && exit 0
+            [ "$(docker inspect --format '{{.State.Running}}' demo)" = true ] || exit 1
+            sleep 3
+          done
+          exit 1
+
+      - name: The client flow works
+        run: |
+          curl --fail --silent --show-error --output /dev/null http://localhost:8080/
+          curl --fail --silent --show-error http://localhost:8080/api/v1/me | jq -e '.firstName == "Thandiwe"'
+          curl --fail --silent --show-error http://localhost:8080/api/v1/transactions | jq -e 'length > 0'
+          curl --fail --silent --show-error 'http://localhost:8080/api/v1/disputes?view=history' | jq -e 'length >= 3'
+          curl --fail --silent --show-error -X POST http://localhost:8080/api/v1/disputes \
+            -H 'Content-Type: application/json' \
+            -d '{"transactionId":"TXN-D001-0102","reason":"DuplicateCharge","description":"Charged twice.","hardship":false}' \
+            | jq -e '.summary.reference | startswith("DSP-")'
+
+      - name: It runs as a non-root user and the API uses the least-privilege login
+        run: |
+          test "$(docker exec demo id -un)" = postgres
+          docker exec demo sh -c 'PGPASSWORD=$(grep OWNER_PASSWORD "$PGDATA/demo-secrets" | cut -d= -f2) \
+            psql -h 127.0.0.1 -U disputes -d disputes -tAc "SELECT DISTINCT usename FROM pg_stat_activity WHERE datname = '"'"'disputes'"'"' AND usename <> current_user"' \
+            | grep -x disputes_api
+
+      - name: It stops cleanly
+        run: |
+          docker stop --time 30 demo
+          docker logs demo 2>&1 | grep -q 'database system is shut down'
+
+      - name: Show logs
+        if: failure()
+        run: docker logs demo
 
   secrets:
     name: Secret scan

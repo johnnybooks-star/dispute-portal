@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Infrastructure adapters for the disputes module. Today: PostgreSQL persistence and the audit trail. -->
+  <!--
+    Infrastructure adapters for the disputes module: PostgreSQL persistence, the audit trail, and the simulated core
+    banking used until a real core banking adapter exists.
+  -->
 
   <ItemGroup>
     <PackageReference Include="EFCore.NamingConventions" />
@@ -10,6 +13,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="DisputePortal.Disputes.Infrastructure.Tests" />
+    <InternalsVisibleTo Include="DisputePortal.Disputes.Api.Tests" />
   </ItemGroup>
 
   <ItemGroup>

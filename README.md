@@ -3,24 +3,78 @@
 > **Demo environment - fictional data - not a Capitec product.**
 
 A transactions dispute portal built for the Capitec Senior Full Stack Engineer III (Capitec Insurance) assessment,
-brief 2: clients view their transactions, dispute the ones that are wrong and keep a full history of every dispute,
-while agents and supervisors work the cases behind it.
+brief 2: clients view their transactions, dispute the ones that are wrong, and keep a history of every dispute.
 
-**Stack:** C# and .NET 10, ASP.NET Core, PostgreSQL, Apache Kafka, Valkey, React 19 with TypeScript, Docker,
-Kubernetes (Helm), Terraform on AWS, GitHub Actions and OpenTelemetry.
+It is designed around what South African bank clients complain about most when they dispute a transaction: no
+timeline, cases closed in silence, being passed between channels, and losing access to money
+([the evidence](docs/customer-research.md)). Each of those is a rule the system enforces and a test proves.
 
-## Run it with Docker
+## Try it in one minute
 
-You need Docker with Compose v2.
+You need Docker.
+
+```bash
+docker build -t dispute-portal .
+docker run -p 8080:8080 dispute-portal
+```
+
+Open http://localhost:8080 once the log says `open http://localhost:8080` (a few seconds after it starts). You are
+signed in as Thandiwe, a fictional client. Things to try:
+
+1. **Transactions.** Each one says whether it can be disputed and until when, or why not: a pending purchase, money
+   received, a debit order past the 60-day limit, a transaction already resolved.
+2. **Dispute** the second *Mzansi Online Store* charge as "I was charged twice". Tick "I can't cover essentials" to
+   see it marked urgent. You get a reference and the date it will be resolved by.
+3. Dispute the **rent payment** to see the scam route ("I was tricked into paying someone") and what it tells you to
+   do straight away.
+4. **My disputes, History.** Open *Petrol Express*: a declined dispute, the appeal, the final decision with the reasons
+   and what was considered, and the ombud's details. *City Parking* (active) shows a resolution date that moved, with
+   the reason.
+
+The container runs PostgreSQL, the API and the gateway together, for evaluation only. The data lives in the
+container; stop it with Ctrl+C.
+
+| Transactions | A new dispute | A final decision |
+|---|---|---|
+| ![Transactions with what can be disputed](docs/images/transactions.png) | ![A lodged dispute with its committed date](docs/images/dispute-lodged.png) | ![The timeline of a final decision](docs/images/final-decision.png) |
+
+## What is built, and what is not yet
+
+Honest tiers: **built** means running code with tests; **configured** means set up in the delivery pipeline;
+**designed** means decided and documented, not yet built.
+
+| Area | What | Tier |
+|---|---|---|
+| Client flow | Transactions with eligibility, lodging a dispute, active and history views, timeline, withdraw, answer, appeal, hardship flag | Built |
+| Dispute rules | State machine with per-action guards, windows per channel (60 days for debit orders), four eyes above R5,000, one appeal then the ombud, committed dates, outcome messages, channels, hardship priority, scam route | Built |
+| Data | PostgreSQL schema with constraints, monthly partitions, append-only timeline and audit trail, hash chain per dispute, least-privilege login, migrations as a one-off job | Built |
+| Front end | React 19 and TypeScript, mobile first, design tokens, accessible forms, security and privacy lint rules | Built |
+| Gateway | YARP routing, security headers, trace boundary, the client's identity set by the gateway only | Built |
+| Observability | OpenTelemetry traces, metrics and logs to Grafana in the compose stack | Built |
+| Delivery | Production images per service (chiseled, non-root), compose stack, the one-command demo image, CI with tests, image scans and secret scanning | Built and configured |
+| Sign-in | OIDC with a backend-for-frontend in the gateway; the demo signs everyone in as one fictional client ([ADR-0017](docs/adr/0017-demo-identity-simulated-core-banking-and-demo-image.md)) | Designed |
+| Core banking | Simulated behind `ICoreBanking`; a gRPC adapter with timeouts, retries and caching replaces it | Designed |
+| Agents | Work queue, decisions, approvals; the rules and the queue index exist, the workbench screens do not | Designed |
+| Events | Outbox, Kafka, notifications (date changes, decisions), Valkey cache | Designed |
+| Platform | Helm chart, Terraform for AWS (EKS, RDS, MSK, ElastiCache, S3 Object Lock) | Designed |
+
+**Stack in use:** C# and .NET 10, ASP.NET Core minimal APIs, EF Core 10 with Npgsql, PostgreSQL 18, React 19 with
+TypeScript and Vite, YARP, OpenTelemetry, Docker, GitHub Actions. Kafka, Valkey, Kubernetes and Terraform are part of
+the design above, matching the role's stack, and are not in the code yet.
+
+## Run the full stack with Docker Compose
+
+The production-like stack: the gateway, two API instances, a one-off migrate job, PostgreSQL and Grafana. You need
+Docker with Compose v2.
 
 ```bash
 cp .env.example .env          # then set POSTGRES_PASSWORD and DISPUTES_APP_PASSWORD, or run `make up`, which generates both
 docker compose up --build --wait
 ```
 
-A one-off `migrate` service applies the database migrations as the schema owner, then the API starts with its own
-least-privilege login (`disputes_api`). The database login is created when the database volume is first created, so if
-you ran the stack before this was added, run `make nuke` once to start from a fresh volume.
+The `migrate` service applies the migrations as the schema owner and adds the demo client's history, then the API
+starts with its own least-privilege login (`disputes_api`). That login is created when the database volume is first
+created, so if you ran the stack before, run `make nuke` once to start from a fresh volume.
 
 | What | Where |
 |---|---|
@@ -33,59 +87,75 @@ for traces from the `gateway` service. Each trace shows the gateway span and the
 
 Stop with `docker compose down` (keeps the database) or `docker compose down --volumes` (deletes it).
 
+## Test it
+
+```bash
+dotnet test --solution DisputePortal.slnx   # the database and API tests start PostgreSQL in Docker (Testcontainers)
+
+npm --prefix web ci
+npm --prefix web run lint                   # includes security and privacy rules
+npm --prefix web run lint:rules             # proves each of those rules fires
+npm --prefix web run build                  # type check and build
+
+python3 tests/BuildingBlocks.Tests/Auditing/verify-audit-vectors.py   # the audit format, checked outside .NET
+```
+
+`make test` runs all of these. Without Docker, the database tests can use an existing PostgreSQL: set
+`TEST_POSTGRES_CONNECTION` to an administrator connection string. Each run creates its own database and login, and
+removes both afterwards.
+
+| Tests | What they prove |
+|---|---|
+| `tests/Disputes.Domain.Tests` | Every rule, every action from every status, the calendar, and that the client terms match the rules |
+| `tests/Disputes.Infrastructure.Tests` | Against real PostgreSQL: migrations, constraints, triggers, roles, partitions and the audit trail |
+| `tests/Disputes.Api.Tests` | The client flow over HTTP against PostgreSQL as the least-privilege login: identity, ownership, versions, errors |
+| `tests/Gateway.Tests` | Routing, security headers, the identity header, trace boundary, caching, no cookies |
+| `tests/BuildingBlocks.Tests` | The audit hash chain and its shared test vectors |
+| `tests/Architecture.Tests` | Layer rules, banned packages, lock files, no writes around the audit trail |
+
+CI also builds the images, scans them, starts the compose stack and the demo container, and checks the client flow,
+the non-root users and the least-privilege login in each.
+
 ## Develop locally
 
 You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (version pinned in `global.json`) and
 Node.js 22 (CI uses the exact version in `.nvmrc`; 22.12 or later works locally).
 
-```bash
-dotnet build DisputePortal.slnx
-dotnet test --solution DisputePortal.slnx   # the database tests start PostgreSQL in Docker (Testcontainers)
-
-npm --prefix web ci
-npm --prefix web run lint
-npm --prefix web run build
-```
-
-Without Docker, the database tests can use an existing PostgreSQL: set `TEST_POSTGRES_CONNECTION` to an administrator
-connection string. Each run creates its own database and login, and removes both afterwards.
-
-To run the services from source: start the database with `docker compose up postgres --wait`, set `PGPASSWORD` to
-`POSTGRES_PASSWORD` from `.env`, apply the migrations with `dotnet run --project src/Disputes/Disputes.Api -- --migrate`,
-then run `dotnet run --project src/Disputes/Disputes.Api` (port 5101), `dotnet run --project src/Gateway` (port 8080)
+Start the database with `docker compose up postgres --wait`, set `PGPASSWORD` to `POSTGRES_PASSWORD` from `.env`, and
+apply the migrations and demo data with `dotnet run --project src/Disputes/Disputes.Api -- --migrate --seed-demo`.
+Then run `dotnet run --project src/Disputes/Disputes.Api` (port 5101), `dotnet run --project src/Gateway` (port 8080)
 and `npm --prefix web run dev` (port 5173, which sends `/api` calls to the gateway). For convenience the API then
-connects as the database owner; the compose stack and CI use the least-privilege login.
+connects as the database owner; the compose stack, the demo image and CI use the least-privilege login.
 
-## Architecture so far
+## Architecture
 
 ```mermaid
 flowchart LR
-  browser([Browser]) -- HTTP :8080 --> gateway[Gateway<br/>routing, security headers,<br/>hosts the web app]
-  gateway -- /api --> api[Disputes API<br/>x2 instances]
+  browser([Browser]) -- HTTP :8080 --> gateway[Gateway<br/>routing, security headers,<br/>sets the client's identity,<br/>hosts the web app]
+  gateway -- /api + X-Customer-Id --> api[Disputes API<br/>x2 instances]
+  api --> core[Core banking<br/>simulated today]
   api --> postgres[(PostgreSQL)]
   migrate[Migrate job<br/>runs once per release] -- schema owner --> postgres
   gateway -. traces, metrics, logs .-> lgtm[(Grafana LGTM)]
   api -. traces, metrics, logs .-> lgtm
 ```
 
-Only the gateway is exposed. Service boundaries are explained in [ADR-0003](docs/adr/0003-service-boundaries.md).
+Only the gateway is exposed. Inside the API, the layers point inwards: the domain holds the rules and depends on
+nothing; the application layer holds the use cases and the interfaces it needs (`ICoreBanking`, `IDisputeStore`);
+infrastructure implements them. Service boundaries are explained in [ADR-0003](docs/adr/0003-service-boundaries.md).
 
-## Roadmap
+### API
 
-| Step | Scope | Status |
-|---|---|---|
-| Foundations | Repository layout, build guard rails, architecture tests, CI | Done |
-| Walking skeleton | Gateway, API, health checks, compose stack, tracing | Done |
-| Domain and data | State machine, eligibility rules, PostgreSQL schema, audit chain | Done |
-| Client commitments | Committed dates, outcome messages, channels, hardship priority, scam route (domain and database) | Done |
-| Core banking simulator | gRPC read path, caching, resilience | Next |
-| Disputes and history | Commands, idempotency, evidence, active and history views | Planned |
-| Events | Outbox, Kafka, notifications, live updates | Planned |
-| Agents and money | Work queue, approvals, resolution saga, webhooks, SLA sweeper | Planned |
-| User interface | Customer app, agent workbench, supervisor and ops views | Planned |
-| Security hardening | OIDC with a backend-for-frontend, threat model, security test suite | Planned |
-| Operations | SLOs, alerts, runbooks, load and chaos tests, backup and restore | Planned |
-| Delivery | Helm chart, Terraform, signed images, single-container demo | Planned |
+All under `/api/v1`, for the signed-in client only. Errors are RFC 9457 problem details.
+
+| Method and path | What it does |
+|---|---|
+| `GET /me` | The client's first name |
+| `GET /transactions` | Transactions, each with whether it can be disputed, until when, the reasons that apply, or what blocks it |
+| `POST /disputes` | Lodge a dispute: 201 with the dispute and its ETag; 422 with every broken rule; 409 with the open dispute's reference |
+| `GET /disputes?view=active\|history` | The client's disputes still open, or ended |
+| `GET /disputes/{id}` | One dispute with its timeline and the actions available now; 404 if it is not the client's |
+| `POST /disputes/{id}/withdraw`, `/answer`, `/appeal`; `PUT /disputes/{id}/hardship` | Act on a dispute; need `If-Match` with the ETag: 428 without it, 412 if the dispute has changed |
 
 ## Controls
 
@@ -107,6 +177,12 @@ Each control links to where it is implemented and how it is proven.
 | Dispute windows follow the payment rules per channel, including 60 days for debit orders, in South African dates | [`DisputePolicy`](src/Disputes/Disputes.Domain/DisputePolicy.cs) | [`DisputePolicyTests`](tests/Disputes.Domain.Tests/DisputePolicyTests.cs) |
 | Nothing closes in silence: every decline gives the reasons and what was considered, and every decline, withdrawal and closure tells the client what happens next, with the ombud's details on a final decision | [`Dispute`](src/Disputes/Disputes.Domain/Dispute.cs), [`ClientWording`](src/Disputes/Disputes.Domain/ClientWording.cs) | [`ClientCommitmentTests`](tests/Disputes.Domain.Tests/ClientCommitmentTests.cs) walks every way a dispute can end; [`DisputeTermsTests`](tests/Disputes.Domain.Tests/DisputeTermsTests.cs) checks the ombud's details |
 | A resolution date moves only with a reason the client sees, only into the future, and at most 30 days past the date first promised | [`Dispute.ChangeResolutionDate`](src/Disputes/Disputes.Domain/Dispute.cs) | [`ClientCommitmentTests`](tests/Disputes.Domain.Tests/ClientCommitmentTests.cs) |
+| Only the gateway decides who the client is: an `X-Customer-Id` sent by the browser is removed on every route | [`DemoIdentity`](src/Gateway/DemoIdentity.cs) | [`IdentityTests`](tests/Gateway.Tests/IdentityTests.cs) |
+| A client can only read or change their own disputes; anyone else's is a 404, never a 403 that confirms it exists | [`DisputeStore`](src/Disputes/Disputes.Infrastructure/Persistence/DisputeStore.cs), [`CustomerIdentity`](src/Disputes/Disputes.Api/CustomerEndpoints.cs) | [`CustomerFlowTests`](tests/Disputes.Api.Tests/CustomerFlowTests.cs) |
+| A change is never made to a version the client has not seen: If-Match is required (428) and checked (412), backed by the database version check | [`CustomerEndpoints`](src/Disputes/Disputes.Api/CustomerEndpoints.cs), [`ClientDisputes`](src/Disputes/Disputes.Application/ClientDisputes.cs) | [`CustomerFlowTests`](tests/Disputes.Api.Tests/CustomerFlowTests.cs) |
+| A refunded or finally declined transaction cannot be disputed again; the client is pointed to the ombud instead | [`ClientDisputes`](src/Disputes/Disputes.Application/ClientDisputes.cs) | [`CustomerFlowTests`](tests/Disputes.Api.Tests/CustomerFlowTests.cs) |
+| Staff identities never reach the client; the timeline says "Our team" | [`CustomerContracts`](src/Disputes/Disputes.Api/CustomerContracts.cs) | [`CustomerFlowTests`](tests/Disputes.Api.Tests/CustomerFlowTests.cs) |
+| The demo container runs as a non-root user, keeps PostgreSQL on loopback, and the API uses the least-privilege login | [`start.sh`](deploy/demo/start.sh), [`Dockerfile`](Dockerfile) | Single-container demo job in [CI](.github/workflows/ci.yml) |
 | Every timeline event records its channel, in the domain, the database and the audit trail; consultants can act for a client on the same case | [`ContactChannel`](src/Disputes/Disputes.Domain/ContactChannel.cs), channel check in [`InitialSchemaSql`](src/Disputes/Disputes.Infrastructure/Persistence/Sql/InitialSchemaSql.cs) | [`ClientCommitmentTests`](tests/Disputes.Domain.Tests/ClientCommitmentTests.cs), [`DisputeStorageTests`](tests/Disputes.Infrastructure.Tests/DisputeStorageTests.cs) stores every channel, [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs) |
 | A client in hardship is worked first; only a flag and a time are stored, and consent can be withdrawn | [`Dispute.DeclareHardship`](src/Disputes/Disputes.Domain/Dispute.cs), queue index and checks in [`DisputeConfiguration`](src/Disputes/Disputes.Infrastructure/Persistence/Configurations/DisputeConfiguration.cs) | [`ClientCommitmentTests`](tests/Disputes.Domain.Tests/ClientCommitmentTests.cs), [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs) |
 | One open dispute per transaction, even when two submissions arrive at once | Partial unique index in [`DisputeConfiguration`](src/Disputes/Disputes.Infrastructure/Persistence/Configurations/DisputeConfiguration.cs) | [`DisputeStorageTests`](tests/Disputes.Infrastructure.Tests/DisputeStorageTests.cs) |
@@ -135,6 +211,20 @@ and [cookie policy](docs/legal/cookie-policy.md) are written for the product as 
 in plain language. They are part of the demonstration, not the documents of any real bank. Their promises are tested
 like any other control: the terms are checked against the rules the system applies, and the "no cookies, no browser
 storage" promise is checked on every kind of response and in the web app's code. See [docs/legal](docs/legal/README.md).
+
+## Trade-offs and what I would do next
+
+- **Sign-in.** The gateway already decides the client's identity; OIDC with a backend-for-frontend (session cookie
+  set by the server, as the cookie policy describes) replaces the single demo client without changing the API.
+- **Core banking.** A gRPC adapter behind `ICoreBanking`, with timeouts, retries for idempotent reads, a circuit
+  breaker and a short Valkey cache, so a slow core banking system degrades the transaction list, not the disputes.
+- **Events.** An outbox in the same transaction as each change, relayed to Kafka, so date changes and decisions reach
+  the client by SMS or push. The timeline events those messages come from already exist.
+- **Agents.** The workbench screens on top of the rules and queue index that exist: claim, ask, decide, approve.
+- **Platform.** A Helm chart (probes, PodDisruptionBudget, NetworkPolicy, HPA) and Terraform for EKS, RDS, MSK and
+  ElastiCache, validated in CI. Nothing is deployed, deliberately: no cloud spend for an assessment.
+- **Open review findings** are tracked, not hidden: a keyed fingerprint for free text, a non-superuser schema owner,
+  and a few Low items. The accepted image vulnerability is in [SECURITY.md](SECURITY.md#accepted-risks).
 
 ## Decisions
 

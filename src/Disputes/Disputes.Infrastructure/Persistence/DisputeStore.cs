@@ -1,0 +1,69 @@
+using DisputePortal.Disputes.Application;
+using DisputePortal.Disputes.Domain;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace DisputePortal.Disputes.Infrastructure.Persistence;
+
+/// <summary>
+/// Disputes in PostgreSQL. Every query filters by the client as well as the dispute, so a client can only ever read or
+/// change their own disputes, whatever id they send.
+/// </summary>
+internal sealed class DisputeStore(DisputesDbContext db) : IDisputeStore
+{
+    public Task<Dispute?> FindAsync(Guid customerId, Guid disputeId, CancellationToken cancellationToken) =>
+        db.Disputes
+            .Include(d => d.Events)
+            .SingleOrDefaultAsync(d => d.Id == disputeId && d.CustomerId == customerId, cancellationToken);
+
+    public async Task<IReadOnlyList<Dispute>> ListAsync(Guid customerId, CancellationToken cancellationToken) =>
+        await db.Disputes
+            .AsNoTracking()
+            .Where(d => d.CustomerId == customerId)
+            .OrderByDescending(d => d.CreatedAt)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<OpenDispute>> ListOpenAsync(Guid customerId, CancellationToken cancellationToken) =>
+        await db.Disputes
+            .AsNoTracking()
+            .Where(d => d.CustomerId == customerId && !DisputeTransitions.InactiveStatuses.Contains(d.Status))
+            .Select(d => new OpenDispute(d.TransactionId, d.Id, d.Reference))
+            .ToListAsync(cancellationToken);
+
+    public Task<string> NextReferenceAsync(DateTimeOffset now, CancellationToken cancellationToken) =>
+        DisputeReferences.NextAsync(db, now, cancellationToken);
+
+    public void Add(Dispute dispute) => db.Disputes.Add(dispute);
+
+    public async Task SaveAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            throw new DisputeChangedException(
+                "This dispute has changed since you opened it. Please look at the latest version and try again.", exception);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "ux_disputes_open_per_transaction",
+            })
+        {
+            // Two submissions raced and the other one won. Tell the client which dispute is already open.
+            var added = db.ChangeTracker.Entries<Dispute>().Single(e => e.State == EntityState.Added).Entity;
+            var existing = await db.Disputes
+                .AsNoTracking()
+                .Where(d => d.TransactionId == added.TransactionId && d.CustomerId == added.CustomerId
+                    && !DisputeTransitions.InactiveStatuses.Contains(d.Status))
+                .Select(d => new OpenDispute(d.TransactionId, d.Id, d.Reference))
+                .FirstOrDefaultAsync(cancellationToken);
+
+            throw existing is null
+                ? new DisputeAlreadyOpenException("This transaction already has an open dispute.", exception)
+                : new DisputeAlreadyOpenException(existing);
+        }
+    }
+}

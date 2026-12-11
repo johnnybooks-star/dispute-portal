@@ -1,0 +1,176 @@
+using DisputePortal.Disputes.Application;
+using DisputePortal.Disputes.Domain;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Net.Http.Headers;
+
+namespace DisputePortal.Disputes.Api;
+
+/// <summary>
+/// The client's endpoints: their profile, their transactions, and their disputes. The client is identified by the
+/// gateway, never by anything the browser sends (see <see cref="CustomerIdentity"/>).
+/// </summary>
+/// <remarks>
+/// Changes to a dispute must say which version they were made against, in an If-Match header with the dispute's ETag.
+/// A change made against an older version is refused with 412, so a client acting in two tabs, or at the same moment
+/// as a consultant, never overwrites something they have not seen.
+/// </remarks>
+internal static class CustomerEndpoints
+{
+    public static IEndpointRouteBuilder MapCustomerEndpoints(this IEndpointRouteBuilder app)
+    {
+        var v1 = app.NewVersionedApi("Customer")
+            .MapGroup("/api/v{version:apiVersion}")
+            .HasApiVersion(1.0)
+            .AddEndpointFilter<CustomerIdentity>();
+
+        v1.MapGet("/me", GetProfileAsync).WithName("GetProfile");
+        v1.MapGet("/transactions", ListTransactionsAsync).WithName("ListTransactions");
+        v1.MapGet("/disputes", ListDisputesAsync).WithName("ListDisputes");
+        v1.MapGet("/disputes/{id:guid}", GetDisputeAsync).WithName("GetDispute");
+        v1.MapPost("/disputes", SubmitAsync).WithName("SubmitDispute");
+        v1.MapPost("/disputes/{id:guid}/withdraw", WithdrawAsync).WithName("WithdrawDispute");
+        v1.MapPost("/disputes/{id:guid}/answer", AnswerAsync).WithName("AnswerQuestion");
+        v1.MapPost("/disputes/{id:guid}/appeal", AppealAsync).WithName("AppealDispute");
+        v1.MapPut("/disputes/{id:guid}/hardship", SetHardshipAsync).WithName("SetHardship");
+
+        return app;
+    }
+
+    private static async Task<Results<Ok<ProfileResponse>, NotFound>> GetProfileAsync(
+        HttpContext http, ClientDisputes disputes, CancellationToken cancellationToken) =>
+        await disputes.FindCustomerAsync(CustomerIdentity.Of(http), cancellationToken) is { } profile
+            ? TypedResults.Ok(new ProfileResponse(profile.FirstName))
+            : TypedResults.NotFound();
+
+    private static async Task<Ok<IReadOnlyList<TransactionResponse>>> ListTransactionsAsync(
+        HttpContext http, ClientDisputes disputes, CancellationToken cancellationToken)
+    {
+        var views = await disputes.ListTransactionsAsync(CustomerIdentity.Of(http), cancellationToken);
+        return TypedResults.Ok<IReadOnlyList<TransactionResponse>>([.. views.Select(TransactionResponse.From)]);
+    }
+
+    /// <summary>
+    /// The client's disputes. <c>view=active</c> lists those still open, including declined disputes that can still be
+    /// appealed; <c>view=history</c> lists those that have ended. Without a view, all of them.
+    /// </summary>
+    private static async Task<Results<Ok<IReadOnlyList<DisputeSummaryResponse>>, ProblemHttpResult>> ListDisputesAsync(
+        HttpContext http, ClientDisputes disputes, string? view, CancellationToken cancellationToken)
+    {
+        Func<Dispute, bool>? filter = view switch
+        {
+            null or "" => _ => true,
+            "active" => d => DisputeTransitions.IsActive(d.Status),
+            "history" => d => !DisputeTransitions.IsActive(d.Status),
+            _ => null,
+        };
+
+        if (filter is null)
+        {
+            return TypedResults.Problem(detail: "The view must be 'active' or 'history'.", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        var all = await disputes.ListAsync(CustomerIdentity.Of(http), cancellationToken);
+        return TypedResults.Ok<IReadOnlyList<DisputeSummaryResponse>>([.. all.Where(filter).Select(DisputeSummaryResponse.From)]);
+    }
+
+    private static async Task<Ok<DisputeResponse>> GetDisputeAsync(
+        HttpContext http, Guid id, ClientDisputes disputes, CancellationToken cancellationToken)
+    {
+        var dispute = await disputes.GetAsync(CustomerIdentity.Of(http), id, cancellationToken);
+        return Respond(http, dispute, disputes);
+    }
+
+    private static async Task<Created<DisputeResponse>> SubmitAsync(
+        HttpContext http, SubmitDisputeRequest request, ClientDisputes disputes, CancellationToken cancellationToken)
+    {
+        var dispute = await disputes.SubmitAsync(
+            CustomerIdentity.Of(http),
+            new SubmitDisputeCommand(request.TransactionId, request.Reason, request.Description, request.AmountMinor, request.Hardship),
+            cancellationToken);
+
+        var body = DisputeResponse.From(dispute, disputes.ActionsFor(dispute));
+        http.Response.Headers.ETag = ETagOf(dispute);
+        return TypedResults.Created($"/api/v1/disputes/{dispute.Id}", body);
+    }
+
+    private static async Task<Ok<DisputeResponse>> WithdrawAsync(
+        HttpContext http, Guid id, ClientDisputes disputes, CancellationToken cancellationToken)
+    {
+        var dispute = await disputes.WithdrawAsync(CustomerIdentity.Of(http), id, ExpectedVersion(http), cancellationToken);
+        return Respond(http, dispute, disputes);
+    }
+
+    private static async Task<Ok<DisputeResponse>> AnswerAsync(
+        HttpContext http, Guid id, TextRequest request, ClientDisputes disputes, CancellationToken cancellationToken)
+    {
+        var dispute = await disputes.AnswerAsync(CustomerIdentity.Of(http), id, ExpectedVersion(http), request.Text, cancellationToken);
+        return Respond(http, dispute, disputes);
+    }
+
+    private static async Task<Ok<DisputeResponse>> AppealAsync(
+        HttpContext http, Guid id, TextRequest request, ClientDisputes disputes, CancellationToken cancellationToken)
+    {
+        var dispute = await disputes.AppealAsync(CustomerIdentity.Of(http), id, ExpectedVersion(http), request.Text, cancellationToken);
+        return Respond(http, dispute, disputes);
+    }
+
+    private static async Task<Ok<DisputeResponse>> SetHardshipAsync(
+        HttpContext http, Guid id, HardshipRequest request, ClientDisputes disputes, CancellationToken cancellationToken)
+    {
+        var dispute = await disputes.SetHardshipAsync(
+            CustomerIdentity.Of(http), id, ExpectedVersion(http), request.Hardship, cancellationToken);
+        return Respond(http, dispute, disputes);
+    }
+
+    private static Ok<DisputeResponse> Respond(HttpContext http, Dispute dispute, ClientDisputes disputes)
+    {
+        http.Response.Headers.ETag = ETagOf(dispute);
+        return TypedResults.Ok(DisputeResponse.From(dispute, disputes.ActionsFor(dispute)));
+    }
+
+    private static string ETagOf(Dispute dispute) => $"\"{dispute.Version}\"";
+
+    /// <summary>The version in the If-Match header. Missing or malformed is refused with 428.</summary>
+    private static int ExpectedVersion(HttpContext http)
+    {
+        var header = http.Request.Headers[HeaderNames.IfMatch].ToString();
+        if (EntityTagHeaderValue.TryParse(header, out var tag) && !tag.IsWeak
+            && int.TryParse(tag.Tag.AsSpan(1, tag.Tag.Length - 2), out var version))
+        {
+            return version;
+        }
+
+        throw new BadHttpRequestException(
+            "Send the dispute's ETag in an If-Match header, so a change is never made to a version you haven't seen.",
+            StatusCodes.Status428PreconditionRequired);
+    }
+}
+
+/// <summary>
+/// Reads the client's id from the X-Customer-Id header. Only the gateway can set it: the gateway removes any value the
+/// browser sends and adds the signed-in client's, and the API is not reachable except through the gateway. Requests
+/// without it are refused with 401.
+/// </summary>
+internal sealed class CustomerIdentity : IEndpointFilter
+{
+    public const string Header = "X-Customer-Id";
+
+    private const string ItemKey = "customer-id";
+
+    public static Guid Of(HttpContext http) => (Guid)http.Items[ItemKey]!;
+
+    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var http = context.HttpContext;
+        if (!Guid.TryParse(http.Request.Headers[Header].ToString(), out var customerId) || customerId == Guid.Empty)
+        {
+            return TypedResults.Problem(
+                title: "Not signed in",
+                detail: "Please sign in to see your transactions and disputes.",
+                statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        http.Items[ItemKey] = customerId;
+        return await next(context);
+    }
+}

@@ -25,6 +25,7 @@ test: ## Run every back-end and front-end check that CI runs
 	npm --prefix web run lint
 	npm --prefix web run lint:rules
 	npm --prefix web run build
+	python3 tests/BuildingBlocks.Tests/Auditing/verify-audit-vectors.py
 
 # Creates .env on first use with random local database passwords. umask 077 makes the file readable by its owner only.
 .env:

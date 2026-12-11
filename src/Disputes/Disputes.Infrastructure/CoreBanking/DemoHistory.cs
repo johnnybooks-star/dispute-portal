@@ -1,0 +1,95 @@
+using DisputePortal.Disputes.Application;
+using DisputePortal.Disputes.Domain;
+using DisputePortal.Disputes.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace DisputePortal.Disputes.Infrastructure.CoreBanking;
+
+/// <summary>
+/// Past disputes for the demo client, so the history view has something to show the first time the portal is opened:
+/// one refunded, one declined after an appeal, one withdrawn, and one still open with a moved resolution date.
+/// </summary>
+/// <remarks>
+/// Every dispute is built through the domain's own methods at times in the past, so each one has gone through the same
+/// rules, timeline events and audit records as a real dispute. Nothing is inserted directly. Running it again changes
+/// nothing once the client has disputes. All people and text are fictional.
+/// </remarks>
+public static class DemoHistory
+{
+    // Fictional consultants.
+    private static readonly Guid AgentLerato = Guid.Parse("0193f1a2-5a1e-7000-8000-00000000a001");
+    private static readonly Guid AgentSipho = Guid.Parse("0193f1a2-5a1e-7000-8000-00000000a002");
+
+    /// <summary>Adds the demo history if the demo client has no disputes yet. Run by the API's --seed-demo command.</summary>
+    public static async Task SeedDemoHistoryAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DisputesDbContext>();
+        var clock = scope.ServiceProvider.GetRequiredService<TimeProvider>();
+        var policy = scope.ServiceProvider.GetRequiredService<DisputePolicy>();
+        var customerId = SimulatedCoreBanking.DemoCustomerId;
+
+        if (await db.Disputes.AnyAsync(d => d.CustomerId == customerId, cancellationToken))
+        {
+            return;
+        }
+
+        var bank = new SimulatedCoreBanking(clock);
+        var now = clock.GetUtcNow();
+
+        async Task<Dispute> LodgeAsync(string transactionId, DisputeReason reason, string description, long? cents, DateTimeOffset at)
+        {
+            var transaction = await bank.FindTransactionAsync(customerId, transactionId, cancellationToken)
+                ?? throw new InvalidOperationException($"Demo transaction {transactionId} is missing.");
+            var reference = await DisputeReferences.NextAsync(db, at, cancellationToken);
+            var amount = cents is { } value ? Money.Zar(value) : transaction.Amount;
+            return Dispute.Submit(Guid.CreateVersion7(at), reference, customerId, transaction, reason, description, amount, policy, at);
+        }
+
+        // Refunded: the goods never arrived.
+        var lodged = now.AddDays(-44);
+        var refunded = await LodgeAsync("TXN-D001-0113", DisputeReason.GoodsOrServicesNotReceived,
+            "I ordered a Bluetooth speaker and it never arrived. The shop stopped answering my emails.", null, lodged);
+        refunded.Claim(AgentLerato, lodged.AddHours(2));
+        refunded.Uphold(AgentLerato, policy, lodged.AddDays(1));
+        refunded.CompleteResolution(DisputeOutcome.Refunded, lodged.AddDays(3));
+
+        // Declined, appealed and declined again: a final decision, with the ombud's details.
+        lodged = now.AddDays(-49);
+        var final = await LodgeAsync("TXN-D001-0114", DisputeReason.UnauthorisedOrFraud,
+            "I was at home in Soweto when this card payment was made in Midrand.", null, lodged);
+        final.Claim(AgentLerato, lodged.AddHours(1));
+        final.RequestInformation(AgentLerato,
+            "Was your card with you that day, and does anyone else ever use it?", policy, lodged.AddHours(2));
+        final.ProvideInformation("Yes, it was in my wallet. Nobody else uses it.", lodged.AddDays(1));
+        final.Decline(AgentLerato, new DeclineExplanation(
+                "The payment was made with your physical card and your PIN, and your card was with you that day.",
+                "The card scheme's record of the payment, the PIN check result and your answer to our question."),
+            policy, lodged.AddDays(3));
+        final.Appeal("Someone may have seen my PIN when I paid at a shop the day before.", policy, lodged.AddDays(5));
+        final.Claim(AgentSipho, lodged.AddDays(6));
+        final.Decline(AgentSipho, new DeclineExplanation(
+                "We found no sign that your card was copied, and the payment matches your usual fuel purchases.",
+                "Your appeal, the card scheme's records and your card payments over the last six months."),
+            policy, lodged.AddDays(10));
+        final.CloseAfterAppealWindow(policy, lodged.AddDays(10).AddHours(1));
+
+        // Withdrawn by the client after the cafe refunded the difference.
+        lodged = now.AddDays(-39);
+        var withdrawn = await LodgeAsync("TXN-D001-0112", DisputeReason.IncorrectAmount,
+            "I was charged R120 for an order that came to R80.", 4_000, lodged);
+        withdrawn.Withdraw(lodged.AddDays(1));
+
+        // Still open: the consultant moved the date, with a reason the client can see.
+        lodged = now.AddDays(-24);
+        var open = await LodgeAsync("TXN-D001-0110", DisputeReason.IncorrectAmount,
+            "The sign at the entrance says R30 for the day, but I was charged R60.", 3_000, lodged);
+        open.Claim(AgentLerato, lodged.AddHours(2));
+        open.ChangeResolutionDate(AgentLerato, open.SlaDueAt.AddDays(10),
+            "We're waiting for the parking operator's records, which they have 10 more days to send.", policy, lodged.AddDays(3));
+
+        db.Disputes.AddRange(refunded, final, withdrawn, open);
+        await db.SaveChangesAsync(cancellationToken);
+    }
+}

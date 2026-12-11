@@ -1,9 +1,14 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 #
-# Multi-stage build for the Dispute Portal services. Each service is its own target:
+# Multi-stage build for the Dispute Portal.
+#
+#   docker build -t dispute-portal . && docker run -p 8080:8080 dispute-portal
+#       The default target: the whole portal in one container (PostgreSQL, API and gateway), for trying it out.
+#       Open http://localhost:8080.
 #
 #   docker build --target gateway -t dispute-portal-gateway .
 #   docker build --target api     -t dispute-portal-api .
+#       The production images, one per service, as docker compose and Kubernetes run them.
 #
 # The .NET SDK and Node.js only exist in the build stages. Runtime images contain the published application on a
 # chiseled base image: no shell, no package manager and a non-root user, which leaves very little to attack or patch.
@@ -76,3 +81,38 @@ COPY --from=web-build /web/dist ./wwwroot
 HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=3 \
     CMD ["dotnet", "DisputePortal.Gateway.dll", "--healthcheck"]
 ENTRYPOINT ["dotnet", "DisputePortal.Gateway.dll"]
+
+# ---------- Single-container demo (the default target, so it must stay last) ----------
+# PostgreSQL comes from the same pinned image that docker compose and the database tests use, so the demo runs the
+# schema on the same version. The .NET runtime comes from Microsoft's image for the same Alpine release.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine3.25@sha256:3ba74c4b828c5a814f17b7089997ad2f03833b660349d0e2b1f6ef986260026a AS dotnet-alpine
+
+FROM postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411 AS demo
+ARG SOURCE_REVISION=""
+LABEL org.opencontainers.image.source="https://github.com/johnnybooks-star/dispute-portal" \
+      org.opencontainers.image.revision="${SOURCE_REVISION}" \
+      org.opencontainers.image.description="Dispute Portal demo: fictional data, not a Capitec product"
+
+# The native libraries .NET needs that the PostgreSQL image does not already have.
+RUN apk add --no-cache libgcc libstdc++ ca-certificates-bundle
+COPY --from=dotnet-alpine /usr/share/dotnet /usr/share/dotnet
+RUN ln -s /usr/share/dotnet/dotnet /usr/bin/dotnet
+
+COPY --from=build /out/api /app/api
+COPY --from=build /out/gateway /app/gateway
+COPY --from=web-build /web/dist /app/gateway/wwwroot
+COPY --chmod=0755 deploy/demo/start.sh /usr/local/bin/dispute-portal-demo
+
+# Everyone who opens the demo is signed in as its one fictional client (see src/Gateway/DemoIdentity.cs).
+ENV DOTNET_RUNNING_IN_CONTAINER=true \
+    DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=true \
+    ASPNETCORE_HTTP_PORTS=8080 \
+    AllowedHosts="localhost;127.0.0.1" \
+    DemoIdentity__CustomerId=0193f1a2-5a1e-7000-8000-00000000d001
+
+USER postgres
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["dotnet", "/app/gateway/DisputePortal.Gateway.dll", "--healthcheck"]
+ENTRYPOINT ["/usr/local/bin/dispute-portal-demo"]
+CMD []

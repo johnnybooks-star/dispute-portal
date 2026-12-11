@@ -1,0 +1,138 @@
+// Typed client for the Disputes API, called through the gateway on the same origin. The gateway decides who the
+// client is, so no identity, token or cookie is handled here.
+
+export interface Reason {
+  code: string
+  label: string
+}
+
+export interface Blocker {
+  code: string
+  message: string
+}
+
+export interface Transaction {
+  id: string
+  accountId: string
+  occurredAt: string
+  description: string
+  amountMinor: number
+  currency: string
+  direction: 'Debit' | 'Credit'
+  channel: 'Card' | 'Eft' | 'DebitOrder' | 'Atm' | 'InternalTransfer'
+  status: 'Pending' | 'Posted'
+  cardLast4: string | null
+  canDispute: boolean
+  disputeBy: string | null
+  reasons: Reason[]
+  blockers: Blocker[]
+  openDispute: { id: string; reference: string } | null
+}
+
+export interface DisputeSummary {
+  id: string
+  reference: string
+  transactionId: string
+  merchant: string
+  transactionDate: string
+  amountMinor: number
+  currency: string
+  reason: string
+  reasonLabel: string
+  status: string
+  statusLabel: string
+  outcome: string | null
+  urgent: boolean
+  resolutionDueAt: string
+  createdAt: string
+  closedAt: string | null
+}
+
+export interface ClientActions {
+  canWithdraw: boolean
+  canAnswer: boolean
+  question: string | null
+  answerBy: string | null
+  canAppeal: boolean
+  appealBy: string | null
+  canDeclareHardship: boolean
+  canRemoveHardship: boolean
+}
+
+export interface TimelineEntry {
+  at: string
+  type: string
+  title: string
+  by: string
+  channel: string
+  details: { label: string; text: string }[]
+  nextSteps: string | null
+  resolutionDate: string | null
+}
+
+export interface Dispute {
+  summary: DisputeSummary
+  description: string
+  version: number
+  actions: ClientActions
+  timeline: TimelineEntry[]
+}
+
+/** A dispute together with the ETag that must accompany any change to it. */
+export interface Versioned<T> {
+  data: T
+  etag: string
+}
+
+/** An RFC 9457 problem returned by the API, with the extensions this API adds. */
+export class ApiError extends Error {
+  readonly status: number
+  readonly title: string
+  readonly violations: Blocker[]
+  readonly existing: { id: string; reference: string } | null
+
+  constructor(status: number, body: Record<string, unknown>) {
+    const detail = typeof body.detail === 'string' ? body.detail : 'Something went wrong. Please try again.'
+    super(detail)
+    this.status = status
+    this.title = typeof body.title === 'string' ? body.title : 'Error'
+    this.violations = Array.isArray(body.violations) ? (body.violations as Blocker[]) : []
+    this.existing = (body.existing as ApiError['existing']) ?? null
+  }
+}
+
+async function send<T>(path: string, init: RequestInit = {}): Promise<Versioned<T>> {
+  const response = await fetch(path, {
+    ...init,
+    headers: { Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
+  })
+
+  const body: unknown = response.headers.get('Content-Type')?.includes('json') ? await response.json() : {}
+  if (!response.ok) {
+    throw new ApiError(response.status, (body ?? {}) as Record<string, unknown>)
+  }
+
+  return { data: body as T, etag: response.headers.get('ETag') ?? '' }
+}
+
+const json = (value: unknown) => JSON.stringify(value)
+
+export const api = {
+  profile: () => send<{ firstName: string }>('/api/v1/me'),
+  transactions: () => send<Transaction[]>('/api/v1/transactions'),
+  disputes: (view: 'active' | 'history') => send<DisputeSummary[]>(`/api/v1/disputes?view=${view}`),
+  dispute: (id: string) => send<Dispute>(`/api/v1/disputes/${encodeURIComponent(id)}`),
+
+  submit: (request: { transactionId: string; reason: string; description: string; amountMinor: number | null; hardship: boolean }) =>
+    send<Dispute>('/api/v1/disputes', { method: 'POST', body: json(request) }),
+
+  // Every change sends the ETag it was based on. The API refuses it if the dispute has changed since.
+  withdraw: (id: string, etag: string) =>
+    send<Dispute>(`/api/v1/disputes/${encodeURIComponent(id)}/withdraw`, { method: 'POST', headers: { 'If-Match': etag } }),
+  answer: (id: string, etag: string, text: string) =>
+    send<Dispute>(`/api/v1/disputes/${encodeURIComponent(id)}/answer`, { method: 'POST', headers: { 'If-Match': etag }, body: json({ text }) }),
+  appeal: (id: string, etag: string, text: string) =>
+    send<Dispute>(`/api/v1/disputes/${encodeURIComponent(id)}/appeal`, { method: 'POST', headers: { 'If-Match': etag }, body: json({ text }) }),
+  hardship: (id: string, etag: string, hardship: boolean) =>
+    send<Dispute>(`/api/v1/disputes/${encodeURIComponent(id)}/hardship`, { method: 'PUT', headers: { 'If-Match': etag }, body: json({ hardship }) }),
+}

@@ -44,7 +44,8 @@ public sealed class FakeApi : IAsyncDisposable
             request.Headers.TraceParent.ToString(),
             request.Headers.TraceState.ToString(),
             request.Headers.Baggage.ToString(),
-            request.Headers["X-Real-IP"].ToString())));
+            request.Headers["X-Real-IP"].ToString(),
+            request.Headers["X-Customer-Id"].ToString())));
 
         // Simulates a misconfigured internal service that sends headers the gateway must override or remove.
         app.MapGet(HostileHeadersPath, (HttpResponse response) =>
@@ -66,5 +67,5 @@ public sealed class FakeApi : IAsyncDisposable
     public async ValueTask DisposeAsync() => await _app.DisposeAsync();
 
     /// <summary>What the fake API received from the gateway.</summary>
-    public sealed record EchoResponse(string Path, string TraceParent, string TraceState, string Baggage, string RealIp);
+    public sealed record EchoResponse(string Path, string TraceParent, string TraceState, string Baggage, string RealIp, string CustomerId);
 }

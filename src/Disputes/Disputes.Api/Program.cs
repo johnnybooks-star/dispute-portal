@@ -3,6 +3,9 @@
 using Asp.Versioning;
 using DisputePortal.BuildingBlocks.Hosting;
 using DisputePortal.Disputes.Api;
+using DisputePortal.Disputes.Application;
+using DisputePortal.Disputes.Domain;
+using DisputePortal.Disputes.Infrastructure.CoreBanking;
 using DisputePortal.Disputes.Infrastructure.Persistence;
 
 if (await HealthCheckCommand.TryRunAsync(args) is { } exitCode)
@@ -28,6 +31,12 @@ var disputesDatabase = builder.Configuration.GetConnectionString("Disputes")
     ?? throw new InvalidOperationException("Connection string 'Disputes' is not configured.");
 
 builder.Services.AddDisputesPersistence(disputesDatabase);
+builder.Services.AddSingleton(new DisputePolicy(new DisputePolicyOptions()));
+builder.Services.AddScoped<ClientDisputes>();
+builder.Services.AddExceptionHandler<ExceptionMapping>();
+
+// Core banking is simulated with one fictional client until a real adapter exists. See SimulatedCoreBanking.
+builder.Services.AddSingleton<ICoreBanking, SimulatedCoreBanking>();
 
 // Readiness checks only PostgreSQL, the system of record: without it the API cannot do anything useful.
 // Kafka and Valkey are deliberately excluded. Events wait in the outbox while Kafka is down and the cache falls back to
@@ -40,14 +49,29 @@ var app = builder.Build();
 
 // `--migrate` applies database migrations and exits. It runs as a one-off job before a release, connected as the
 // schema owner, so the running API can use a role that is not allowed to change the schema.
-if (args.Contains("--migrate", StringComparer.Ordinal))
+//
+// `--seed-demo` adds the fictional demo client's past disputes, once. It runs after migrating, in the same job, in the
+// demo and local environments only.
+var migrate = args.Contains("--migrate", StringComparer.Ordinal);
+var seedDemo = args.Contains("--seed-demo", StringComparer.Ordinal);
+if (migrate || seedDemo)
 {
-    await app.Services.MigrateDisputesDatabaseAsync();
+    if (migrate)
+    {
+        await app.Services.MigrateDisputesDatabaseAsync();
+    }
+
+    if (seedDemo)
+    {
+        await app.Services.SeedDemoHistoryAsync();
+    }
+
     return 0;
 }
 
 app.UseServiceDefaults();
 app.MapStatusEndpoints();
+app.MapCustomerEndpoints();
 
 await app.RunAsync();
 return 0;

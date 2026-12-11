@@ -1,3 +1,4 @@
+using DisputePortal.Disputes.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +13,7 @@ public static partial class PersistenceRegistration
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         services.AddDbContext<DisputesDbContext>(options => Configure(options, connectionString));
+        services.AddScoped<IDisputeStore, DisputeStore>();
         return services;
     }
 
