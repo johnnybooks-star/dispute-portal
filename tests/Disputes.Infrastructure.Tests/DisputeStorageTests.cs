@@ -63,6 +63,28 @@ public sealed class DisputeStorageTests(PostgresDatabase database)
     }
 
     [Fact]
+    public async Task Events_recorded_at_the_same_moment_come_back_in_the_order_they_happened()
+    {
+        // Lodged and marked urgent in the same instant, then claimed and asked a question in another: the timeline
+        // must read back in the order the steps were taken, whatever order the database returns rows in.
+        var dispute = New(at: Now);
+        dispute.DeclareHardship(Now);
+        dispute.Claim(AgentLerato, Now.AddMinutes(1));
+        dispute.RequestInformation(AgentLerato, "Do you have the till slip?", Policy, Now.AddMinutes(1));
+        await SaveNewAsync(dispute);
+
+        await using var context = database.CreateContext();
+        var loaded = await context.Disputes.Include(d => d.Events).SingleAsync(d => d.Id == dispute.Id, Token);
+        loaded.Events.OrderBy(e => e.Sequence).Select(e => e.Type).ShouldBe(dispute.Events.Select(e => e.Type));
+        loaded.TimelineLength.ShouldBe(4);
+
+        // The audit chain follows the same order: each record's position is its event's number.
+        var positions = await context.AuditRecords.Where(r => r.EntityId == dispute.Id)
+            .Select(r => new { r.Position, EventId = r.Data["eventId"] }).ToListAsync(Token);
+        positions.ShouldAllBe(p => loaded.Events.Single(e => e.Id.ToString() == p.EventId).Sequence == p.Position);
+    }
+
+    [Fact]
     public async Task South_african_times_are_stored_as_the_same_moment_in_utc()
     {
         // The resolution date is calculated in South African time (+02:00). PostgreSQL keeps the moment, not the offset.

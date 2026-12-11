@@ -162,7 +162,7 @@ internal sealed record DisputeResponse(
         d.Description,
         d.Version,
         actions,
-        [.. d.Events.OrderBy(e => e.OccurredAt).ThenBy(e => e.Id).Select(e => new TimelineEntry(
+        [.. d.Events.OrderBy(e => e.Sequence).Select(e => new TimelineEntry(
             e.OccurredAt,
             e.Type,
             ClientWording.EventTitle(e.Type),

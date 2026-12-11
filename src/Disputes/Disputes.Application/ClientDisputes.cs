@@ -122,8 +122,7 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
 
         if (command.Hardship)
         {
-            // A microsecond later, so the timeline shows the two steps in the order they happened.
-            dispute.DeclareHardship(now.AddMicroseconds(1));
+            dispute.DeclareHardship(now);
         }
 
         store.Add(dispute);
@@ -152,7 +151,7 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
 
         var question = dispute.Status == DisputeStatus.AwaitingClientInfo
             ? dispute.Events.Where(e => e.Type == DisputeEventTypes.InformationRequested)
-                .MaxBy(e => e.OccurredAt)?.Data.GetValueOrDefault("question")
+                .MaxBy(e => e.Sequence)?.Data.GetValueOrDefault("question")
             : null;
 
         return new ClientActions(

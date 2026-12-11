@@ -205,8 +205,8 @@ public sealed class DatabasePermissionTests(PostgresDatabase database)
 
         var refused = await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsync(
             """
-            INSERT INTO disputes.dispute_events (id, dispute_id, occurred_at, type, actor_type, actor_id, channel, data)
-            VALUES (gen_random_uuid(), @id, now(), 'DisputeWithdrawn', 'Client', 'someone', 'Fax', '{}')
+            INSERT INTO disputes.dispute_events (id, dispute_id, occurred_at, sequence, type, actor_type, actor_id, channel, data)
+            VALUES (gen_random_uuid(), @id, now(), 9, 'DisputeWithdrawn', 'Client', 'someone', 'Fax', '{}')
             """,
             parameters: [Id(dispute.Id)]));
 

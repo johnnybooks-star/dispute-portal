@@ -239,6 +239,19 @@ public sealed class ClientCommitmentTests
     public void A_consultant_must_be_identified() =>
         Should.Throw<ArgumentException>(() => ClientContact.ThroughConsultant(ContactChannel.Chat, Guid.Empty));
 
+    [Fact]
+    public void Every_event_is_numbered_in_the_order_it_happened_even_within_the_same_instant()
+    {
+        // Lodging with the urgent flag records two events at the same moment; the numbers keep them in order.
+        var dispute = SubmittedDispute();
+        dispute.DeclareHardship(Now);
+        dispute.Claim(AgentLerato, Now);
+
+        dispute.Events.Select(e => e.Sequence).ShouldBe([1, 2, 3]);
+        dispute.TimelineLength.ShouldBe(3);
+        dispute.Events[1].Type.ShouldBe(DisputeEventTypes.HardshipDeclared);
+    }
+
     // Money first.
 
     [Fact]
