@@ -69,13 +69,15 @@ PGPASSWORD="$OWNER_PASSWORD" psql -q -d postgres -tAc "SELECT 1 FROM pg_database
 # Migrations and demo data run once as the owner, like the migrate job in compose, in a short-lived process that has
 # exited before the API starts.
 log "applying migrations and adding the demo client's history"
+log "(on a new database, PostgreSQL logs that ef_migrations_history does not exist: that is EF Core checking, not an error)"
 (
     export ConnectionStrings__Disputes="Host=127.0.0.1;Database=disputes;Username=disputes;Password=$OWNER_PASSWORD"
     export DemoData__Enabled=true
-    # On a new database EF Core first looks for its history table and logs the expected "does not exist" as an error.
-    # A real failure still stops the script with the exception.
-    export Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command=None
-    cd "$app_dir/api" && exec $run_as api dotnet DisputePortal.Disputes.Api.dll --migrate --seed-demo
+    # On a new database EF Core first looks for its history table and logs the expected "does not exist" as an error,
+    # so that one log category is switched off here. A real failure still stops the script with the exception. The
+    # setting's name contains dots, which the shell cannot export, so env passes it.
+    cd "$app_dir/api" && exec $run_as api env Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command=None \
+        dotnet DisputePortal.Disputes.Api.dll --migrate --seed-demo
 )
 
 # The API's login: a member of the least-privilege role the migrations defined. The password is read from psql's
