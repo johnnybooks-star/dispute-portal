@@ -3,6 +3,11 @@
 #
 # The cooldown waits a few days after a version is published before proposing it. Compromised releases are usually
 # detected and pulled within that window.
+#
+# Major versions of the platform are not proposed at all. The service runs on the .NET 10 and Node.js 22 long-term
+# support lines, and moving to a new line is a deliberate decision recorded in an ADR (see ADR-0002), not a weekly
+# update. Security fixes still arrive: Microsoft and the Node.js project ship them as patch releases on each supported
+# line, and those are proposed as usual.
 
 version: 2
 
@@ -17,6 +22,17 @@ updates:
     groups:
       nuget-minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: 'Microsoft.AspNetCore.*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'Microsoft.EntityFrameworkCore*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'Microsoft.Extensions.*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'Npgsql*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'EFCore.*'
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: npm
     directory: /web
@@ -37,6 +53,13 @@ updates:
       day: monday
     cooldown:
       default-days: 7
+    ignore:
+      - dependency-name: 'node'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'dotnet/*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'mcr.microsoft.com/dotnet/*'
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: docker-compose
     directory: /
@@ -45,6 +68,10 @@ updates:
       day: monday
     cooldown:
       default-days: 7
+    ignore:
+      # A new PostgreSQL major version needs a dump and restore or pg_upgrade, so it is planned, never automatic.
+      - dependency-name: 'postgres'
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: github-actions
     directory: /
