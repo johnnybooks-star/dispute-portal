@@ -24,6 +24,7 @@ test: ## Run every back-end and front-end check that CI runs
 	npm --prefix web ci
 	npm --prefix web run lint
 	npm --prefix web run lint:rules
+	npm --prefix web run verify:npm-settings
 	npm --prefix web run build
 	python3 tests/BuildingBlocks.Tests/Auditing/verify-audit-vectors.py
 

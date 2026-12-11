@@ -12,6 +12,7 @@
     "typecheck": "tsc -b",
     "lint": "oxlint --deny-warnings src scripts e2e vite.config.ts playwright.config.ts",
     "lint:rules": "node scripts/verify-lint-rules.mjs",
+    "verify:npm-settings": "node scripts/verify-npm-settings.mjs",
     "preview": "vite preview",
     "e2e": "playwright test"
   },

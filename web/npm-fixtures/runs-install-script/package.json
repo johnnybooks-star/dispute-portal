@@ -1,0 +1,9 @@
+{
+  "name": "runs-install-script",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Test fixture for scripts/verify-npm-settings.mjs: leaves a marker file wherever its install script runs.",
+  "scripts": {
+    "install": "node -e \"require('fs').writeFileSync(require('path').join(process.env.INIT_CWD, 'install-script-ran'), '')\""
+  }
+}
