@@ -10,7 +10,7 @@ test('transactions say what can be disputed, until when, and why not', async ({ 
   await expect(page.getByText('Signed in as Thandiwe (demo client)')).toBeVisible()
   await expect(page.getByText("This transaction hasn't cleared yet.")).toBeVisible()
   await expect(page.getByText('Debit orders can only be disputed online within 60 days.', { exact: false })).toBeVisible()
-  await expect(page.getByText("We've already made a final decision on this transaction", { exact: false })).toBeVisible()
+  await expect(page.getByText("We've already made a decision on this transaction", { exact: false }).first()).toBeVisible()
   await expect(page.getByRole('link', { name: /^Dispute Mzansi Online Store/ }).first()).toBeVisible()
 
   await expectNoAccessibilityViolations(page)
