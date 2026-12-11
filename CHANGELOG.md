@@ -21,6 +21,8 @@ The first release: a client can view their transactions, dispute one, follow it 
   web app.
 - One-command demo container, a Docker Compose stack, and CI with unit, database, API and browser tests, an
   accessibility scan, image and dependency scans and secret scanning.
+- An `Idempotency-Key` on lodging: a retry after a lost response gets the dispute the first attempt created, even when
+  the two arrive at the same moment, and the web app reuses its key when the client presses the button again.
 - Privacy notice, terms and conditions and cookie policy for the product, tested against the rules they state.
 - Threat model and operations guide.
 - Every timeline event carries a sequence number within its dispute, so events written in the same instant keep

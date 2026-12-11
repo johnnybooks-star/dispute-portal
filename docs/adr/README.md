@@ -15,6 +15,7 @@ New records start from [template.md](template.md).
 | [0015](0015-licence-hygiene.md) | Exclude commercially licensed and untrusted packages | Accepted |
 | [0016](0016-health-probes.md) | Health probes check only what decides each probe's outcome | Accepted |
 | [0017](0017-demo-identity-simulated-core-banking-and-demo-image.md) | A demo identity, simulated core banking and a single-container demo | Accepted |
+| [0018](0018-idempotent-lodging.md) | An Idempotency-Key on lodging, kept on the dispute itself | Accepted |
 
 Numbers 0005 to 0012 and 0014 are reserved for the decisions that follow (messaging, sagas, authentication,
 service-to-service calls, realtime, concurrency, caching, ingress and design tokens).
