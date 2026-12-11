@@ -18,7 +18,7 @@ docker build -t dispute-portal .
 docker run -p 8080:8080 dispute-portal
 ```
 
-Open http://localhost:8080 once the log says `open http://localhost:8080` (about 30 seconds on first start). You are
+Open http://localhost:8080 once the log says `open http://localhost:8080` (a few seconds after it starts). You are
 signed in as Thandiwe, a fictional client. Things to try:
 
 1. **Transactions.** Each one says whether it can be disputed and until when, or why not: a pending purchase, money
