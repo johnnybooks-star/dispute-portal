@@ -54,9 +54,18 @@ day you lodge it; if it falls on a weekend or public holiday, it moves to the ne
 | I didn't receive what I paid for | Card | 45 days | None |
 | I cancelled, but I'm still being charged | Card, debit order | 30 days | The full amount |
 | The ATM didn't give me my cash | ATM | 10 days | The full amount |
+| I was tricked into paying someone | EFT | 10 days | None |
 
-If we cannot keep to the date, we will tell you why, and give you a new date, before the original one passes.
-(Planned: the date-change notice is designed but not yet built.)
+If we cannot keep to the date, we will give you a new date and the reason, before the original one passes. The new
+date and the reason show on your dispute. We can move a date at most 30 days past the date we first gave you (see
+section 4). If we can resolve it sooner, we will bring the date forward. (Planned: an SMS or app notification when the
+date moves.)
+
+**If you were tricked into paying someone.** This is a scam, not an unauthorised payment: you made the payment, but
+someone deceived you, for example by pretending to be your landlord or a delivery company. There is no chargeback for
+this. Instead, we ask the bank that received the money to return it. That works best the sooner you tell us, so contact
+us as soon as you realise. We cannot promise to recover the money, and there is no provisional credit while we try.
+(Planned: the recall request to the receiving bank and the safety guidance shown in the app.)
 
 ## 4. Numbers you need to know
 
@@ -65,6 +74,7 @@ If we cannot keep to the date, we will tell you why, and give you a new date, be
 | Answer a question from us | 5 business days |
 | Appeal a declined dispute | 30 days |
 | Credits above this amount are approved by a second person | R5,000 |
+| Most we can move your resolution date | 30 days |
 
 ## 5. What happens after you lodge a dispute
 
@@ -77,6 +87,13 @@ If we cannot keep to the date, we will tell you why, and give you a new date, be
    paid. Nobody can approve their own request.
 4. **We tell you the outcome**, with our reasons and what we considered.
 
+**However you contact us.** You can lodge a dispute, answer a question, withdraw or appeal in the app, or through chat,
+our call centre or a branch, where a consultant does it for you. It is always the same dispute with one timeline, so
+you never have to tell the story twice. If you are locked out of the app, a consultant can lodge the dispute for you.
+
+**If you can't cover essentials.** Tell us when you lodge the dispute, or at any time while it is open, and we will
+deal with it first. We record only that you told us and when, not your circumstances.
+
 **Withdrawing.** You can withdraw a dispute while it is waiting to be picked up, or while we are waiting for an answer
 from you. Once we have started deciding, please contact us instead.
 
@@ -88,14 +105,16 @@ then declined, we will reverse the provisional credit. We will tell you before w
 ## 7. Outcomes
 
 - **Upheld:** we refund or reverse the payment, and tell you when the money will reflect.
-- **Declined:** we tell you why and how to appeal. Every decline must carry an explanation. (Planned: every final
-  decision will also list the evidence we considered and the ombud's details, and a dispute will not be able to close
-  without that message.)
+- **Declined:** we tell you why, what we considered, and the date by which you can appeal. A decision on an appeal is
+  final, and comes with the National Financial Ombud Scheme's details instead.
+- **Every decision and every closure** comes with a message telling you what happens next. A dispute cannot be
+  declined, withdrawn or closed without one.
 
 ## 8. Appealing a decision
 
-If we decline your dispute, you can appeal **once**, within **30 days** of the decision. A different consultant from
-the one who declined it reviews your appeal, and we give you a new resolution date.
+If we decline your dispute, you can appeal **once**, within **30 days** of the decision. The last day counts in full,
+and the decline message gives you the exact date. A consultant who was not involved in the decision reviews your
+appeal, and we give you a new resolution date.
 
 The decision on your appeal is our final answer. If you still disagree, you can take the matter to the National
 Financial Ombud Scheme (section 9).

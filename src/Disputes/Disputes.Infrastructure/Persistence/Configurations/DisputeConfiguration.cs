@@ -26,6 +26,15 @@ internal sealed class DisputeConfiguration : IEntityTypeConfiguration<Dispute>
                 "approval_decided_by IS NULL OR (approval_requested_by IS NOT NULL AND approval_decided_by <> approval_requested_by)");
             table.HasCheckConstraint("ck_disputes_pending_approval_has_requester",
                 "status <> 'PendingApproval' OR approval_requested_by IS NOT NULL");
+
+            // The appeal window is counted from the decline, so a declined dispute must say when that was.
+            table.HasCheckConstraint("ck_disputes_declined_has_date", "status <> 'Declined' OR declined_at IS NOT NULL");
+
+            // Priority is stored as a number so the queue can sort on it. Hardship always means high priority.
+            var priorities = string.Join(", ", Enum.GetValues<DisputePriority>().Select(p => (short)p));
+            table.HasCheckConstraint("ck_disputes_priority", $"priority IN ({priorities})");
+            table.HasCheckConstraint("ck_disputes_hardship_is_priority",
+                $"hardship_declared_at IS NULL OR priority = {(short)DisputePriority.High}");
         });
 
         builder.HasKey(d => d.Id);
@@ -36,6 +45,7 @@ internal sealed class DisputeConfiguration : IEntityTypeConfiguration<Dispute>
         builder.Property(d => d.Reason).HasConversion<string>();
         builder.Property(d => d.Status).HasConversion<string>();
         builder.Property(d => d.Outcome).HasConversion<string>();
+        builder.Property(d => d.Priority).HasConversion<short>();
         builder.Property(d => d.Description).IsRequired();
         builder.Property(d => d.AccountId).IsRequired();
         builder.Property(d => d.TransactionId).IsRequired();
@@ -77,9 +87,10 @@ internal sealed class DisputeConfiguration : IEntityTypeConfiguration<Dispute>
             .IsUnique()
             .HasFilter($"status NOT IN ({inactive})");
 
-        // The agent queue: unassigned work, most urgent first.
-        builder.HasIndex(d => d.SlaDueAt, "Queue")
+        // The agent queue: unassigned work, clients in hardship first, then the earliest resolution date.
+        builder.HasIndex(d => new { d.Priority, d.SlaDueAt }, "Queue")
             .HasDatabaseName("ix_disputes_queue")
+            .IsDescending(true, false)
             .HasFilter("assigned_agent_id IS NULL AND status IN ('Submitted', 'Appealed')");
 
         // The SLA sweeper: open disputes by deadline.

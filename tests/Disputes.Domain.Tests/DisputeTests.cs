@@ -163,7 +163,7 @@ public sealed class DisputeTests
 
         Should.Throw<DisputeRuleViolationException>(() => dispute.ApproveCredit(AgentLerato, Later))
             .Violations[0].Code.ShouldBe("FourEyesRequired");
-        Should.Throw<DisputeRuleViolationException>(() => dispute.RejectCredit(AgentLerato, "No.", Later))
+        Should.Throw<DisputeRuleViolationException>(() => dispute.RejectCredit(AgentLerato, Explanation, Policy, Later))
             .Violations[0].Code.ShouldBe("FourEyesRequired");
     }
 
@@ -177,7 +177,7 @@ public sealed class DisputeTests
         var dispute = InStatus(status);
 
         Should.Throw<InvalidDisputeTransitionException>(() => dispute.ApproveCredit(SupervisorJohan, Later));
-        Should.Throw<InvalidDisputeTransitionException>(() => dispute.RejectCredit(SupervisorJohan, "No.", Later));
+        Should.Throw<InvalidDisputeTransitionException>(() => dispute.RejectCredit(SupervisorJohan, Explanation, Policy, Later));
 
         dispute.Status.ShouldBe(status);
     }
@@ -201,7 +201,7 @@ public sealed class DisputeTests
         var dispute = InReview(cents: 750_000);
         dispute.Uphold(AgentLerato, Policy, Later);
 
-        dispute.RejectCredit(SupervisorJohan, "Evidence does not support a credit.", Later);
+        dispute.RejectCredit(SupervisorJohan, Explanation, Policy, Later);
 
         dispute.Status.ShouldBe(DisputeStatus.Declined);
         dispute.DeclinedByAgentId.ShouldBe(AgentLerato);
@@ -215,7 +215,7 @@ public sealed class DisputeTests
 
         Should.Throw<DisputeRuleViolationException>(() => dispute.Uphold(AgentSipho, Policy, Later))
             .Violations[0].Code.ShouldBe("NotAssignedAgent");
-        Should.Throw<DisputeRuleViolationException>(() => dispute.Decline(AgentSipho, "No.", Later));
+        Should.Throw<DisputeRuleViolationException>(() => dispute.Decline(AgentSipho, Explanation, Policy, Later));
         Should.Throw<DisputeRuleViolationException>(() => dispute.RequestInformation(AgentSipho, "Receipt?", Policy, Later));
     }
 
@@ -241,9 +241,9 @@ public sealed class DisputeTests
         dispute.RequestInformation(AgentLerato, "Please upload your receipt.", Policy, Later);
         var dueAt = dispute.ClientInfoDueAt!.Value;
 
-        Should.Throw<DisputeRuleViolationException>(() => dispute.ExpireInformationRequest(dueAt));
+        Should.Throw<DisputeRuleViolationException>(() => dispute.ExpireInformationRequest(Policy, dueAt));
 
-        dispute.ExpireInformationRequest(dueAt.AddSeconds(1));
+        dispute.ExpireInformationRequest(Policy, dueAt.AddSeconds(1));
         dispute.Status.ShouldBe(DisputeStatus.Declined);
         dispute.DeclinedByAgentId.ShouldBe(AgentLerato);
         dispute.Events[^1].ActorType.ShouldBe(ActorType.System);
@@ -251,7 +251,7 @@ public sealed class DisputeTests
 
     [Fact]
     public void A_dispute_without_an_outstanding_request_cannot_expire() =>
-        Should.Throw<InvalidDisputeTransitionException>(() => InReview().ExpireInformationRequest(Later.AddDays(30)));
+        Should.Throw<InvalidDisputeTransitionException>(() => InReview().ExpireInformationRequest(Policy, Later.AddDays(30)));
 
     [Fact]
     public void Another_agent_cannot_take_over_a_case_that_is_waiting_for_the_client()
@@ -308,25 +308,26 @@ public sealed class DisputeTests
         Should.Throw<InvalidDisputeTransitionException>(() => InReview().Withdraw(Later));
 
     [Fact]
-    public void A_declined_dispute_can_be_appealed_within_30_days_and_gets_a_new_resolution_date()
+    public void A_declined_dispute_can_be_appealed_until_the_end_of_the_30th_day_and_gets_a_new_resolution_date()
     {
+        // Declined on 10 December 2026, so the last day to appeal is 9 January 2027, until midnight South African time.
         var dispute = Declined();
-        var appealedAt = dispute.DeclinedAt!.Value.AddDays(30);
+        var lastMoment = new DateTimeOffset(2027, 1, 9, 23, 59, 59, SouthAfricanCalendar.Offset);
 
-        dispute.Appeal("The merchant confirmed it was one order.", Policy, appealedAt);
+        dispute.Appeal("The merchant confirmed it was one order.", Policy, lastMoment);
 
         dispute.Status.ShouldBe(DisputeStatus.Appealed);
         dispute.AssignedAgentId.ShouldBeNull();
-        dispute.SlaDueAt.ShouldBe(Policy.ResolutionDueAt(dispute.Reason, appealedAt));
+        dispute.SlaDueAt.ShouldBe(Policy.ResolutionDueAt(dispute.Reason, lastMoment));
     }
 
     [Fact]
-    public void An_appeal_after_30_days_is_rejected()
+    public void An_appeal_after_the_30th_day_is_rejected()
     {
         var dispute = Declined();
+        var tooLate = new DateTimeOffset(2027, 1, 10, 0, 0, 0, SouthAfricanCalendar.Offset);
 
-        Should.Throw<DisputeRuleViolationException>(() =>
-                dispute.Appeal("Late appeal.", Policy, dispute.DeclinedAt!.Value.AddDays(30).AddSeconds(1)))
+        Should.Throw<DisputeRuleViolationException>(() => dispute.Appeal("Late appeal.", Policy, tooLate))
             .Violations[0].Code.ShouldBe("AppealWindowClosed");
     }
 
@@ -348,7 +349,7 @@ public sealed class DisputeTests
     public void The_supervisor_who_rejected_a_credit_cannot_review_the_appeal()
     {
         var dispute = InStatus(DisputeStatus.PendingApproval);
-        dispute.RejectCredit(SupervisorJohan, "The evidence does not support a credit.", Later);
+        dispute.RejectCredit(SupervisorJohan, Explanation, Policy, Later);
         dispute.Appeal("The merchant confirmed it was one order.", Policy, Later.AddHours(1));
 
         Should.Throw<DisputeRuleViolationException>(() => dispute.Claim(SupervisorJohan, Later.AddHours(2)))
@@ -363,7 +364,7 @@ public sealed class DisputeTests
         dispute.Appeal("The merchant confirmed it was one order.", Policy, Later);
         dispute.AppealedAt.ShouldBe(Later);
         dispute.Claim(AgentSipho, Later.AddHours(1));
-        dispute.Decline(AgentSipho, "The merchant's records show two deliveries.", Later.AddHours(2));
+        dispute.Decline(AgentSipho, Explanation, Policy, Later.AddHours(2));
 
         var violation = Should.Throw<DisputeRuleViolationException>(() =>
             dispute.Appeal("Please look again.", Policy, Later.AddHours(3))).Violations[0];
@@ -379,7 +380,7 @@ public sealed class DisputeTests
         var dispute = Declined();
         dispute.Appeal("The merchant confirmed it was one order.", Policy, Later);
         dispute.Claim(AgentSipho, Later.AddHours(1));
-        dispute.Decline(AgentSipho, "The merchant's records show two deliveries.", Later.AddHours(2));
+        dispute.Decline(AgentSipho, Explanation, Policy, Later.AddHours(2));
 
         dispute.CloseAfterAppealWindow(Policy, Later.AddHours(3));
 
@@ -391,12 +392,12 @@ public sealed class DisputeTests
     public void A_declined_dispute_closes_once_the_appeal_window_has_passed()
     {
         var dispute = Declined();
-        var deadline = Policy.AppealDeadline(dispute.DeclinedAt!.Value);
+        var lastMoment = new DateTimeOffset(2027, 1, 9, 23, 59, 59, SouthAfricanCalendar.Offset);
 
-        Should.Throw<DisputeRuleViolationException>(() => dispute.CloseAfterAppealWindow(Policy, deadline))
+        Should.Throw<DisputeRuleViolationException>(() => dispute.CloseAfterAppealWindow(Policy, lastMoment))
             .Violations[0].Code.ShouldBe("AppealWindowOpen");
 
-        dispute.CloseAfterAppealWindow(Policy, deadline.AddSeconds(1));
+        dispute.CloseAfterAppealWindow(Policy, lastMoment.AddSeconds(1));
         dispute.Status.ShouldBe(DisputeStatus.Closed);
         dispute.Outcome.ShouldBe(DisputeOutcome.Declined);
     }

@@ -29,6 +29,7 @@ public sealed class AuditTrailTests(PostgresDatabase database)
         chain.Select(r => r.Position).ShouldBe([1, 2, 3, 4]);
         chain.Select(r => r.Action).ShouldBe(events.OrderBy(e => e.OccurredAt).Select(e => e.Type));
         chain.Select(r => r.Data["eventId"]).ShouldBe(events.OrderBy(e => e.OccurredAt).Select(e => e.Id.ToString()));
+        chain.Select(r => r.Data["channel"]).ShouldBe(events.OrderBy(e => e.OccurredAt).Select(e => e.Channel.ToString()));
         AuditHash.Verify(chain).ShouldBe(AuditVerification.Intact);
     }
 
@@ -53,12 +54,14 @@ public sealed class AuditTrailTests(PostgresDatabase database)
     [Fact]
     public async Task Every_kind_of_free_text_is_fingerprinted_in_the_audit_trail()
     {
-        // A question, an answer, a decline explanation and appeal grounds: every key the domain marks as free text.
+        // A question, an answer, the reason a date moved, a decline explanation and what was considered, and appeal
+        // grounds: every key the domain marks as free text.
         var dispute = await LodgeAsync();
         await ChangeAsync(dispute.Id, d => d.Claim(AgentLerato, Now));
         await ChangeAsync(dispute.Id, d => d.RequestInformation(AgentLerato, "Do you have the till slip?", Policy, Now));
         await ChangeAsync(dispute.Id, d => d.ProvideInformation("Yes, attached.", Now));
-        await ChangeAsync(dispute.Id, d => d.Decline(AgentLerato, "The merchant shows two separate orders.", Now));
+        await ChangeAsync(dispute.Id, d => d.ChangeResolutionDate(AgentLerato, Now.AddDays(40), "Waiting for the merchant.", Policy, Now));
+        await ChangeAsync(dispute.Id, d => d.Decline(AgentLerato, Explanation, Policy, Now));
         await ChangeAsync(dispute.Id, d => d.Appeal("The merchant confirmed it was one order.", Policy, Now));
 
         await using var context = database.CreateContext();

@@ -17,6 +17,7 @@ internal sealed class DisputeEventConfiguration : IEntityTypeConfiguration<Dispu
         builder.Property(e => e.Type).IsRequired();
         builder.Property(e => e.ActorType).HasConversion<string>();
         builder.Property(e => e.ActorId).IsRequired();
+        builder.Property(e => e.Channel).HasConversion<string>();
         builder.Property(e => e.Data)
             .HasColumnType("jsonb")
             .HasConversion(JsonDictionary.Converter, JsonDictionary.Comparer);

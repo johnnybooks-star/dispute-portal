@@ -10,6 +10,14 @@ public sealed class InvalidDisputeTransitionException : InvalidOperationExceptio
         To = to;
     }
 
+    /// <summary>An action that does not change the status, such as moving the resolution date, is not possible now.</summary>
+    public InvalidDisputeTransitionException(DisputeStatus status, string action)
+        : base($"{action} is not possible while a dispute is {status}.")
+    {
+        From = status;
+        To = status;
+    }
+
     public InvalidDisputeTransitionException()
     {
     }

@@ -29,7 +29,8 @@ Officer about anything in this notice:
 | The transaction you dispute: date, amount, merchant or payee, channel, and the last four digits of the card | Our transaction records | To check the dispute is allowed and to investigate it |
 | What you tell us: the reason, your description, your answers to our questions and any appeal | You | To understand and decide the dispute |
 | Documents you send, such as a till slip or a cancellation email | You | Evidence for the investigation |
-| How the dispute progressed: every step, who took it and when | Our systems and staff | Your timeline, our records, and the audit trail |
+| How the dispute progressed: every step, who took it, when, and how it reached us (app, chat, call centre or branch) | Our systems and staff | Your timeline, our records, and the audit trail |
+| That you can't cover essentials, if you tell us: a yes and the time, never your circumstances | You | To deal with your dispute first |
 | Technical records: the time of each request and a request identifier | Our systems | Security, fault finding and fraud prevention |
 | Information from others: the merchant's response, card scheme or other bank records, ATM reconciliation results | Merchants, card schemes, other banks | To investigate the dispute |
 
@@ -53,6 +54,7 @@ shown, we may have to decide the dispute on the information we have, and that ma
 | Detecting and preventing fraud, including spotting patterns across many disputes about the same merchant | Our legitimate interest and yours in protecting your money (section 11(1)(f)) |
 | Answering the National Financial Ombud, regulators or a court if your dispute is escalated or the law requires it | Legal obligation, or to defend legal claims (sections 11(1)(c) and 11(1)(d)) |
 | Recording that you need extra help, if you ask us to | Your consent (section 11(1)(a) and, for health information, section 27) |
+| Dealing with your dispute first if you tell us you can't cover essentials | Your consent (section 11(1)(a)). You can tell us to remove it; your dispute then goes back to its normal place in the queue |
 | Improving the service, using statistics that do not identify you | Our legitimate interest (section 11(1)(f)) |
 
 We do not use your dispute information for marketing.

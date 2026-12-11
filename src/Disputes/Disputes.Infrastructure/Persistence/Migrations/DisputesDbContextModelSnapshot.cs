@@ -162,9 +162,17 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("description");
 
+                    b.Property<DateTimeOffset?>("HardshipDeclaredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hardship_declared_at");
+
                     b.Property<string>("Outcome")
                         .HasColumnType("text")
                         .HasColumnName("outcome");
+
+                    b.Property<short>("Priority")
+                        .HasColumnType("smallint")
+                        .HasColumnName("priority");
 
                     b.Property<string>("Reason")
                         .IsRequired()
@@ -268,7 +276,8 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ux_disputes_open_per_transaction")
                         .HasFilter("status NOT IN ('Withdrawn', 'Closed')");
 
-                    b.HasIndex(new[] { "SlaDueAt" }, "Queue")
+                    b.HasIndex(new[] { "Priority", "SlaDueAt" }, "Queue")
+                        .IsDescending(true, false)
                         .HasDatabaseName("ix_disputes_queue")
                         .HasFilter("assigned_agent_id IS NULL AND status IN ('Submitted', 'Appealed')");
 
@@ -282,15 +291,21 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_disputes_currency", "currency ~ '^[A-Z]{3}$'");
 
+                            t.HasCheckConstraint("ck_disputes_declined_has_date", "status <> 'Declined' OR declined_at IS NOT NULL");
+
                             t.HasCheckConstraint("ck_disputes_description_length", "char_length(description) <= 2000");
 
                             t.HasCheckConstraint("ck_disputes_four_eyes", "approval_decided_by IS NULL OR (approval_requested_by IS NOT NULL AND approval_decided_by <> approval_requested_by)");
+
+                            t.HasCheckConstraint("ck_disputes_hardship_is_priority", "hardship_declared_at IS NULL OR priority = 1");
 
                             t.HasCheckConstraint("ck_disputes_outcome", "outcome IS NULL OR outcome IN ('Refunded', 'Reversed', 'Declined', 'Withdrawn')");
 
                             t.HasCheckConstraint("ck_disputes_pending_approval_has_requester", "status <> 'PendingApproval' OR approval_requested_by IS NOT NULL");
 
-                            t.HasCheckConstraint("ck_disputes_reason", "reason IN ('UnauthorisedOrFraud', 'DuplicateCharge', 'IncorrectAmount', 'GoodsOrServicesNotReceived', 'CancelledRecurringStillCharged', 'CashNotDispensed')");
+                            t.HasCheckConstraint("ck_disputes_priority", "priority IN (0, 1)");
+
+                            t.HasCheckConstraint("ck_disputes_reason", "reason IN ('UnauthorisedOrFraud', 'DuplicateCharge', 'IncorrectAmount', 'GoodsOrServicesNotReceived', 'CancelledRecurringStillCharged', 'CashNotDispensed', 'AuthorisedPaymentScam')");
 
                             t.HasCheckConstraint("ck_disputes_status", "status IN ('Submitted', 'InReview', 'AwaitingClientInfo', 'PendingApproval', 'Upheld', 'Declined', 'Appealed', 'Withdrawn', 'Closed')");
 
@@ -317,6 +332,11 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("actor_type");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("channel");
 
                     b.Property<string>("Data")
                         .IsRequired()

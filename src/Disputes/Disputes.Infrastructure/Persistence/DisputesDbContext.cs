@@ -139,6 +139,7 @@ public sealed class DisputesDbContext(DbContextOptions<DisputesDbContext> option
         }
 
         data["eventId"] = disputeEvent.Id.ToString();
+        data["channel"] = disputeEvent.Channel.ToString();
         return data;
     }
 

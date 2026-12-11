@@ -19,6 +19,18 @@ public enum DisputeStatus
     Closed,
 }
 
+/// <summary>
+/// Where a dispute sits in the agent queue. Higher priority is worked first, then the earliest resolution date. The
+/// numbers are stored and sorted on, so they must not change.
+/// </summary>
+public enum DisputePriority
+{
+    Standard = 0,
+
+    /// <summary>The client has told us they can't cover essentials without this money.</summary>
+    High = 1,
+}
+
 /// <summary>The final result recorded when a dispute ends.</summary>
 public enum DisputeOutcome
 {

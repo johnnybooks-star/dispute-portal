@@ -37,6 +37,7 @@ public sealed class DisputeTermsTests
         [DisputeReason.GoodsOrServicesNotReceived] = "I didn't receive what I paid for",
         [DisputeReason.CancelledRecurringStillCharged] = "I cancelled, but I'm still being charged",
         [DisputeReason.CashNotDispensed] = "The ATM didn't give me my cash",
+        [DisputeReason.AuthorisedPaymentScam] = "I was tricked into paying someone",
     };
 
     private static readonly Dictionary<ProvisionalCredit, string> CreditLabels = new()
@@ -73,6 +74,16 @@ public sealed class DisputeTermsTests
         Terms.ShouldContain($"| Answer a question from us | {Rules.ClientInfoResponseBusinessDays} business days |");
         Terms.ShouldContain($"| Appeal a declined dispute | {Rules.AppealWindowDays} days |");
         Terms.ShouldContain($"| Credits above this amount are approved by a second person | R{threshold} |");
+        Terms.ShouldContain($"| Most we can move your resolution date | {Rules.MaxResolutionDateMoveDays} days |");
+    }
+
+    [Fact]
+    public void The_ombud_details_given_on_a_final_decision_match_the_terms()
+    {
+        // Final decisions quote these details to the client, so they must be the ones the terms publish.
+        Terms.ShouldContain(Rules.Ombud.Name);
+        Terms.ShouldContain($"| Website | {Rules.Ombud.Website} |");
+        Terms.ShouldContain($"| Phone | {Rules.Ombud.Phone} |");
     }
 
     [Fact]

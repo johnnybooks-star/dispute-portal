@@ -18,8 +18,20 @@ public sealed class DisputePolicyOptions
     /// <summary>The only currency disputes are handled in online. Other currencies go to the call centre.</summary>
     public string Currency { get; init; } = Money.Rand;
 
-    /// <summary>How long after a decline the client may appeal.</summary>
+    /// <summary>
+    /// How long after a decline the client may appeal, in South African calendar days. The last day counts in full, so
+    /// the date quoted to the client is the date the rule applies.
+    /// </summary>
     public int AppealWindowDays { get; init; } = 30;
+
+    /// <summary>
+    /// The most an agent can move a resolution date past the one first promised (or promised on appeal). Every move
+    /// needs a reason the client sees; this stops a case drifting from one new date to the next.
+    /// </summary>
+    public int MaxResolutionDateMoveDays { get; init; } = 30;
+
+    /// <summary>The independent ombud quoted on every final decision. The details must match the client terms.</summary>
+    public OmbudContact Ombud { get; init; } = new("National Financial Ombud Scheme", "https://nfosa.co.za", "0860 800 900");
 
     /// <summary>Business days the client has to answer a request for information before the dispute is declined.</summary>
     public int ClientInfoResponseBusinessDays { get; init; } = 5;
@@ -67,6 +79,9 @@ public sealed class DisputePolicyOptions
             [DisputeReason.CashNotDispensed] = new(
                 new HashSet<TransactionChannel> { TransactionChannel.Atm },
                 ResolutionDays: 10, ChargebackEligible: false, ProvisionalCredit.Full),
+            [DisputeReason.AuthorisedPaymentScam] = new(
+                new HashSet<TransactionChannel> { TransactionChannel.Eft },
+                ResolutionDays: 10, ChargebackEligible: false, ProvisionalCredit.None),
         };
 }
 
@@ -179,8 +194,16 @@ public sealed class DisputePolicy(DisputePolicyOptions options)
     public DateTimeOffset ClientInfoDueAt(DateTimeOffset now) =>
         Calendar.AddBusinessDays(now, Options.ClientInfoResponseBusinessDays);
 
-    /// <summary>The last moment a declined dispute can be appealed.</summary>
-    public DateTimeOffset AppealDeadline(DateTimeOffset declinedAt) => declinedAt.AddDays(Options.AppealWindowDays);
+    /// <summary>
+    /// The latest a resolution date may move to, for a dispute whose current round (lodging or appeal) started at
+    /// <paramref name="roundStartedAt"/>.
+    /// </summary>
+    public DateTimeOffset LatestResolutionDate(DisputeReason reason, DateTimeOffset roundStartedAt) =>
+        Calendar.NextBusinessDayIfClosed(ResolutionDueAt(reason, roundStartedAt).AddDays(Options.MaxResolutionDateMoveDays));
+
+    /// <summary>The last South African date on which a declined dispute can be appealed. The whole day counts.</summary>
+    public DateOnly LastDayToAppeal(DateTimeOffset declinedAt) =>
+        SouthAfricanCalendar.DateOf(declinedAt).AddDays(Options.AppealWindowDays);
 
     private string OutsideWindowMessage(TransactionChannel channel)
     {

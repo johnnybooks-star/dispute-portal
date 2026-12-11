@@ -10,6 +10,12 @@ public enum DisputeReason
     GoodsOrServicesNotReceived,
     CancelledRecurringStillCharged,
     CashNotDispensed,
+
+    /// <summary>
+    /// "I was tricked into paying someone": the client made the payment, but a scammer deceived them. There is no
+    /// chargeback for this; the bank asks the receiving bank to recall the money, and speed matters most.
+    /// </summary>
+    AuthorisedPaymentScam,
 }
 
 /// <summary>How much provisional credit a reason allows while the dispute is investigated.</summary>
