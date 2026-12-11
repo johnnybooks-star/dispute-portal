@@ -17,6 +17,7 @@ public sealed class FakeApi : IAsyncDisposable
     public const string EchoPath = "/api/v1/status";
     public const string HostileHeadersPath = "/api/v1/hostile-headers";
     public const string HeadersPath = "/api/v1/headers";
+    public const string CacheablePath = "/api/v1/cacheable";
 
     private readonly WebApplication _app;
 
@@ -60,6 +61,14 @@ public sealed class FakeApi : IAsyncDisposable
             response.Headers.ContentSecurityPolicy = "default-src *";
             response.Headers.Server = "hostile-server/1.0";
             response.Headers["X-Powered-By"] = "hostile-framework";
+            return Results.Ok();
+        });
+
+        // Simulates a service that marks a response with personal data as cacheable by browsers and shared caches.
+        app.MapGet(CacheablePath, (HttpResponse response) =>
+        {
+            response.Headers.CacheControl = "public, max-age=86400";
+            response.Headers.Expires = "Thu, 31 Dec 2099 00:00:00 GMT";
             return Results.Ok();
         });
 

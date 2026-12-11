@@ -12,6 +12,7 @@ if (await HealthCheckCommand.TryRunAsync(args) is { } exitCode)
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults("gateway");
+builder.AddSecurityHeaders();
 builder.AddTraceContextBoundary();
 builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
@@ -21,7 +22,6 @@ builder.Services.AddClientRateLimits(builder.Configuration);
 
 var app = builder.Build();
 
-app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseServiceDefaults();
 app.UseRateLimiter();
 app.UseWebAppStaticFiles();
