@@ -1,5 +1,5 @@
-import { type FormEvent, useState } from 'react'
-import { ApiError, api, type Transaction } from '../api.ts'
+import { type FormEvent, useRef, useState } from 'react'
+import { ApiError, api, type SubmitRequest, type Transaction } from '../api.ts'
 import { Alert, Loading, Problems } from '../components/Common.tsx'
 import styles from '../components/ui.module.css'
 import { centsFrom, day, longDay, money } from '../format.ts'
@@ -43,6 +43,11 @@ function DisputeForm({ transaction: t }: { transaction: Transaction }) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<ApiError | null>(null)
 
+  // One Idempotency-Key per request. Sending the same form again, for example after a dropped connection, reuses the
+  // key, so the server returns the dispute the first attempt created instead of refusing a duplicate. Any change to
+  // the form makes it a different request, which gets a new key.
+  const attempt = useRef<{ request: string; key: string } | null>(null)
+
   const cents = centsFrom(amount)
   const amountInvalid = cents === null || cents <= 0 || cents > t.amountMinor
 
@@ -51,14 +56,20 @@ function DisputeForm({ transaction: t }: { transaction: Transaction }) {
     if (!reason || amountInvalid) return
     setBusy(true)
     setProblem(null)
+    const request: SubmitRequest = {
+      transactionId: t.id,
+      reason,
+      description,
+      amountMinor: cents === t.amountMinor ? null : cents,
+      hardship,
+    }
+    const serialised = JSON.stringify(request)
+    if (attempt.current?.request !== serialised) {
+      attempt.current = { request: serialised, key: crypto.randomUUID() }
+    }
+
     try {
-      const { data } = await api.submit({
-        transactionId: t.id,
-        reason,
-        description,
-        amountMinor: cents === t.amountMinor ? null : cents,
-        hardship,
-      })
+      const { data } = await api.submit(request, attempt.current.key)
       navigate(href.dispute(data.summary.id))
     } catch (error) {
       setProblem(error instanceof ApiError ? error : new ApiError(0, { detail: String(error) }))

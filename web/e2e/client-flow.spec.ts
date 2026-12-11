@@ -102,3 +102,36 @@ test('keyboard users can skip straight to the content without leaving the screen
   await expect(page.locator('main')).toBeFocused()
   await expect(page).toHaveURL(/#\/disputes\/history$/)
 })
+
+test('a lodging whose response was lost can be sent again without lodging twice', async ({ page }) => {
+  await page.goto('/#/dispute-form/TXN-D001-0103')
+  await page.getByLabel('I was charged twice').check()
+  await page.getByLabel('Tell us what happened').fill('The same order went through twice.')
+
+  // The first attempt reaches the server and lodges the dispute, but its response never reaches the browser, as on
+  // a connection that drops at the wrong moment. Every attempt's Idempotency-Key is recorded.
+  const keys: string[] = []
+  await page.route('**/api/v1/disputes', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    keys.push(route.request().headers()['idempotency-key'] ?? '')
+    if (keys.length === 1) {
+      await route.fetch()
+      return route.abort('connectionreset')
+    }
+    return route.continue()
+  })
+
+  await page.getByRole('button', { name: 'Lodge dispute' }).click()
+  await expect(page.getByRole('button', { name: 'Lodge dispute' })).toBeEnabled()
+
+  // The client presses the button again and lands on the dispute the first attempt created.
+  await page.getByRole('button', { name: 'Lodge dispute' }).click()
+  await expect(page.getByText("We'll resolve this by")).toBeVisible()
+
+  expect(keys).toHaveLength(2)
+  expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/)
+  expect(keys[1]).toBe(keys[0])
+
+  const active = await (await page.request.get('/api/v1/disputes?view=active')).json()
+  expect(active.filter((d: { transactionId: string }) => d.transactionId === 'TXN-D001-0103')).toHaveLength(1)
+})
