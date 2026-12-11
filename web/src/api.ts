@@ -101,6 +101,14 @@ export class ApiError extends Error {
   }
 }
 
+export type SubmitRequest = {
+  transactionId: string
+  reason: string
+  description: string
+  amountMinor: number | null
+  hardship: boolean
+}
+
 async function send<T>(path: string, init: RequestInit = {}): Promise<Versioned<T>> {
   const response = await fetch(path, {
     ...init,
@@ -123,8 +131,10 @@ export const api = {
   disputes: (view: 'active' | 'history') => send<DisputeSummary[]>(`/api/v1/disputes?view=${view}`),
   dispute: (id: string) => send<Dispute>(`/api/v1/disputes/${encodeURIComponent(id)}`),
 
-  submit: (request: { transactionId: string; reason: string; description: string; amountMinor: number | null; hardship: boolean }) =>
-    send<Dispute>('/api/v1/disputes', { method: 'POST', body: json(request) }),
+  // The Idempotency-Key makes a retry safe: if the first attempt reached the server but the response was lost, the
+  // retry gets the dispute it created instead of an error. See DisputeForm for when a key is reused.
+  submit: (request: SubmitRequest, idempotencyKey: string) =>
+    send<Dispute>('/api/v1/disputes', { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: json(request) }),
 
   // Every change sends the ETag it was based on. The API refuses it if the dispute has changed since.
   withdraw: (id: string, etag: string) =>

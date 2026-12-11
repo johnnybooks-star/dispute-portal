@@ -80,16 +80,28 @@ internal static class CustomerEndpoints
         return Respond(http, dispute, disputes);
     }
 
+    /// <summary>
+    /// Lodges a dispute. With an Idempotency-Key, a retry of the same request gets 201 with the dispute the first
+    /// attempt created, as it is now, marked with <c>Idempotent-Replayed: true</c>. A retry is answered the same way
+    /// as the original so a client that lost the first response can carry on as if it had arrived.
+    /// </summary>
     private static async Task<Created<DisputeResponse>> SubmitAsync(
         HttpContext http, SubmitDisputeRequest request, ClientDisputes disputes, CancellationToken cancellationToken)
     {
-        var dispute = await disputes.SubmitAsync(
+        var submission = await disputes.SubmitAsync(
             CustomerIdentity.Of(http),
             new SubmitDisputeCommand(request.TransactionId, request.Reason, request.Description, request.AmountMinor, request.Hardship),
+            IdempotencyKey(http),
             cancellationToken);
 
+        var dispute = submission.Dispute;
         var body = DisputeResponse.From(dispute, disputes.ActionsFor(dispute));
         http.Response.Headers.ETag = ETagOf(dispute);
+        if (submission.Replayed)
+        {
+            http.Response.Headers[ReplayedHeader] = "true";
+        }
+
         return TypedResults.Created($"/api/v1/disputes/{dispute.Id}", body);
     }
 
@@ -129,6 +141,31 @@ internal static class CustomerEndpoints
     }
 
     private static string ETagOf(Dispute dispute) => $"\"{dispute.Version}\"";
+
+    private const string IdempotencyKeyHeader = "Idempotency-Key";
+    private const string ReplayedHeader = "Idempotent-Replayed";
+
+    /// <summary>
+    /// The client's Idempotency-Key, or null when none was sent. One value only, in the shape
+    /// <see cref="SubmissionKey.IsValidKey"/> accepts; anything else is a client error, refused before any work.
+    /// </summary>
+    private static string? IdempotencyKey(HttpContext http)
+    {
+        var values = http.Request.Headers[IdempotencyKeyHeader];
+        if (values.Count == 0)
+        {
+            return null;
+        }
+
+        if (values.Count == 1 && SubmissionKey.IsValidKey(values[0]))
+        {
+            return values[0];
+        }
+
+        throw new BadHttpRequestException(
+            "An Idempotency-Key is one value of 16 to 64 letters, digits, hyphens or underscores. A UUID works well.",
+            StatusCodes.Status400BadRequest);
+    }
 
     /// <summary>The version in the If-Match header. Missing or malformed is refused with 428.</summary>
     private static int ExpectedVersion(HttpContext http)

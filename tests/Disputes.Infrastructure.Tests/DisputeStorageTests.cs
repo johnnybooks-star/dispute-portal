@@ -129,6 +129,32 @@ public sealed class DisputeStorageTests(PostgresDatabase database)
     }
 
     [Fact]
+    public async Task A_client_cannot_use_one_submission_key_for_two_disputes()
+    {
+        // The application looks the key up first, but two simultaneous retries can both miss it. Only one can pass the
+        // unique index.
+        var key = Guid.NewGuid().ToString();
+        await SaveNewAsync(New(submissionKey: new SubmissionKey(key, Fingerprint)));
+
+        var refused = await Should.ThrowAsync<DbUpdateException>(() => SaveNewAsync(New(submissionKey: new SubmissionKey(key, Fingerprint))));
+
+        var postgres = refused.InnerException.ShouldBeOfType<PostgresException>();
+        postgres.SqlState.ShouldBe(PostgresErrorCodes.UniqueViolation);
+        postgres.ConstraintName.ShouldBe("ux_disputes_idempotency_key");
+    }
+
+    [Fact]
+    public async Task Submission_keys_belong_to_one_client_so_two_clients_may_choose_the_same_one()
+    {
+        var key = Guid.NewGuid().ToString();
+        await SaveNewAsync(New(submissionKey: new SubmissionKey(key, Fingerprint)));
+        await SaveNewAsync(New(customerId: Guid.CreateVersion7(), submissionKey: new SubmissionKey(key, Fingerprint)));
+
+        await using var context = database.CreateContext();
+        (await context.Disputes.CountAsync(d => d.IdempotencyKey == key, Token)).ShouldBe(2);
+    }
+
+    [Fact]
     public async Task A_withdrawn_dispute_no_longer_blocks_a_new_one()
     {
         var transactionId = NewTransactionId();
@@ -204,4 +230,6 @@ public sealed class DisputeStorageTests(PostgresDatabase database)
         database.ScalarAsync<string>(
             "SELECT tableoid::regclass::text FROM disputes.dispute_events WHERE dispute_id = @id LIMIT 1",
             parameters: [Id(disputeId)]);
+
+    private const string Fingerprint = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
 }

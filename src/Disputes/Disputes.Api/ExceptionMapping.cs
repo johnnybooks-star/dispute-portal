@@ -14,6 +14,7 @@ namespace DisputePortal.Disputes.Api;
 /// <item>A broken business rule is 422, with every reason listed so the app can show them all at once.</item>
 /// <item>An action that doesn't fit the dispute's status is 409.</item>
 /// <item>An already open dispute is 409, with its reference and id so the app can link to it.</item>
+/// <item>An Idempotency-Key reused for a different request is 422; nothing is lodged.</item>
 /// <item>A change made against an old version is 412; a change without a version is 428.</item>
 /// <item>Someone else's dispute, or one that doesn't exist, is 404 either way.</item>
 /// </list>
@@ -32,6 +33,8 @@ internal sealed class ExceptionMapping(IProblemDetailsService problemDetails) : 
             DisputeAlreadyOpenException open => Problem(StatusCodes.Status409Conflict,
                 "Already disputed", open.Message,
                 ("existing", open.Existing is { } e ? new { id = e.DisputeId, reference = e.Reference } : null)),
+            SubmissionKeyReusedException reused => Problem(StatusCodes.Status422UnprocessableEntity,
+                "Idempotency-Key already used", reused.Message),
             DisputeChangedException changed => Problem(StatusCodes.Status412PreconditionFailed,
                 "The dispute has changed", changed.Message),
             NotFoundException notFound => Problem(StatusCodes.Status404NotFound, "Not found", notFound.Message),

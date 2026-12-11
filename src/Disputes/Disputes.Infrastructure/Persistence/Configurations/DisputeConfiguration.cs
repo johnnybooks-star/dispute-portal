@@ -31,6 +31,11 @@ internal sealed class DisputeConfiguration : IEntityTypeConfiguration<Dispute>
             table.HasCheckConstraint("ck_disputes_declined_has_date", "status <> 'Declined' OR declined_at IS NOT NULL");
             table.HasCheckConstraint("ck_disputes_timeline_length", "timeline_length > 0");
 
+            // A submission key always comes with the fingerprint of its request, in the shapes SubmissionKey accepts.
+            table.HasCheckConstraint("ck_disputes_idempotency_key",
+                "(idempotency_key IS NULL AND request_fingerprint IS NULL) OR " +
+                "(idempotency_key ~ '^[A-Za-z0-9_-]{16,64}$' AND request_fingerprint ~ '^[0-9a-f]{64}$')");
+
             // Priority is stored as a number so the queue can sort on it. Hardship always means high priority.
             var priorities = string.Join(", ", Enum.GetValues<DisputePriority>().Select(p => (short)p));
             table.HasCheckConstraint("ck_disputes_priority", $"priority IN ({priorities})");
@@ -87,6 +92,16 @@ internal sealed class DisputeConfiguration : IEntityTypeConfiguration<Dispute>
             .HasDatabaseName("ux_disputes_open_per_transaction")
             .IsUnique()
             .HasFilter($"status NOT IN ({inactive})");
+
+        // One dispute per client per Idempotency-Key. Two retries racing each other cannot both create a dispute; the
+        // loser fails here and is given the winner's dispute. Keys belong to the client, so two clients may pick the
+        // same one. The application's role cannot update either column, so a key cannot be moved to another dispute.
+        builder.Property(d => d.IdempotencyKey).HasMaxLength(64);
+        builder.Property(d => d.RequestFingerprint).HasMaxLength(64).IsFixedLength();
+        builder.HasIndex(d => new { d.CustomerId, d.IdempotencyKey })
+            .HasDatabaseName("ux_disputes_idempotency_key")
+            .IsUnique()
+            .HasFilter("idempotency_key IS NOT NULL");
 
         // The agent queue: unassigned work, clients in hardship first, then the earliest resolution date.
         builder.HasIndex(d => new { d.Priority, d.SlaDueAt }, "Queue")
