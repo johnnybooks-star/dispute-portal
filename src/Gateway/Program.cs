@@ -16,11 +16,13 @@ builder.AddTraceContextBoundary();
 builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
     .AddCustomerIdentity(builder.Configuration);
+builder.Services.AddClientRateLimits(builder.Configuration);
 
 var app = builder.Build();
 
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseServiceDefaults();
+app.UseRateLimiter();
 app.UseWebAppStaticFiles();
 
 app.MapReverseProxy();

@@ -20,6 +20,9 @@ public sealed class GatewayFactory : WebApplicationFactory<Program>
     /// <summary>The demo client the gateway signs everyone in as. Null means no identity is configured.</summary>
     public string? DemoCustomerId { get; init; }
 
+    /// <summary>Extra settings for one test, such as a lower rate limit.</summary>
+    public Dictionary<string, string> Settings { get; init; } = [];
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Production");
@@ -28,6 +31,11 @@ public sealed class GatewayFactory : WebApplicationFactory<Program>
         if (DemoCustomerId is not null)
         {
             builder.UseSetting("DemoIdentity:CustomerId", DemoCustomerId);
+        }
+
+        foreach (var (key, value) in Settings)
+        {
+            builder.UseSetting(key, value);
         }
     }
 
