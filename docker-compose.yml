@@ -79,6 +79,8 @@ services:
     command: ["--migrate", "--seed-demo"]
     environment:
       ConnectionStrings__Disputes: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=${POSTGRES_USER:-disputes};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
+      # This stack is a demo of the production layout with fictional data; a real deployment leaves this unset.
+      DemoData__Enabled: "true"
     depends_on:
       postgres:
         condition: service_healthy

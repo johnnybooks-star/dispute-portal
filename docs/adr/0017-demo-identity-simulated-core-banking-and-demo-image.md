@@ -31,15 +31,19 @@ can be replaced without changing the code behind it.
 - **Core banking:** `SimulatedCoreBanking` implements `ICoreBanking` with fictional transactions dated relative to
   today, chosen so each rule is visible. `--seed-demo` adds four past disputes through the domain's own methods.
 - **Demo image:** the default Docker target runs PostgreSQL (the same pinned image as compose and the tests), the API
-  and the gateway in one container, started in order by `deploy/demo/start.sh` as the non-root `postgres` user. The
-  API still connects with the least-privilege login. Compose and the per-service images are unchanged.
+  and the gateway in one container, started in order by `deploy/demo/start.sh`. The script is PID 1 and runs as root
+  only to supervise; PostgreSQL, the API and the gateway each run as their own user. The generated passwords are in
+  a root-only file, so the API's user cannot read the owner password or the database files, and its least-privilege
+  login really is the limit of what a bug in it can do. Compose and the per-service images are unchanged.
 
 ## Consequences
 
 - Positive: a reviewer gets the whole client flow with one command; every boundary (gateway identity, `ICoreBanking`,
   separate images) is where the real component plugs in.
-- Negative, or costs we accept: one demo client; no network resilience on the transaction read yet; the demo
-  container is not a production deployment model and is not scanned like the service images.
+- Negative, or costs we accept: one demo client, and no sign-in, so the README publishes the port on loopback only;
+  no network resilience on the transaction read yet; the demo container is not a production deployment model and is
+  not scanned like the service images. A first version ran everything as one user, which meant a bug in the API
+  could have read the owner password; the blind review caught that and it was fixed before release.
 - Follow-ups: OIDC sign-in in the gateway sets the same header from the session; a gRPC core banking adapter with
   timeouts, retries and a cache; Helm and Terraform for the real deployment.
 

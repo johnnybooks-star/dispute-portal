@@ -250,10 +250,20 @@ jobs:
           npx playwright install --with-deps chromium
           npm run e2e
 
-      - name: It runs as a non-root user and the API uses the least-privilege login
+      # PID 1 only supervises. Each process runs as its own user, and the API's user can read neither the passwords
+      # nor the database files, so a bug in the API is contained by its least-privilege login.
+      - name: Each process runs as its own user and the API is contained
         run: |
-          test "$(docker exec demo id -un)" = postgres
-          docker exec demo sh -c 'PGPASSWORD=$(grep OWNER_PASSWORD "$PGDATA/demo-secrets" | cut -d= -f2) \
+          docker exec demo ps -o user,args > processes.txt
+          cat processes.txt
+          grep -E '^postgres +postgres -c listen_addresses=127.0.0.1' processes.txt
+          grep -E '^api +dotnet DisputePortal.Disputes.Api.dll' processes.txt
+          grep -E '^gateway +dotnet DisputePortal.Gateway.dll' processes.txt
+          # A negated command never stops a bash script, so each "must fail" check exits explicitly.
+          if grep -q 'Password=' processes.txt; then echo "a password is on a command line" >&2; exit 1; fi
+          if docker exec -u api demo cat /var/lib/postgresql/demo-secrets; then echo "api can read the passwords" >&2; exit 1; fi
+          if docker exec -u api demo ls /var/lib/postgresql/18/docker; then echo "api can read the database files" >&2; exit 1; fi
+          docker exec demo sh -c 'PGPASSWORD=$(grep OWNER_PASSWORD /var/lib/postgresql/demo-secrets | cut -d= -f2) \
             psql -h 127.0.0.1 -U disputes -d disputes -tAc "SELECT DISTINCT usename FROM pg_stat_activity WHERE datname = '"'"'disputes'"'"' AND usename <> current_user"' \
             | grep -x disputes_api
 

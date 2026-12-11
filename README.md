@@ -15,7 +15,7 @@ You need Docker.
 
 ```bash
 docker build -t dispute-portal .
-docker run -p 8080:8080 dispute-portal
+docker run -p 127.0.0.1:8080:8080 dispute-portal
 ```
 
 Open http://localhost:8080 once the log says `open http://localhost:8080` (a few seconds after it starts). You are
@@ -31,8 +31,9 @@ signed in as Thandiwe, a fictional client. Things to try:
    and what was considered, and the ombud's details. *City Parking* (active) shows a resolution date that moved, with
    the reason.
 
-The container runs PostgreSQL, the API and the gateway together, for evaluation only. The data lives in the
-container; stop it with Ctrl+C.
+The container runs PostgreSQL, the API and the gateway together, each as its own user, for evaluation only. The data
+lives in the container; stop it with Ctrl+C. The command publishes the port on your machine only: the demo has no
+sign-in, so anyone who can reach it acts as the demo client.
 
 | Transactions | A new dispute | A final decision |
 |---|---|---|
@@ -53,6 +54,7 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 | Observability | OpenTelemetry traces, metrics and logs to Grafana in the compose stack | Built |
 | Delivery | Production images per service (chiseled, non-root), compose stack, the one-command demo image, CI with tests, image scans and secret scanning | Built and configured |
 | Sign-in | OIDC with a backend-for-frontend in the gateway; the demo signs everyone in as one fictional client ([ADR-0017](docs/adr/0017-demo-identity-simulated-core-banking-and-demo-image.md)) | Designed |
+| Abuse controls | Rate limits per client on the gateway, an Idempotency-Key on lodging (today a retry is refused by the one-open-dispute rule), and a CSRF header check once sign-in brings a session cookie (with no cookie today there is nothing to forge) | Designed |
 | Core banking | Simulated behind `ICoreBanking`; a gRPC adapter with timeouts, retries and caching replaces it | Designed |
 | Agents | Work queue, decisions, approvals; the rules and the queue index exist, the workbench screens do not | Designed |
 | Events | Outbox, Kafka, notifications (date changes, decisions), Valkey cache | Designed |
@@ -115,8 +117,9 @@ removes both afterwards.
 | `tests/Architecture.Tests` | Layer rules, banned packages, lock files, no writes around the audit trail |
 | `web/e2e` | The client flow in a real browser at phone size, keyboard access, and no WCAG 2.2 A or AA violations on any screen |
 
-CI also builds the images, scans them, starts the compose stack and the demo container, runs the browser tests
-against the demo, and checks the client flow, the non-root users and the least-privilege login in each.
+CI also builds the service images and scans them for vulnerabilities, starts the compose stack and the demo container,
+runs the browser tests against the demo, and checks the client flow, the users each process runs as, and the
+least-privilege login in each. The demo image itself is not scanned: it is for local evaluation, not deployment.
 
 ## Develop locally
 
@@ -185,7 +188,7 @@ Each control links to where it is implemented and how it is proven.
 | A refunded or finally declined transaction cannot be disputed again; the client is pointed to the ombud instead | [`ClientDisputes`](src/Disputes/Disputes.Application/ClientDisputes.cs) | [`CustomerFlowTests`](tests/Disputes.Api.Tests/CustomerFlowTests.cs) |
 | Every screen passes an automated WCAG 2.2 A and AA scan; keyboard users can skip to the content without leaving the screen | [`AppShell`](web/src/components/AppShell.tsx), the screens in [`web/src/pages`](web/src/pages) | [`client-flow.spec.ts`](web/e2e/client-flow.spec.ts) with axe, in the demo job in [CI](.github/workflows/ci.yml) |
 | Staff identities never reach the client; the timeline says "Our team" | [`CustomerContracts`](src/Disputes/Disputes.Api/CustomerContracts.cs) | [`CustomerFlowTests`](tests/Disputes.Api.Tests/CustomerFlowTests.cs) |
-| The demo container runs as a non-root user, keeps PostgreSQL on loopback, and the API uses the least-privilege login | [`start.sh`](deploy/demo/start.sh), [`Dockerfile`](Dockerfile) | Single-container demo job in [CI](.github/workflows/ci.yml) |
+| In the demo container each process runs as its own user, PostgreSQL listens on loopback only, and the API's user cannot read the owner password or the database files, so its least-privilege login is all a bug in it can reach | [`start.sh`](deploy/demo/start.sh), [`Dockerfile`](Dockerfile) | Single-container demo job in [CI](.github/workflows/ci.yml) |
 | Every timeline event records its channel, in the domain, the database and the audit trail; consultants can act for a client on the same case | [`ContactChannel`](src/Disputes/Disputes.Domain/ContactChannel.cs), channel check in [`InitialSchemaSql`](src/Disputes/Disputes.Infrastructure/Persistence/Sql/InitialSchemaSql.cs) | [`ClientCommitmentTests`](tests/Disputes.Domain.Tests/ClientCommitmentTests.cs), [`DisputeStorageTests`](tests/Disputes.Infrastructure.Tests/DisputeStorageTests.cs) stores every channel, [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs) |
 | A client in hardship is worked first; only a flag and a time are stored, and consent can be withdrawn | [`Dispute.DeclareHardship`](src/Disputes/Disputes.Domain/Dispute.cs), queue index and checks in [`DisputeConfiguration`](src/Disputes/Disputes.Infrastructure/Persistence/Configurations/DisputeConfiguration.cs) | [`ClientCommitmentTests`](tests/Disputes.Domain.Tests/ClientCommitmentTests.cs), [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs) |
 | One open dispute per transaction, even when two submissions arrive at once | Partial unique index in [`DisputeConfiguration`](src/Disputes/Disputes.Infrastructure/Persistence/Configurations/DisputeConfiguration.cs) | [`DisputeStorageTests`](tests/Disputes.Infrastructure.Tests/DisputeStorageTests.cs) |
