@@ -20,6 +20,22 @@
     "eslint/no-eval": "error",
     "eslint/no-implied-eval": "error",
     "eslint/no-new-func": "error",
-    "eslint/no-script-url": "error"
+    "eslint/no-script-url": "error",
+
+    // Privacy: the cookie policy (docs/legal/cookie-policy.md) promises no browser storage and no cookies set by
+    // scripts. Sign-in will use cookies the server sets, which scripts cannot read.
+    "eslint/no-restricted-globals": [
+      "error",
+      { "name": "localStorage", "message": "The cookie policy promises no browser storage." },
+      { "name": "sessionStorage", "message": "The cookie policy promises no browser storage." },
+      { "name": "indexedDB", "message": "The cookie policy promises no browser storage." }
+    ],
+    "eslint/no-restricted-properties": [
+      "error",
+      { "object": "document", "property": "cookie", "message": "Cookies are set by the server only." },
+      { "object": "window", "property": "localStorage", "message": "The cookie policy promises no browser storage." },
+      { "object": "window", "property": "sessionStorage", "message": "The cookie policy promises no browser storage." },
+      { "object": "window", "property": "indexedDB", "message": "The cookie policy promises no browser storage." }
+    ]
   }
 }

@@ -113,6 +113,8 @@ Each control links to where it is implemented and how it is proven.
 | Free text a person wrote is kept out of the permanent audit trail; only a fingerprint is stored | [`DisputesDbContext`](src/Disputes/Disputes.Infrastructure/Persistence/DisputesDbContext.cs) | [`AuditTrailTests`](tests/Disputes.Infrastructure.Tests/AuditTrailTests.cs) |
 | No code can change data around the audit trail with set-based updates or raw SQL | [`DisputesDbContext`](src/Disputes/Disputes.Infrastructure/Persistence/DisputesDbContext.cs) | [`AuditBypassTests`](tests/Architecture.Tests/AuditBypassTests.cs) |
 | Migrations run once per release as the owner, never at start-up, and are never rolled back | `--migrate` in [`Program`](src/Disputes/Disputes.Api/Program.cs), [ADR-0013](docs/adr/0013-migrations-as-a-one-off-job.md) | [`MigrationTests`](tests/Disputes.Infrastructure.Tests/MigrationTests.cs) |
+| The client terms state exactly the time limits, resolution times, appeal window and approval threshold the system applies | [Terms](docs/legal/terms-and-conditions.md), [`DisputePolicy`](src/Disputes/Disputes.Domain/DisputePolicy.cs) | [`DisputeTermsTests`](tests/Disputes.Domain.Tests/DisputeTermsTests.cs) fails the build if either changes without the other |
+| No cookies and no browser storage, as the cookie policy promises | [Cookie policy](docs/legal/cookie-policy.md), [`.oxlintrc.json`](web/.oxlintrc.json) | Gateway [`CookieTests`](tests/Gateway.Tests/CookieTests.cs) and API [`CookieTests`](tests/Disputes.Api.Tests/CookieTests.cs) check every kind of response; `npm run lint:rules` proves the storage and `document.cookie` bans fire |
 | Domain has no dependencies; Application depends only on Domain | [`src/Disputes`](src/Disputes) | [`DependencyRuleTests`](tests/Architecture.Tests/DependencyRuleTests.cs) checks lock files and compiled assemblies |
 | Packages excluded by [ADR-0015](docs/adr/0015-licence-hygiene.md), and their extensions, never enter the .NET build, directly or transitively | [`Directory.Packages.props`](Directory.Packages.props), lock files | [`LicenceHygieneTests`](tests/Architecture.Tests/LicenceHygieneTests.cs) |
 | No `dangerouslySetInnerHTML`, `eval`, `new Function`, string timers or `javascript:` URLs in the front end | [`web/.oxlintrc.json`](web/.oxlintrc.json) | `npm run lint:rules` proves each rule fires on [a fixture](web/lint-fixtures/banned-patterns.tsx) |
@@ -120,6 +122,14 @@ Each control links to where it is implemented and how it is proven.
 | Packages come only from nuget.org; npm install scripts are disabled | [`nuget.config`](nuget.config), [`web/.npmrc`](web/.npmrc) | Restore and install in [CI](.github/workflows/ci.yml) |
 | Reproducible builds | SDK, analyser rules and Node.js pinned; container images pinned by version and digest; central package versions; committed lock files | Locked-mode restore in [CI](.github/workflows/ci.yml) |
 | No secrets in the repository | `.gitignore`, `.env.example` | gitleaks over full history in [CI](.github/workflows/ci.yml), binary verified by a pinned hash |
+
+## Privacy, terms and cookies
+
+The client-facing [privacy notice](docs/legal/privacy-notice.md), [dispute terms and conditions](docs/legal/terms-and-conditions.md)
+and [cookie policy](docs/legal/cookie-policy.md) are written for the product as a bank would launch it, under POPIA and
+in plain language. They are part of the demonstration, not the documents of any real bank. Their promises are tested
+like any other control: the terms are checked against the rules the system applies, and the "no cookies, no browser
+storage" promise is checked on every kind of response and in the web app's code. See [docs/legal](docs/legal/README.md).
 
 ## Decisions
 
