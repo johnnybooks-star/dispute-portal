@@ -16,13 +16,21 @@ interface AppShellProps {
 export function AppShell({ title, children }: AppShellProps) {
   return (
     <div className={styles.shell}>
-      <a className={styles.skipLink} href="#main">
+      {/* The app routes with the address hash, so the link moves focus itself instead of changing the hash. */}
+      <a
+        className={styles.skipLink}
+        href="#main"
+        onClick={(event) => {
+          event.preventDefault()
+          document.getElementById('main')?.focus()
+        }}
+      >
         Skip to content
       </a>
       <DemoBanner />
       <AppBar title={title} />
 
-      <main id="main" className={styles.content}>
+      <main id="main" className={styles.content} tabIndex={-1}>
         {children}
       </main>
 

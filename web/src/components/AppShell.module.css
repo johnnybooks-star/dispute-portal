@@ -34,3 +34,9 @@
   font-size: var(--text-sm);
   text-align: center;
 }
+
+/* The content receives focus from the skip link only to move the keyboard there; it is not itself interactive. */
+.content:focus {
+  outline: none;
+  box-shadow: none;
+}
