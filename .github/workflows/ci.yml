@@ -108,6 +108,7 @@ jobs:
         run: |
           echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" > .env
           echo "DISPUTES_APP_PASSWORD=$(openssl rand -hex 16)" >> .env
+          echo "AUDIT_FINGERPRINT_KEY=$(openssl rand -hex 32)" >> .env
 
       - name: Build the images
         run: docker compose build

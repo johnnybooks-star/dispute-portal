@@ -87,11 +87,14 @@ chain, the trace id of the request, and a SHA-256 hash of the previous record's 
 - **Canonical form:** sorted keys, no whitespace, RFC 8785 string escaping, UTF-8. It does not depend on any JSON
   library's defaults, and test vectors are checked in CI by both the .NET code and a Python script that uses only the
   standard library, so an auditor can verify a chain with their own tools.
-- **Personal text is fingerprinted:** questions, answers, explanations and appeal grounds are stored in the audit
-  trail as a SHA-256 fingerprint salted with the event id. The text stays in the timeline, which can be archived when
-  retention ends, while the audit trail still proves exactly what was said. This is pseudonymisation, not anonymity:
-  the salt is stored alongside, so someone with access could confirm a guess of short text such as "yes". A keyed
-  HMAC, with the key destroyed at the end of retention, would close that and is the next step.
+- **Personal text is fingerprinted with a secret key:** questions, answers, explanations, what was considered, appeal
+  grounds and the reasons a date moved are stored in the audit trail as HMAC-SHA256 of the event id and the text,
+  under a key from configuration (`Audit:FingerprintKey`). The text stays in the timeline, which can be archived when
+  retention ends, while the audit trail still proves exactly what was said. Without the key, a reader of the audit
+  table cannot test a guess such as a phone number; destroying the key at the end of retention makes every
+  fingerprint permanently unlinkable to any text (crypto-shredding), without touching the append-only table. The API
+  refuses to start without a key outside development. An earlier version used an unkeyed SHA-256, which was only
+  pseudonymisation; review finding M5 led to the change before release.
 - The database allows each position in a chain once, so two writers cannot fork it. A save that fails leaves no audit
   record behind, so a retry audits each event once.
 

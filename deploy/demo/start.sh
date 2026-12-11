@@ -40,11 +40,16 @@ trap 'stop 0' TERM INT
 
 # First start: the passwords, then the database cluster. The passwords are written first, so a container stopped
 # halfway through simply runs initdb again on the next start.
+random() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 if [ ! -s "$secrets" ]; then
-    random() { head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
-    (umask 077 && printf 'OWNER_PASSWORD=%s\nAPP_PASSWORD=%s\n' "$(random)" "$(random)" > "$secrets")
+    (umask 077 && printf 'OWNER_PASSWORD=%s\nAPP_PASSWORD=%s\n' "$(random 18)" "$(random 18)" > "$secrets")
 fi
 . "$secrets"
+# The audit fingerprint key: 32 random bytes as hex. Added to a secrets file from an earlier version if it is missing.
+if [ -z "${AUDIT_KEY:-}" ]; then
+    AUDIT_KEY=$(random 32)
+    printf 'AUDIT_KEY=%s\n' "$AUDIT_KEY" >> "$secrets"
+fi
 
 if [ ! -s "$PGDATA/PG_VERSION" ]; then
     log "creating the database"
@@ -73,6 +78,7 @@ log "(on a new database, PostgreSQL logs that ef_migrations_history does not exi
 (
     export ConnectionStrings__Disputes="Host=127.0.0.1;Database=disputes;Username=disputes;Password=$OWNER_PASSWORD"
     export DemoData__Enabled=true
+    export Audit__FingerprintKey="$AUDIT_KEY"
     # On a new database EF Core first looks for its history table and logs the expected "does not exist" as an error,
     # so that one log category is switched off here. A real failure still stops the script with the exception. The
     # setting's name contains dots, which the shell cannot export, so env passes it.
@@ -96,6 +102,7 @@ log "starting the API and the gateway"
 (
     export ConnectionStrings__Disputes="Host=127.0.0.1;Database=disputes;Username=disputes_api;Password=$APP_PASSWORD"
     export ASPNETCORE_URLS=http://127.0.0.1:5101
+    export Audit__FingerprintKey="$AUDIT_KEY"
     cd "$app_dir/api" && exec $run_as api dotnet DisputePortal.Disputes.Api.dll
 ) &
 api_pid=$!

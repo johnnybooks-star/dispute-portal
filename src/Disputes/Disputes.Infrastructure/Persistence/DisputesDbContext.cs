@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Security.Cryptography;
-using System.Text;
 using DisputePortal.BuildingBlocks.Auditing;
 using DisputePortal.Disputes.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -16,7 +14,8 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence;
 /// SQL would bypass that, so an architecture test bans them in the source code, and the timeline and audit sets are
 /// internal to this assembly.
 /// </remarks>
-public sealed class DisputesDbContext(DbContextOptions<DisputesDbContext> options) : DbContext(options)
+public sealed class DisputesDbContext(DbContextOptions<DisputesDbContext> options, AuditFingerprint fingerprint)
+    : DbContext(options)
 {
     /// <summary>The module's PostgreSQL schema. Keeps its tables separate from other modules sharing a database.</summary>
     public const string Schema = "disputes";
@@ -125,25 +124,20 @@ public sealed class DisputesDbContext(DbContextOptions<DisputesDbContext> option
     }
 
     /// <summary>
-    /// The event's data for the permanent audit trail. Free text a person wrote is replaced by a fingerprint: the audit
-    /// trail still proves exactly what was said (the timeline's text must hash to it), without keeping personal
-    /// information in a table that can never be changed. The event id salts the fingerprint, so the same words in
-    /// two events give different values.
+    /// The event's data for the permanent audit trail. Free text a person wrote is replaced by a keyed fingerprint (see
+    /// <see cref="AuditFingerprint"/>): the audit trail still proves exactly what was said, without keeping personal
+    /// information in a table that can never be changed.
     /// </summary>
-    private static Dictionary<string, string> AuditData(DisputeEvent disputeEvent)
+    private Dictionary<string, string> AuditData(DisputeEvent disputeEvent)
     {
         var data = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, value) in disputeEvent.Data)
         {
-            data[key] = DisputeEvent.FreeTextKeys.Contains(key) ? Fingerprint(disputeEvent.Id, value) : value;
+            data[key] = DisputeEvent.FreeTextKeys.Contains(key) ? fingerprint.Of(disputeEvent.Id, value) : value;
         }
 
         data["eventId"] = disputeEvent.Id.ToString();
         data["channel"] = disputeEvent.Channel.ToString();
         return data;
     }
-
-    /// <summary>"sha256:" and the hex SHA-256 of "{eventId}:{text}" in UTF-8.</summary>
-    internal static string Fingerprint(Guid eventId, string text) =>
-        "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{eventId}:{text}")));
 }

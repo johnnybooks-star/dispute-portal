@@ -30,7 +30,17 @@ builder.Services.AddApiVersioning(options =>
 var disputesDatabase = builder.Configuration.GetConnectionString("Disputes")
     ?? throw new InvalidOperationException("Connection string 'Disputes' is not configured.");
 
-builder.Services.AddDisputesPersistence(disputesDatabase);
+// The key for audit fingerprints is a secret, and every real environment must set it: without the same key, no
+// fingerprint written today could be checked later. Local development may run without one, on a throwaway key.
+var fingerprintKey = builder.Configuration[AuditFingerprint.ConfigurationKey];
+var fingerprint = fingerprintKey is { Length: > 0 }
+    ? AuditFingerprint.FromHex(fingerprintKey)
+    : builder.Environment.IsDevelopment()
+        ? AuditFingerprint.Ephemeral()
+        : throw new InvalidOperationException(
+            $"{AuditFingerprint.ConfigurationKey} is not configured. Set it to a secret of 32 bytes or more, as hex.");
+
+builder.Services.AddDisputesPersistence(disputesDatabase, fingerprint);
 builder.Services.AddSingleton(new DisputePolicy(new DisputePolicyOptions()));
 builder.Services.AddScoped<ClientDisputes>();
 builder.Services.AddExceptionHandler<ExceptionMapping>();

@@ -47,8 +47,8 @@ public sealed class AuditTrailTests(PostgresDatabase database)
         var audited = (await ChainAsync(context, dispute.Id)).Single(r => r.Action == DisputeEventTypes.InformationRequested);
 
         questionEvent.Data["question"].ShouldBe(Question);
-        audited.Data["question"].ShouldBe(DisputesDbContext.Fingerprint(questionEvent.Id, Question));
-        audited.Data["question"].ShouldStartWith("sha256:");
+        audited.Data["question"].ShouldBe(PostgresDatabase.Fingerprint.Of(questionEvent.Id, Question));
+        audited.Data["question"].ShouldStartWith("hmac-sha256:");
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class AuditTrailTests(PostgresDatabase database)
             var record = chain.Single(r => r.Data["eventId"] == disputeEvent.Id.ToString());
             foreach (var key in disputeEvent.Data.Keys.Where(DisputeEvent.FreeTextKeys.Contains))
             {
-                record.Data[key].ShouldBe(DisputesDbContext.Fingerprint(disputeEvent.Id, disputeEvent.Data[key]));
+                record.Data[key].ShouldBe(PostgresDatabase.Fingerprint.Of(disputeEvent.Id, disputeEvent.Data[key]));
                 covered.Add(key);
             }
         }
