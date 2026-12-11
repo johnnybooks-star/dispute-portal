@@ -55,11 +55,20 @@ that only routes traffic. CI uses it to prove the API reached PostgreSQL.
 - Negative: a broken Kafka or Valkey connection does not show in readiness, so alerting must cover it. That is planned
   with the observability work.
 
+## Management port
+
+The gateway is the only service on the internet, so its health endpoints answer only on a management port
+(`Management:Port`, 8081 in the image) that is never published, and that port answers nothing else. The check uses the
+port the connection arrived on. `RequireHost("*:8081")` was rejected because it matches the `Host` header, which the
+caller writes: a request to the public port could simply claim the management port. `--healthcheck` calls the
+management port when one is set.
+
 ## Known constraint
 
-The gateway rejects requests for unknown host names. Kubernetes and load balancer health probes call a pod by its IP
-address, so host filtering would reject them. Before the gateway is deployed to a cluster, the health endpoints move to
-an internal management port that host filtering does not apply to, or the probes send the expected host name.
+The gateway rejects requests for unknown host names, on every port. Kubernetes and load balancer health probes call a
+pod by its IP address, so the probes must send an allowed host name (an `httpHeaders` entry with `Host: localhost` in
+the probe). Exempting the management port from host filtering would avoid that, but it means replacing the framework's
+host filtering with our own, which is not worth it before there is a cluster to deploy to.
 
 ## What would change our mind
 
