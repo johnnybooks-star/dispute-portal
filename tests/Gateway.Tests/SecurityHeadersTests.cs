@@ -72,6 +72,36 @@ public sealed class SecurityHeadersTests : IClassFixture<GatewayFactory>
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task A_rejected_host_name_gets_the_security_headers_and_no_page()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/");
+        request.Headers.Host = "evil.example";
+
+        var response = await _client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        Header(response, "Content-Security-Policy").ShouldContain("default-src 'self'");
+        Header(response, "X-Content-Type-Options").ShouldBe("nosniff");
+        Header(response, "Strict-Transport-Security").ShouldNotBeEmpty();
+        Header(response, "Server").ShouldBeEmpty();
+        (await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_api_response_is_never_stored_even_if_the_service_says_it_may_be()
+    {
+        await using var api = await FakeApi.StartAsync();
+        await using var gateway = new GatewayFactory { ApiAddress = api.Address };
+
+        var response = await gateway.CreateClient().GetAsync(
+            new Uri(FakeApi.CacheablePath, UriKind.Relative), TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        Header(response, "Cache-Control").ShouldBe("no-store");
+        Header(response, "Expires").ShouldBeEmpty();
+    }
+
     private static string Header(HttpResponseMessage response, string name) =>
         response.Headers.TryGetValues(name, out var values) || response.Content.Headers.TryGetValues(name, out values)
             ? string.Join(", ", values)
