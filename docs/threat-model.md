@@ -40,6 +40,8 @@ flowchart LR
 |---|---|---|---|
 | Spoofing | The browser sends `X-Customer-Id` of another client | The gateway removes any identity header from the browser on every route and sets the signed-in client's; the API refuses requests without one | `IdentityTests.The_gateway_replaces_a_customer_id_sent_by_the_browser_with_the_signed_in_client`, `CustomerFlowTests.Requests_without_a_signed_in_client_are_refused` |
 | Spoofing | A request with a forged `Host` header | Allowed host names only | `SecurityHeadersTests.Requests_for_unknown_host_names_are_rejected` |
+| Spoofing | The caller claims another address, host or scheme, or asks for another method or path (`X-Original-For`, `True-Client-IP`, `X-HTTP-Method-Override`, `X-Original-URL` and others) | The gateway removes headers only a trusted proxy may write and overwrites the standard forwarding headers | `ForwardedHeaderTests` |
+| Information disclosure | Health and readiness probed from the internet | Health answers only on a management port that is never published, judged by the port the connection arrived on, not the `Host` header | `ManagementPortTests`; the demo job in CI checks the published port returns 404 |
 | Tampering | A client disputes or changes someone else's dispute by id | Every query filters by client and id; not yours is 404, so existence is not confirmed | `CustomerFlowTests.Another_client_never_sees_or_changes_someone_else_s_dispute` |
 | Tampering | A client disputes a transaction that is not theirs | The transaction is fetched from core banking for that client only | `ClientDisputes.SubmitAsync`; same test as above |
 | Tampering | Two tabs, or a client and a consultant, change a dispute at once | `If-Match` with the dispute's version is required (428) and checked (412), backed by the database's version check | `CustomerFlowTests.Changes_need_the_current_version_so_nothing_is_overwritten`, `CustomerFlowTests.A_version_that_is_not_a_specific_version_is_refused_as_missing` |
@@ -63,7 +65,7 @@ flowchart LR
 | Business logic | Unlimited appeals by withdrawing and lodging again | A dispute with a decision cannot be withdrawn; a decided transaction cannot be disputed again | `ClientCommitmentTests.A_dispute_under_appeal_cannot_be_withdrawn_to_start_again`, `CustomerFlowTests.A_transaction_that_was_refunded_or_finally_declined_cannot_be_disputed_again` |
 | Business logic | The same transaction disputed twice by racing requests | A unique index allows one open dispute per transaction; the loser gets 409 with the open reference | `CustomerFlowTests.Lodging_a_dispute_gives_a_reference_a_committed_date_and_a_timeline_and_blocks_a_second_one` |
 | Business logic | An agent quietly moves a promised date | A reason the client sees, future dates only, at most 30 days past the date first promised | `ClientCommitmentTests.A_resolution_date_cannot_move_further_than_the_rules_allow` |
-| Supply chain | A compromised dependency or image | Lock files, central package versions, actions and images pinned by digest, Dependabot, dependency audits, Trivy image scans, secret scanning | CI jobs; [SECURITY.md](../SECURITY.md) |
+| Supply chain | A compromised dependency or image | Lock files, central package versions, actions and images pinned by digest, Dependabot, dependency audits, Trivy image scans, secret scanning | `ImagePinTests` fails if an image or action loses its pin; CI jobs; [SECURITY.md](../SECURITY.md) |
 
 ## Residual risks
 
