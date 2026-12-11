@@ -32,3 +32,8 @@ The first release: a client can view their transactions, dispute one, follow it 
   are listed in the README.
 - CVE-2026-136270 in the .NET runtime base image is accepted until 25 December 2026 with compensating controls; see
   SECURITY.md.
+- The gateway removes forwarding and override headers a caller could fake, answers health only on an unpublished
+  management port, sends the security headers even when it rejects a host name, and never lets an API response be
+  stored.
+- Every image and CI action is pinned by digest, and a test fails if one loses its pin. A check proves `.npmrc` stops
+  dependency install scripts, and CI reruns its audits and image scans weekly.
