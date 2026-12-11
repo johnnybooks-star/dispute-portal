@@ -91,6 +91,6 @@ loopback (`-p 127.0.0.1:8080:8080`).
 
 | Question | Where |
 |---|---|
-| Is a service up? | `/health/live` and `/health/ready` on each service ([ADR-0016](adr/0016-health-probes.md)) |
+| Is a service up? | `/health/live` and `/health/ready` on each service; the gateway answers them only on its management port, 8081 ([ADR-0016](adr/0016-health-probes.md)) |
 | What happened to one request? | Grafana, Explore, Tempo: search traces from the `gateway` service. The audit record of every change carries the same trace id |
 | Why was a request refused? | The problem details body: 401 no identity, 404 not yours, 409 conflict, 412 changed since read, 422 a rule, 428 no version, 429 rate limit |

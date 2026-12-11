@@ -79,6 +79,7 @@ Accepted for now, each with its owner and what would close it.
 | CVE-2026-136270 in the .NET runtime image | No patched image published yet | A patched image; the acceptance expires on 25 December 2026 ([SECURITY.md](../SECURITY.md#accepted-risks)) |
 | The demo container has no sign-in | It is for local evaluation | It publishes its port on loopback only; production uses sign-in (below) |
 | The audit table has no retention path | Partitioning it would weaken the unique position per chain | Archive whole chains of closed disputes after retention; destroy the fingerprint key |
+| No static code analysis in CI | Lint rules, banned-pattern tests and two blind reviews cover the code today, but nothing scans every change for injection or unsafe data flow | CodeQL for C# and TypeScript on every pull request and weekly, failing on high-severity results |
 
 ## Threats for parts not built yet
 
