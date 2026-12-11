@@ -27,6 +27,9 @@ trail. And a failed migration would stop every instance from starting.
   once the Helm chart exists. The API waits for it (`service_completed_successfully` in compose).
 - The running API connects as `disputes_api`, a login in the least-privilege `disputes_app` role. Its rights are set
   by the migration; the login itself is created by the environment's setup (`deploy/postgres/initdb` locally).
+- Until the first release, the initial migration is still being shaped and is changed in place: nothing has run it
+  outside tests, and a second migration would have to backfill a timeline its own trigger refuses to update. From the
+  first release onwards, every change is a new, forward-only migration, and the initial one is never edited again.
 - Migrations are never rolled back. The initial migration's `Down` throws, because rolling it back would delete the
   audit trail. A bad release is fixed by rolling forward with a new migration, or by restoring a backup. Breaking
   schema changes use expand and contract, so the previous release keeps working during a rollout.

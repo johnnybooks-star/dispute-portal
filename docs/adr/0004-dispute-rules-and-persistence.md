@@ -26,13 +26,33 @@ for most chargebacks. A portal that accepts a dispute the rules no longer allow 
 - **Four eyes:** a credit above the threshold (R5,000 by default) waits for a supervisor, who must not be the agent who
   asked. The dispute records both (`ApprovalRequestedBy`, `ApprovalDecidedBy`), and the database refuses a row where
   they are the same.
-- **One appeal:** a declined dispute can be appealed once, within 30 days, to a different agent. The second decision is
-  final and points the client to the National Financial Ombud. A declined dispute stays active until it closes, so a
-  second dispute on the same transaction cannot block the appeal.
+- **One appeal:** a declined dispute can be appealed once, to someone not involved in the decision, until the end of
+  the 30th South African day after the decline. The window is a date, not 30 times 24 hours, so the date the client is
+  told is the date the rule applies. The second decision is final and points the client to the National Financial
+  Ombud. A declined dispute stays active until it closes, so a second dispute on the same transaction cannot block the
+  appeal.
+- **Nothing closes in silence:** every decline carries the reasons and what was considered, written by the person who
+  decided (or standard wording when the client did not answer in time). Every event that declines, withdraws or closes
+  a dispute carries "next steps" from one source of wording (`ClientWording`): the appeal date, or on a final decision
+  the ombud's details, which a test checks against the terms. The text is recorded on the timeline, so the app, the
+  workbench and notifications show the same words, and the bank can prove what the client was told.
+- **A committed date:** the resolution date is set when the dispute is lodged. The assigned agent can move it, with a
+  reason the client sees, at most 30 days (configurable) past the date first promised for that round. An earlier date
+  is allowed. Each move is a timeline event, which is what a notification will be sent from.
+- **One case across every channel:** every event records how it reached the bank (online, chat, call centre, branch,
+  workbench or automated). Requests a client makes (lodge, answer, withdraw, appeal, hardship) can be captured by a
+  consultant, who is recorded as the actor, so a client locked out of the app is served on the same case.
+- **Hardship first:** a client who can't cover essentials can say so at any time while the dispute is open; the case
+  moves up the agent queue (priority, then resolution date). Only a flag and a time are stored, never circumstances,
+  and the client can withdraw consent, which is recorded too.
+- **Scams are their own route:** "I was tricked into paying someone" applies to EFT payments, has no chargeback and no
+  provisional credit, and a 10-day target, because a recall from the receiving bank only works if it is fast. The
+  recall itself belongs to the resolution saga.
 - **Dispute windows per channel**, counted in South African calendar dates: 120 days for card, EFT and ATM, 60 days for
   debit orders. A channel with no configured window cannot be disputed online (fail safe). Only rand is handled online.
 - **Money** is a `long` number of cents in a `Money` value type with a currency.
-- Settings (windows, thresholds, holidays, reason rules) are configuration in `DisputePolicyOptions`, not constants.
+- Settings (windows, thresholds, holidays, reason rules, the date-move limit and the ombud's details) are
+  configuration in `DisputePolicyOptions`, not constants.
 
 ### Current state plus an append-only timeline, not event sourcing
 
