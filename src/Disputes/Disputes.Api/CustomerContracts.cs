@@ -1,0 +1,168 @@
+using System.Globalization;
+using System.Text.Json.Serialization;
+using DisputePortal.Disputes.Application;
+using DisputePortal.Disputes.Domain;
+
+namespace DisputePortal.Disputes.Api;
+
+// Request and response bodies for the client's endpoints. Every text a client reads comes from ClientWording in the
+// domain, so the app, notifications and the terms use the same words. Staff identifiers are never sent to clients.
+
+/// <summary>Body of <c>POST /api/v1/disputes</c>.</summary>
+internal sealed record SubmitDisputeRequest(
+    string TransactionId,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<DisputeReason>))] DisputeReason Reason,
+    string Description,
+    long? AmountMinor,
+    bool Hardship);
+
+/// <summary>Body for an answer to a question or the grounds of an appeal.</summary>
+internal sealed record TextRequest(string Text);
+
+/// <summary>Body of <c>PUT /api/v1/disputes/{id}/hardship</c>.</summary>
+internal sealed record HardshipRequest(bool Hardship);
+
+internal sealed record ProfileResponse(string FirstName);
+
+/// <summary>A reason as offered to the client: a stable code for the request, and the words to show.</summary>
+internal sealed record ReasonOption(string Code, string Label)
+{
+    public static ReasonOption From(DisputeReason reason) => new(reason.ToString(), ClientWording.ReasonLabel(reason));
+}
+
+internal sealed record BlockerResponse(string Code, string Message);
+
+internal sealed record OpenDisputeResponse(Guid Id, string Reference);
+
+internal sealed record TransactionResponse(
+    string Id,
+    string AccountId,
+    DateTimeOffset OccurredAt,
+    string Description,
+    long AmountMinor,
+    string Currency,
+    string Direction,
+    string Channel,
+    string Status,
+    string? CardLast4,
+    bool CanDispute,
+    DateOnly? DisputeBy,
+    IReadOnlyList<ReasonOption> Reasons,
+    IReadOnlyList<BlockerResponse> Blockers,
+    OpenDisputeResponse? OpenDispute)
+{
+    public static TransactionResponse From(TransactionView view)
+    {
+        var t = view.Transaction;
+        return new(
+            t.TransactionId,
+            t.AccountId,
+            t.OccurredAt,
+            t.MerchantName,
+            t.Amount.Minor,
+            t.Amount.Currency,
+            t.Direction.ToString(),
+            t.Channel.ToString(),
+            t.Status.ToString(),
+            t.CardLast4,
+            view.CanDispute,
+            view.DisputeBy,
+            [.. view.Reasons.Select(ReasonOption.From)],
+            [.. view.Blockers.Select(b => new BlockerResponse(b.Code, b.Message))],
+            view.OpenDispute is { } open ? new OpenDisputeResponse(open.DisputeId, open.Reference) : null);
+    }
+}
+
+internal sealed record DisputeSummaryResponse(
+    Guid Id,
+    string Reference,
+    string TransactionId,
+    string Merchant,
+    DateTimeOffset TransactionDate,
+    long AmountMinor,
+    string Currency,
+    string Reason,
+    string ReasonLabel,
+    string Status,
+    string StatusLabel,
+    string? Outcome,
+    bool Urgent,
+    DateTimeOffset ResolutionDueAt,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? ClosedAt)
+{
+    public static DisputeSummaryResponse From(Dispute d) => new(
+        d.Id,
+        d.Reference,
+        d.TransactionId,
+        d.Transaction.MerchantName,
+        d.Transaction.OccurredAt,
+        d.DisputedAmount.Minor,
+        d.DisputedAmount.Currency,
+        d.Reason.ToString(),
+        ClientWording.ReasonLabel(d.Reason),
+        d.Status.ToString(),
+        ClientWording.StatusLabel(d.Status),
+        d.Outcome?.ToString(),
+        d.Priority == DisputePriority.High,
+        d.SlaDueAt,
+        d.CreatedAt,
+        d.ClosedAt);
+}
+
+/// <summary>One step on the client's timeline, worded for them.</summary>
+/// <param name="By">"You", "Our team" or "Automatic": never a staff member's identity.</param>
+/// <param name="Details">Labelled text for the step, such as the question asked or the reasons for a decline.</param>
+/// <param name="ResolutionDate">The resolution date this step set: on lodging, on appeal, or when the date moved.</param>
+internal sealed record TimelineEntry(
+    DateTimeOffset At,
+    string Type,
+    string Title,
+    string By,
+    string Channel,
+    IReadOnlyList<TimelineDetail> Details,
+    string? NextSteps,
+    DateTimeOffset? ResolutionDate);
+
+internal sealed record TimelineDetail(string Label, string Text);
+
+internal sealed record DisputeResponse(
+    DisputeSummaryResponse Summary,
+    string Description,
+    int Version,
+    ClientActions Actions,
+    IReadOnlyList<TimelineEntry> Timeline)
+{
+    // The detail keys a client may see, in the order they are shown, with their labels. Anything else stays internal.
+    private static readonly (string Key, string Label)[] VisibleDetails =
+    [
+        ("question", "Our question"),
+        ("answer", "Your answer"),
+        ("explanation", "Why"),
+        ("considered", "What we considered"),
+        ("grounds", "Your grounds for appeal"),
+        ("changeReason", "Why the date moved"),
+    ];
+
+    public static DisputeResponse From(Dispute d, ClientActions actions) => new(
+        DisputeSummaryResponse.From(d),
+        d.Description,
+        d.Version,
+        actions,
+        [.. d.Events.OrderBy(e => e.OccurredAt).ThenBy(e => e.Id).Select(e => new TimelineEntry(
+            e.OccurredAt,
+            e.Type,
+            ClientWording.EventTitle(e.Type),
+            e.ActorType switch
+            {
+                ActorType.Client => "You",
+                ActorType.System => "Automatic",
+                _ => e.Channel is ContactChannel.Chat or ContactChannel.CallCentre or ContactChannel.Branch
+                    ? "Our consultant, for you"
+                    : "Our team",
+            },
+            e.Channel.ToString(),
+            [.. VisibleDetails.Where(v => e.Data.ContainsKey(v.Key)).Select(v => new TimelineDetail(v.Label, e.Data[v.Key]))],
+            e.Data.GetValueOrDefault("nextSteps"),
+            e.Data.TryGetValue("slaDueAt", out var due) ? DateTimeOffset.Parse(due, CultureInfo.InvariantCulture) : null))]);
+}

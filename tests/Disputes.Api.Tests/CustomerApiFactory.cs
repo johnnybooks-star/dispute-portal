@@ -1,0 +1,31 @@
+using System.Net.Http.Headers;
+using DisputePortal.Disputes.Infrastructure.CoreBanking;
+using DisputePortal.Disputes.Infrastructure.Tests;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+
+namespace DisputePortal.Disputes.Api.Tests;
+
+/// <summary>
+/// Hosts the API in memory against the test database, connected as the least-privilege application login, with the
+/// demo history seeded through that same login.
+/// </summary>
+public sealed class CustomerApiFactory(PostgresDatabase database) : WebApplicationFactory<Program>
+{
+    public static readonly Guid DemoClient = SimulatedCoreBanking.DemoCustomerId;
+
+    /// <summary>A client the simulated core banking does not know, with no transactions or disputes.</summary>
+    public static readonly Guid OtherClient = Guid.Parse("0193f1a2-0000-7000-8000-00000000beef");
+
+    /// <summary>A client of the API, signed in as <paramref name="customerId"/> the way the gateway would sign them in.</summary>
+    public HttpClient ClientFor(Guid customerId)
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Add("X-Customer-Id", customerId.ToString());
+        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        return client;
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder) =>
+        builder.UseSetting("ConnectionStrings:Disputes", database.AppConnectionString);
+}

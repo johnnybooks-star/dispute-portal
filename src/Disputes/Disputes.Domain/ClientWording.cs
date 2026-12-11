@@ -35,6 +35,56 @@ public static class ClientWording
     /// <summary>What was considered when a dispute is declined because a question went unanswered.</summary>
     public const string UnansweredConsidered = "What you told us when you lodged the dispute, and the transaction details.";
 
+    /// <summary>How each reason is offered to the client, in the app and in the terms.</summary>
+    public static string ReasonLabel(DisputeReason reason) => reason switch
+    {
+        DisputeReason.UnauthorisedOrFraud => "I didn't make or authorise this payment",
+        DisputeReason.DuplicateCharge => "I was charged twice",
+        DisputeReason.IncorrectAmount => "I was charged the wrong amount",
+        DisputeReason.GoodsOrServicesNotReceived => "I didn't receive what I paid for",
+        DisputeReason.CancelledRecurringStillCharged => "I cancelled, but I'm still being charged",
+        DisputeReason.CashNotDispensed => "The ATM didn't give me my cash",
+        DisputeReason.AuthorisedPaymentScam => "I was tricked into paying someone",
+        _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, null),
+    };
+
+    /// <summary>The status as the client sees it. Internal steps, such as waiting for a supervisor, are not exposed.</summary>
+    public static string StatusLabel(DisputeStatus status) => status switch
+    {
+        DisputeStatus.Submitted => "Received",
+        DisputeStatus.InReview or DisputeStatus.PendingApproval => "Being reviewed",
+        DisputeStatus.AwaitingClientInfo => "Waiting for your answer",
+        DisputeStatus.Upheld => "Resolved in your favour",
+        DisputeStatus.Declined => "Declined",
+        DisputeStatus.Appealed => "Appeal received",
+        DisputeStatus.Withdrawn => "Withdrawn",
+        DisputeStatus.Closed => "Closed",
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, null),
+    };
+
+    /// <summary>
+    /// The timeline heading for an event, as the client sees it. Internal steps are worded from the client's side: a
+    /// supervisor approving a credit is shown as the dispute being resolved.
+    /// </summary>
+    public static string EventTitle(string eventType) => eventType switch
+    {
+        DisputeEventTypes.Submitted => "Dispute lodged",
+        DisputeEventTypes.CaseClaimed => "A consultant is reviewing your dispute",
+        DisputeEventTypes.InformationRequested => "We asked you a question",
+        DisputeEventTypes.InformationProvided => "You answered our question",
+        DisputeEventTypes.InformationRequestExpired => "Declined: we didn't receive your answer in time",
+        DisputeEventTypes.Withdrawn => "You withdrew the dispute",
+        DisputeEventTypes.Upheld or DisputeEventTypes.CreditApproved => "Resolved in your favour",
+        DisputeEventTypes.CreditApprovalRequested => "A second person is checking the refund",
+        DisputeEventTypes.CreditRejected or DisputeEventTypes.Declined => "Dispute declined",
+        DisputeEventTypes.Appealed => "Appeal received",
+        DisputeEventTypes.Closed => "Dispute closed",
+        DisputeEventTypes.ResolutionDateChanged => "Resolution date changed",
+        DisputeEventTypes.HardshipDeclared => "Marked as urgent: you can't cover essentials",
+        DisputeEventTypes.HardshipRemoved => "No longer marked as urgent",
+        _ => "Update",
+    };
+
     /// <summary>After a first decline: how to appeal, and by when.</summary>
     public static string AppealPossible(DateOnly lastDayToAppeal) => string.Create(CultureInfo.InvariantCulture,
         $"If you disagree, you can appeal by {lastDayToAppeal:d MMMM yyyy}. Someone who was not involved in this decision will review it.");

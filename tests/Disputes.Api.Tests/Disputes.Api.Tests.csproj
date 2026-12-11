@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Integration tests for the Disputes API, hosted in memory. -->
+  <!--
+    Integration tests for the Disputes API, hosted in memory. The customer flow runs against a real PostgreSQL, using
+    the same database fixture as the infrastructure tests (linked, not copied).
+  -->
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -10,12 +13,17 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Shouldly" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
 
   <ItemGroup>
     <Using Include="Shouldly" />
     <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Disputes.Infrastructure.Tests\PostgresDatabase.cs" Link="PostgresDatabase.cs" />
   </ItemGroup>
 
   <ItemGroup>

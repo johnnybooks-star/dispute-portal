@@ -29,17 +29,6 @@ public sealed class DisputeTermsTests
         (TransactionChannel.Atm, "ATM"),
     ];
 
-    private static readonly Dictionary<DisputeReason, string> ReasonLabels = new()
-    {
-        [DisputeReason.UnauthorisedOrFraud] = "I didn't make or authorise this payment",
-        [DisputeReason.DuplicateCharge] = "I was charged twice",
-        [DisputeReason.IncorrectAmount] = "I was charged the wrong amount",
-        [DisputeReason.GoodsOrServicesNotReceived] = "I didn't receive what I paid for",
-        [DisputeReason.CancelledRecurringStillCharged] = "I cancelled, but I'm still being charged",
-        [DisputeReason.CashNotDispensed] = "The ATM didn't give me my cash",
-        [DisputeReason.AuthorisedPaymentScam] = "I was tricked into paying someone",
-    };
-
     private static readonly Dictionary<ProvisionalCredit, string> CreditLabels = new()
     {
         [ProvisionalCredit.Full] = "The full amount",
@@ -61,7 +50,7 @@ public sealed class DisputeTermsTests
     {
         foreach (var (reason, rule) in Rules.Reasons)
         {
-            var row = $"| {ReasonLabels[reason]} | {AppliesTo(rule.Channels)} | {rule.ResolutionDays} days | {CreditLabels[rule.ProvisionalCredit]} |";
+            var row = $"| {ClientWording.ReasonLabel(reason)} | {AppliesTo(rule.Channels)} | {rule.ResolutionDays} days | {CreditLabels[rule.ProvisionalCredit]} |";
             Terms.ShouldContain(row, customMessage: reason.ToString());
         }
     }
@@ -89,9 +78,21 @@ public sealed class DisputeTermsTests
     [Fact]
     public void Every_reason_and_channel_has_client_wording()
     {
-        // Adding a reason or channel without wording for the terms fails here first, with a clear message.
-        Enum.GetValues<DisputeReason>().ShouldAllBe(reason => ReasonLabels.ContainsKey(reason));
+        // Adding a reason, status or channel without client wording fails here first, with a clear message. The app
+        // shows the same labels, so the terms and the screens cannot disagree.
+        Enum.GetValues<DisputeReason>().ShouldAllBe(reason => !string.IsNullOrWhiteSpace(ClientWording.ReasonLabel(reason)));
+        Enum.GetValues<DisputeStatus>().ShouldAllBe(status => !string.IsNullOrWhiteSpace(ClientWording.StatusLabel(status)));
         Rules.DisputeWindowDays.Keys.ShouldAllBe(channel => TimeLimitRows.ContainsKey(channel));
+    }
+
+    [Fact]
+    public void Every_timeline_event_has_a_heading_written_for_the_client()
+    {
+        var eventTypes = typeof(DisputeEventTypes).GetFields()
+            .Where(f => f.IsLiteral)
+            .Select(f => (string)f.GetRawConstantValue()!);
+
+        eventTypes.ShouldAllBe(type => ClientWording.EventTitle(type) != "Update");
     }
 
     /// <summary>"Card, EFT, debit order": the channels in a fixed order, as the terms list them.</summary>

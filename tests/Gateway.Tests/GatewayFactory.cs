@@ -17,11 +17,18 @@ public sealed class GatewayFactory : WebApplicationFactory<Program>
     /// <summary>Where /api requests are forwarded. Defaults to a closed port, so nothing answers.</summary>
     public string ApiAddress { get; init; } = "http://127.0.0.1:1/";
 
+    /// <summary>The demo client the gateway signs everyone in as. Null means no identity is configured.</summary>
+    public string? DemoCustomerId { get; init; }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Production");
         builder.UseSetting(WebHostDefaults.WebRootKey, _webRoot);
         builder.UseSetting("ReverseProxy:Clusters:api:Destinations:primary:Address", ApiAddress);
+        if (DemoCustomerId is not null)
+        {
+            builder.UseSetting("DemoIdentity:CustomerId", DemoCustomerId);
+        }
     }
 
     protected override void Dispose(bool disposing)
