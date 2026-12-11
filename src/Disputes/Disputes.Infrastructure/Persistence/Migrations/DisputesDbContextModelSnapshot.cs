@@ -193,6 +193,10 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("status");
 
+                    b.Property<int>("TimelineLength")
+                        .HasColumnType("integer")
+                        .HasColumnName("timeline_length");
+
                     b.Property<string>("TransactionId")
                         .IsRequired()
                         .HasColumnType("text")
@@ -309,6 +313,8 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_disputes_status", "status IN ('Submitted', 'InReview', 'AwaitingClientInfo', 'PendingApproval', 'Upheld', 'Declined', 'Appealed', 'Withdrawn', 'Closed')");
 
+                            t.HasCheckConstraint("ck_disputes_timeline_length", "timeline_length > 0");
+
                             t.HasCheckConstraint("ck_disputes_version", "version >= 0");
                         });
                 });
@@ -350,6 +356,10 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
                     b.Property<short>("SchemaVersion")
                         .HasColumnType("smallint")
                         .HasColumnName("schema_version");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
 
                     b.Property<string>("Type")
                         .IsRequired()

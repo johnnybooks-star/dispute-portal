@@ -64,10 +64,10 @@ public sealed class MigrationTests(PostgresDatabase database)
         var months = await MonthPartitionNamesAsync(30, 33);
         await database.ExecuteAsync(
             """
-            INSERT INTO disputes.dispute_events (id, dispute_id, occurred_at, type, actor_type, actor_id, channel, data)
+            INSERT INTO disputes.dispute_events (id, dispute_id, occurred_at, sequence, type, actor_type, actor_id, channel, data)
             VALUES (gen_random_uuid(), gen_random_uuid(),
                     date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' + interval '32 months 3 days',
-                    'Test', 'System', 'test', 'Automated', '{}')
+                    1, 'Test', 'System', 'test', 'Automated', '{}')
             """,
             asOwner: true);
 

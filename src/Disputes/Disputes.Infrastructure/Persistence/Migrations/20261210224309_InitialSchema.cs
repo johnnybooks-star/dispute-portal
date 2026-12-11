@@ -78,6 +78,7 @@ public partial class InitialSchema : Migration
                 updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                 closed_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                 version = table.Column<int>(type: "integer", nullable: false),
+                timeline_length = table.Column<int>(type: "integer", nullable: false),
                 currency = table.Column<string>(type: "character(3)", fixedLength: true, maxLength: 3, nullable: false),
                 disputed_amount_minor = table.Column<long>(type: "bigint", nullable: false),
                 transaction_snapshot = table.Column<string>(type: "jsonb", nullable: false)
@@ -96,6 +97,7 @@ public partial class InitialSchema : Migration
                 table.CheckConstraint("ck_disputes_priority", "priority IN (0, 1)");
                 table.CheckConstraint("ck_disputes_reason", "reason IN ('UnauthorisedOrFraud', 'DuplicateCharge', 'IncorrectAmount', 'GoodsOrServicesNotReceived', 'CancelledRecurringStillCharged', 'CashNotDispensed', 'AuthorisedPaymentScam')");
                 table.CheckConstraint("ck_disputes_status", "status IN ('Submitted', 'InReview', 'AwaitingClientInfo', 'PendingApproval', 'Upheld', 'Declined', 'Appealed', 'Withdrawn', 'Closed')");
+                table.CheckConstraint("ck_disputes_timeline_length", "timeline_length > 0");
                 table.CheckConstraint("ck_disputes_version", "version >= 0");
             });
 

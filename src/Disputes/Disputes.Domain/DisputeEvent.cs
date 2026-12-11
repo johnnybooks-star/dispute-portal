@@ -13,6 +13,7 @@ public sealed class DisputeEvent
 
     internal DisputeEvent(
         Guid disputeId,
+        int sequence,
         string type,
         Actor actor,
         ContactChannel channel,
@@ -24,6 +25,7 @@ public sealed class DisputeEvent
         Type = type;
         ActorType = actor.Type;
         ActorId = actor.Id;
+        Sequence = sequence;
         Channel = channel;
         OccurredAt = occurredAt;
         Data = data;
@@ -39,6 +41,12 @@ public sealed class DisputeEvent
     public ActorType ActorType { get; private set; }
 
     public string ActorId { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// The event's place in the dispute's timeline, from 1. Events can share a moment (lodging with the urgent flag
+    /// ticked records two at once), so the timeline is ordered by this number, not by time.
+    /// </summary>
+    public int Sequence { get; private set; }
 
     /// <summary>How this step reached the bank: online, chat, the call centre, a branch, the workbench or a process.</summary>
     public ContactChannel Channel { get; private set; }

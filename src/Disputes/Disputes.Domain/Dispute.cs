@@ -93,6 +93,12 @@ public sealed class Dispute
     /// <summary>Incremented on every change; used for optimistic concurrency.</summary>
     public int Version { get; private set; }
 
+    /// <summary>
+    /// How many events the timeline holds; the next event gets the next number. Kept on the dispute, so numbering does
+    /// not depend on the timeline being loaded, and protected by the version check like every other change.
+    /// </summary>
+    public int TimelineLength { get; private set; }
+
     /// <summary>The timeline, oldest first. Includes events loaded from storage and any added since.</summary>
     public IReadOnlyList<DisputeEvent> Events => _events;
 
@@ -502,7 +508,7 @@ public sealed class Dispute
     }
 
     private void Record(string eventType, Actor actor, ContactChannel channel, DateTimeOffset now, Dictionary<string, string> data) =>
-        _events.Add(new DisputeEvent(Id, eventType, actor, channel, now, data));
+        _events.Add(new DisputeEvent(Id, ++TimelineLength, eventType, actor, channel, now, data));
 
     /// <summary>
     /// The channel for staff and processes: staff act in the workbench, processes automatically. Actions a client asks

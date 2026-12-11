@@ -54,10 +54,12 @@ internal static class InitialSchemaSql
             type           text        NOT NULL,
             actor_type     text        NOT NULL,
             actor_id       text        NOT NULL,
+            sequence       integer     NOT NULL,
             channel        text        NOT NULL,
             data           jsonb       NOT NULL,
             schema_version smallint    NOT NULL DEFAULT 1,
             CONSTRAINT pk_dispute_events PRIMARY KEY (id, occurred_at),
+            CONSTRAINT ck_dispute_events_sequence CHECK (sequence > 0),
             CONSTRAINT ck_dispute_events_channel
                 CHECK (channel IN ('Online', 'Chat', 'CallCentre', 'Branch', 'Workbench', 'Automated'))
         ) PARTITION BY RANGE (occurred_at);
@@ -203,8 +205,8 @@ internal static class InitialSchemaSql
         GRANT SELECT, INSERT ON disputes.disputes TO disputes_app;
         GRANT UPDATE (
             status, outcome, assigned_agent_id, declined_by_agent_id, declined_at, client_info_due_at, sla_due_at,
-            approval_requested_by, approval_decided_by, appealed_at, hardship_declared_at, priority, updated_at,
-            closed_at, version
+            approval_requested_by, approval_decided_by, appealed_at, hardship_declared_at, priority, timeline_length,
+            updated_at, closed_at, version
         ) ON disputes.disputes TO disputes_app;
         GRANT SELECT, INSERT ON disputes.dispute_events TO disputes_app;
         -- Every column except recorded_at, which is always the database's own clock.

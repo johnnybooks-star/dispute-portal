@@ -29,6 +29,7 @@ internal sealed class DisputeConfiguration : IEntityTypeConfiguration<Dispute>
 
             // The appeal window is counted from the decline, so a declined dispute must say when that was.
             table.HasCheckConstraint("ck_disputes_declined_has_date", "status <> 'Declined' OR declined_at IS NOT NULL");
+            table.HasCheckConstraint("ck_disputes_timeline_length", "timeline_length > 0");
 
             // Priority is stored as a number so the queue can sort on it. Hardship always means high priority.
             var priorities = string.Join(", ", Enum.GetValues<DisputePriority>().Select(p => (short)p));
