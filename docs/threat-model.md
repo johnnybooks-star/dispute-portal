@@ -1,0 +1,90 @@
+# Threat model
+
+What can go wrong in the Dispute Portal as it is built today, what stops it, and the test that proves each control.
+Threats that only apply to parts not built yet (sign-in, evidence uploads, agent screens, Kafka) are listed at the end
+with the control planned for them, so nothing is claimed that the code does not do.
+
+Reviewed: 11 December 2026, after the customer flow, with two independent reviews of the code. Review this document
+whenever a new flow or trust boundary is added.
+
+## What is being protected
+
+| Asset | Why it matters |
+|---|---|
+| A client's transactions and disputes | Personal information under POPIA; another client must never see or change them |
+| The outcome of a dispute | Money moves on it; a wrong decision is a financial loss or an unfair outcome |
+| The timeline and audit trail | Evidence for the client, the ombud and regulators that the bank kept its promises |
+| What the client was told | Dates, reasons and next steps are promises the bank can be held to |
+| Secrets: database passwords, the audit fingerprint key | Each one unlocks the assets above |
+
+## Data flow and trust boundaries
+
+```mermaid
+flowchart LR
+  browser([Browser]) -- "1. internet: HTTPS in production" --> gateway[Gateway]
+  gateway -- "2. internal network, identity header" --> api[Disputes API]
+  api -- "3. least-privilege login" --> db[(PostgreSQL)]
+  api --> core[Core banking, simulated]
+  migrate[Migrate job] -- "schema owner, once per release" --> db
+```
+
+1. **Browser to gateway.** Everything from the browser is untrusted: paths, headers, bodies, the identity it claims.
+2. **Gateway to API.** The API trusts one thing from the gateway, the client's identity, and is reachable only through
+   the gateway.
+3. **API to database.** The API connects with a login that cannot change the schema, delete disputes or rewrite
+   history. Only the one-off migrate job uses the owner.
+
+## Threats and controls (STRIDE)
+
+| Threat | Example | Control | Proof |
+|---|---|---|---|
+| Spoofing | The browser sends `X-Customer-Id` of another client | The gateway removes any identity header from the browser on every route and sets the signed-in client's; the API refuses requests without one | `IdentityTests.The_gateway_replaces_a_customer_id_sent_by_the_browser_with_the_signed_in_client`, `CustomerFlowTests.Requests_without_a_signed_in_client_are_refused` |
+| Spoofing | A request with a forged `Host` header | Allowed host names only | `SecurityHeadersTests.Requests_for_unknown_host_names_are_rejected` |
+| Tampering | A client disputes or changes someone else's dispute by id | Every query filters by client and id; not yours is 404, so existence is not confirmed | `CustomerFlowTests.Another_client_never_sees_or_changes_someone_else_s_dispute` |
+| Tampering | A client disputes a transaction that is not theirs | The transaction is fetched from core banking for that client only | `ClientDisputes.SubmitAsync`; same test as above |
+| Tampering | Two tabs, or a client and a consultant, change a dispute at once | `If-Match` with the dispute's version is required (428) and checked (412), backed by the database's version check | `CustomerFlowTests.Changes_need_the_current_version_so_nothing_is_overwritten`, `CustomerFlowTests.A_version_that_is_not_a_specific_version_is_refused_as_missing` |
+| Tampering | Someone with database access edits or deletes history | Append-only triggers on the timeline and audit trail, including TRUNCATE on every partition; the application role holds no UPDATE or DELETE privilege on them | `DatabasePermissionTests.Nobody_can_change_or_remove_the_audit_trail_not_even_the_owner`, `DatabasePermissionTests.The_application_role_holds_no_privilege_to_rewrite_history` |
+| Tampering | An owner disables a trigger and edits an audit record | A hash chain per dispute, in a canonical format an auditor can check with their own tools | `AuditTrailTests.A_record_changed_behind_the_database_s_back_is_detected_and_pinpointed`, `verify-audit-vectors.py` in CI |
+| Tampering | Code writes to the database around the audit trail | Set-based updates and raw SQL are banned in the source | `AuditBypassTests.No_source_file_uses_set_based_updates_or_raw_sql` |
+| Tampering | The application backdates an audit record | `recorded_at` is the database's clock; the application role cannot insert it | `DatabasePermissionTests.The_application_cannot_choose_when_an_audit_record_was_recorded` |
+| Repudiation | An agent denies approving their own credit | Four eyes in the domain and the database; every action is recorded with actor, channel, time and trace id | `DisputeTests.The_agent_who_requested_a_credit_cannot_approve_it`, `DatabasePermissionTests.The_database_refuses_a_credit_decided_by_the_agent_who_asked_for_it`, `AuditTrailTests.Audit_records_carry_the_trace_id_of_the_request_that_made_the_change` |
+| Repudiation | The bank cannot prove what it told the client | The next steps, reasons and dates are recorded on the timeline from one source of wording | `ClientCommitmentTests.Every_decision_and_closure_tells_the_client_what_happens_next` |
+| Information disclosure | Staff identities reach the client | The client's timeline shows "Our team", never a staff id | `CustomerFlowTests.The_history_shows_ended_disputes_with_what_the_client_was_told_and_no_staff_identities` |
+| Information disclosure | Personal text kept forever in the audit trail | Only a keyed fingerprint (HMAC-SHA256) is kept; without the key a guess cannot be checked, and destroying the key unlinks it for good | `AuditFingerprintTests`, `AuditTrailTests.Every_kind_of_free_text_is_fingerprinted_in_the_audit_trail`, `StartupTests.Outside_development_the_api_will_not_start_without_an_audit_fingerprint_key` |
+| Information disclosure | Errors reveal internals | Problem details without exception details | `ErrorHandlingTests.Unhandled_exceptions_return_problem_details_without_exception_details` |
+| Information disclosure | Full card numbers stored | Only the last four digits are accepted | `DisputeTests.Only_the_last_four_card_digits_may_be_stored` |
+| Information disclosure | Cross-site scripting reads a client's data | React escaping, a strict Content-Security-Policy, and lint rules that ban `dangerouslySetInnerHTML`, `eval` and browser storage | `SecurityHeadersTests.Security_headers_are_on_every_response`, `npm run lint:rules` |
+| Information disclosure | Tracking without consent | No cookies are set at all today | `CookieTests.No_response_sets_a_cookie` (gateway and API) |
+| Denial of service | One client floods changes, filling the permanent history | Per-client budgets on the gateway: 30 changes and 300 reads a minute, 429 with Retry-After | `RateLimitTests.Changes_beyond_the_budget_are_refused_with_429_and_a_time_to_wait` |
+| Denial of service | Input that crashes the API | Numbers for reasons, malformed versions and hidden characters are refused with 400, 422 or 428, never 500 | `CustomerFlowTests.A_reason_sent_as_a_number_is_a_bad_request_not_a_server_error`, `DisputeTests.Text_with_hidden_control_characters_is_rejected` |
+| Elevation of privilege | A flaw in the API used to take over the database | The API's login cannot change the schema; in the demo container each process runs as its own user and the API's user cannot read the owner password or the data files | `DatabasePermissionTests.The_application_login_is_not_a_superuser`, demo job in CI |
+| Elevation of privilege | A flaw in partition maintenance used for superuser power | The function belongs to `disputes_owner`, a role with no login that can only add partitions | `DatabasePermissionTests.The_partition_function_runs_with_a_dedicated_owner_not_a_superuser` |
+| Elevation of privilege | A pre-existing role with too much power is reused | The migration refuses a role with login or administrative rights | `DatabasePermissionTests.A_role_that_already_exists_with_more_power_than_it_should_stops_the_migration` |
+| Business logic | Unlimited appeals by withdrawing and lodging again | A dispute with a decision cannot be withdrawn; a decided transaction cannot be disputed again | `ClientCommitmentTests.A_dispute_under_appeal_cannot_be_withdrawn_to_start_again`, `CustomerFlowTests.A_transaction_that_was_refunded_or_finally_declined_cannot_be_disputed_again` |
+| Business logic | The same transaction disputed twice by racing requests | A unique index allows one open dispute per transaction; the loser gets 409 with the open reference | `CustomerFlowTests.Lodging_a_dispute_gives_a_reference_a_committed_date_and_a_timeline_and_blocks_a_second_one` |
+| Business logic | An agent quietly moves a promised date | A reason the client sees, future dates only, at most 30 days past the date first promised | `ClientCommitmentTests.A_resolution_date_cannot_move_further_than_the_rules_allow` |
+| Supply chain | A compromised dependency or image | Lock files, central package versions, actions and images pinned by digest, Dependabot, dependency audits, Trivy image scans, secret scanning | CI jobs; [SECURITY.md](../SECURITY.md) |
+
+## Residual risks
+
+Accepted for now, each with its owner and what would close it.
+
+| Risk | Why it remains | What closes it |
+|---|---|---|
+| Removing the newest audit records is not visible from the chain alone | A chain proves order and content, not that nothing was cut off the end | A signed copy of each chain's head, stored where the database owner cannot write (WORM storage) |
+| A database superuser can disable triggers | Superusers can do anything in PostgreSQL | The hash chain shows edits; production access through break-glass accounts with alerts |
+| One rate-limit counter per gateway instance | No shared store yet | A shared counter in Valkey |
+| CVE-2026-136270 in the .NET runtime image | No patched image published yet | A patched image; the acceptance expires on 25 December 2026 ([SECURITY.md](../SECURITY.md#accepted-risks)) |
+| The demo container has no sign-in | It is for local evaluation | It publishes its port on loopback only; production uses sign-in (below) |
+| The audit table has no retention path | Partitioning it would weaken the unique position per chain | Archive whole chains of closed disputes after retention; destroy the fingerprint key |
+
+## Threats for parts not built yet
+
+| Part | Threat | Planned control |
+|---|---|---|
+| Sign-in | Stolen tokens replayed from another device | OIDC with PKCE through a backend-for-frontend in the gateway: tokens never reach the browser; a `__Host-` session cookie that is `HttpOnly`, `Secure` and `SameSite=Strict` |
+| Sign-in | Cross-site request forgery once a cookie exists | A required custom header on every change, checked by the gateway |
+| Agent screens | A client calls agent endpoints | Separate route groups with role policies; deny by default |
+| Evidence uploads | Malicious files | Type sniffing, size limits, a malware scan before anyone opens it, a private bucket and short-lived links |
+| Events and notifications | Personal data in SMS or Kafka messages | Notifications carry a reference, never amounts or merchant names; schemas reviewed for personal data |
+| Lodging | A retried request after a network drop | An `Idempotency-Key` on lodging (today the one-open-dispute rule already refuses the duplicate) |
