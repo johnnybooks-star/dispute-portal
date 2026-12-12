@@ -1,3 +1,4 @@
+using System.Globalization;
 using DisputePortal.Disputes.Domain;
 using DisputePortal.Disputes.Infrastructure.Persistence;
 using DisputePortal.Disputes.Infrastructure.Persistence.Sql;
@@ -448,6 +449,38 @@ public sealed class DatabasePermissionTests(PostgresDatabase database)
             await database.ExecuteAsync($"REVOKE {DisputesDbContext.AppRole} FROM {DisputesDbContext.RelayRole}", asOwner: true);
         }
     }
+
+    [Theory]
+    [InlineData("CREATE TABLE public.left_behind (id int); GRANT SELECT ON public.left_behind TO {0}", "DROP TABLE public.left_behind")]
+    [InlineData("CREATE SCHEMA left_behind AUTHORIZATION {0}", "DROP SCHEMA left_behind")]
+    [InlineData("CREATE FUNCTION public.left_behind() RETURNS int LANGUAGE sql AS 'SELECT 1'; GRANT EXECUTE ON FUNCTION public.left_behind() TO {0}", "DROP FUNCTION public.left_behind()")]
+    [InlineData("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO {0}", "ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE SELECT ON TABLES FROM {0}")]
+    [InlineData("DO $$ BEGIN EXECUTE format('GRANT CREATE ON DATABASE %I TO {0}', current_database()); END $$", "DO $$ BEGIN EXECUTE format('REVOKE CREATE ON DATABASE %I FROM {0}', current_database()); END $$")]
+    public async Task A_system_role_holding_anything_outside_the_disputes_schema_stops_the_migration(string grant, string undo)
+    {
+        // Roles are shared by every database on the server and may already exist. Checking their attributes and
+        // memberships is not enough: a right granted on another schema, a default privilege or the right to create
+        // schemas would survive the migrations unseen.
+        foreach (var role in SystemRoles)
+        {
+            await database.ExecuteAsync(string.Format(CultureInfo.InvariantCulture, grant, role), asOwner: true);
+            try
+            {
+                var refused = await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsync(RoleSql.NothingElsewhere, asOwner: true));
+                refused.MessageText.ShouldContain(role);
+            }
+            finally
+            {
+                await database.ExecuteAsync(string.Format(CultureInfo.InvariantCulture, undo, role), asOwner: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task The_system_roles_as_the_migrations_built_them_pass_the_check() =>
+        await database.ExecuteAsync(RoleSql.NothingElsewhere, asOwner: true);
+
+    private static readonly string[] SystemRoles = ["disputes_app", "disputes_relay", "disputes_maintenance", "disputes_owner"];
 
     [Fact]
     public async Task A_relay_role_that_already_exists_with_more_power_than_it_should_stops_the_migration()

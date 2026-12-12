@@ -34,6 +34,12 @@ internal static class NotificationsSql
                   AND NOT (d.classid = 'pg_namespace'::regclass AND d.objid = 'notifications'::regnamespace)
                   AND NOT (d.classid = 'pg_class'::regclass
                            AND d.objid IN (SELECT oid FROM pg_class WHERE relnamespace = 'notifications'::regnamespace))
+            ) OR EXISTS (
+                -- Rights on the database itself are recorded with the server, not with this database.
+                SELECT 1 FROM pg_database db, aclexplode(db.datacl) a
+                WHERE db.datname = current_database()
+                  AND a.grantee = 'notifications_app'::regrole
+                  AND a.privilege_type = 'CREATE'
             ) THEN
                 RAISE EXCEPTION 'Role notifications_app already owns objects or holds rights outside the notifications schema; revoke them first';
             END IF;

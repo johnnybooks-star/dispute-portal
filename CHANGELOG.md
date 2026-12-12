@@ -35,6 +35,8 @@ The first release: a client can view their transactions, dispute one, follow it 
   read disputes.
 - Kafka settings from configuration, for the worker and notifications alike, can no longer load a native library,
   run a program or turn off the broker certificate name check.
+- The migrations refuse a system role that already owns or holds anything outside its own schema, including default
+  privileges and the right to create schemas, so a role left behind on a shared server cannot keep old rights.
 - The worker: an outbox relay that publishes dispute events to Kafka in order per dispute, with an idempotent producer
   that waits for all in-sync replicas, retries with backoff, sets aside a message it cannot send, and keeps one active
   instance with standbys. Kafka 4 in KRaft mode in the compose stack.
