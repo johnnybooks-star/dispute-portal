@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Infrastructure adapters for the disputes module: PostgreSQL persistence, the audit trail, and the simulated core
-    banking used until a real core banking adapter exists.
+    Infrastructure adapters for the disputes module: PostgreSQL persistence, the audit trail, the outbox of events for
+    Kafka, and the simulated core banking used until a real core banking adapter exists.
   -->
 
   <ItemGroup>
@@ -19,5 +19,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Disputes.Application\Disputes.Application.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\BuildingBlocks.csproj" />
+    <ProjectReference Include="..\..\Contracts\Contracts.csproj" />
   </ItemGroup>
 </Project>

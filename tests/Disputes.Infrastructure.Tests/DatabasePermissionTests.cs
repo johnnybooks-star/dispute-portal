@@ -303,6 +303,104 @@ public sealed class DatabasePermissionTests(PostgresDatabase database)
         check.Disputes.Single(d => d.Id == dispute.Id).Status.ShouldBe(DisputeStatus.Closed);
     }
 
+    [Theory]
+    [InlineData("SELECT count(*) FROM disputes.outbox_messages")]
+    [InlineData("UPDATE disputes.outbox_messages SET published_at = now()")]
+    [InlineData("DELETE FROM disputes.outbox_messages")]
+    [InlineData("TRUNCATE disputes.outbox_messages")]
+    public async Task The_application_can_queue_events_but_cannot_read_mark_or_remove_them(string sql)
+    {
+        // A compromised API cannot see what is queued, hide an event by marking it sent, or delete one.
+        await LodgeAsync();
+
+        (await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsync(sql))).SqlState
+            .ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    [Fact]
+    public async Task The_application_cannot_queue_an_event_that_claims_to_be_sent_already()
+    {
+        var refused = await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsync(
+            """
+            INSERT INTO disputes.outbox_messages (id, topic, message_key, key_sequence, message_type, payload, occurred_at, published_at)
+            VALUES (gen_random_uuid(), 't', 'k', 1, 'm', '{}', now(), now())
+            """));
+
+        refused.SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    [Theory]
+    [InlineData("SELECT count(*) FROM disputes.disputes")]
+    [InlineData("SELECT count(*) FROM disputes.dispute_events")]
+    [InlineData("SELECT count(*) FROM disputes.audit_records")]
+    [InlineData("INSERT INTO disputes.outbox_messages (id, topic, message_key, key_sequence, message_type, payload, occurred_at) VALUES (gen_random_uuid(), 't', 'k', 1, 'm', '{}', now())")]
+    [InlineData("UPDATE disputes.outbox_messages SET payload = '{}'")]
+    [InlineData("TRUNCATE disputes.outbox_messages")]
+    public async Task The_relay_can_only_read_the_outbox_and_record_delivery(string sql)
+    {
+        // The relay needs nothing else: it cannot read disputes, forge an event or change one that is queued.
+        (await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsRelayAsync(sql))).SqlState
+            .ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    [Fact]
+    public async Task The_relay_can_do_its_normal_work()
+    {
+        var dispute = await LodgeAsync();
+        var id = new NpgsqlParameter("id", dispute.Events.Single().Id);
+
+        (await database.ScalarAsRelayAsync<string>(
+            "SELECT message_type FROM disputes.outbox_messages WHERE id = @id", id)).ShouldBe("dispute-event.v1");
+        await database.ExecuteAsRelayAsync(
+            """
+            UPDATE disputes.outbox_messages
+            SET attempts = attempts + 1, next_attempt_at = now(), last_error = 'broker unavailable'
+            WHERE id = @id
+            """,
+            new NpgsqlParameter("id", dispute.Events.Single().Id));
+        await database.ExecuteAsRelayAsync(
+            "UPDATE disputes.outbox_messages SET published_at = now() WHERE id = @id",
+            new NpgsqlParameter("id", dispute.Events.Single().Id));
+        await database.ExecuteAsRelayAsync(
+            "DELETE FROM disputes.outbox_messages WHERE id = @id AND published_at IS NOT NULL",
+            new NpgsqlParameter("id", dispute.Events.Single().Id));
+
+        (await database.ScalarAsync<long>(
+            "SELECT count(*) FROM disputes.outbox_messages WHERE id = @id", asOwner: true,
+            new NpgsqlParameter("id", dispute.Events.Single().Id))).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_relay_role_that_already_exists_with_more_power_than_it_should_stops_the_migration()
+    {
+        await database.ExecuteAsync($"ALTER ROLE {DisputesDbContext.RelayRole} LOGIN", asOwner: true);
+        try
+        {
+            var refused = await Should.ThrowAsync<PostgresException>(() =>
+                database.ExecuteAsync(OutboxSql.Roles, asOwner: true));
+            refused.MessageText.ShouldContain(DisputesDbContext.RelayRole);
+        }
+        finally
+        {
+            await database.ExecuteAsync($"ALTER ROLE {DisputesDbContext.RelayRole} NOLOGIN", asOwner: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("published_at = now(), failed_at = now()", "ck_outbox_messages_published_or_failed")]
+    [InlineData("attempts = -1", "ck_outbox_messages_attempts")]
+    public async Task The_database_refuses_a_delivery_state_the_relay_could_never_produce(string change, string constraint)
+    {
+        var dispute = await LodgeAsync();
+
+        var refused = await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsRelayAsync(
+            $"UPDATE disputes.outbox_messages SET {change} WHERE id = @id",
+            new NpgsqlParameter("id", dispute.Events.Single().Id)));
+
+        refused.SqlState.ShouldBe(PostgresErrorCodes.CheckViolation);
+        refused.ConstraintName.ShouldBe(constraint);
+    }
+
     private async Task<Dispute> LodgeAsync()
     {
         // R7,500: above the approval threshold, so the normal-work test goes through four eyes.

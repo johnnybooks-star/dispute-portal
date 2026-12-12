@@ -15,6 +15,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Architecture.Tests/Architecture.Tests.csproj" />
     <Project Path="tests/BuildingBlocks.Tests/BuildingBlocks.Tests.csproj" />
+    <Project Path="tests/Contracts.Tests/Contracts.Tests.csproj" />
     <Project Path="tests/Disputes.Api.Tests/Disputes.Api.Tests.csproj" />
     <Project Path="tests/Disputes.Domain.Tests/Disputes.Domain.Tests.csproj" />
     <Project Path="tests/Disputes.Infrastructure.Tests/Disputes.Infrastructure.Tests.csproj" />

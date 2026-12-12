@@ -10,11 +10,10 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations;
 /// </summary>
 public partial class InitialSchema : Migration
 {
-    private static readonly string[] IdempotencyKeyColumns = ["customer_id", "idempotency_key"];
-
     private static readonly string[] ChainPositionColumns = ["entity_id", "position"];
     private static readonly string[] QueueColumns = ["priority", "sla_due_at"];
     private static readonly bool[] QueueDescending = [true, false];
+    private static readonly string[] IdempotencyKeyColumns = ["customer_id", "idempotency_key"];
 
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

@@ -49,6 +49,7 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 | Client flow | Transactions with eligibility, lodging a dispute, active and history views, timeline, withdraw, answer, appeal, hardship flag | Built |
 | Dispute rules | State machine with per-action guards, windows per channel (60 days for debit orders), four eyes above R5,000, one appeal then the ombud, committed dates, outcome messages, channels, hardship priority, scam route | Built |
 | Data | PostgreSQL schema with constraints, monthly partitions, append-only timeline and audit trail, hash chain per dispute, least-privilege login, migrations as a one-off job | Built |
+| Events | Every change queued as an event in the same transaction ([transactional outbox](docs/adr/0005-transactional-outbox-and-kafka.md)), with a versioned contract and [published example](docs/events/README.md) that carry no personal details | Built |
 | Front end | React 19 and TypeScript, mobile first, design tokens, accessible forms, security and privacy lint rules, browser tests with an accessibility scan | Built |
 | Gateway | YARP routing, security headers, trace boundary, the client's identity set by the gateway only, forwarding headers from callers removed, health on an unpublished management port | Built |
 | Observability | OpenTelemetry traces, metrics and logs to Grafana in the compose stack | Built |
@@ -58,7 +59,7 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 | Abuse controls | A CSRF header check once sign-in brings a session cookie (with no cookie today there is nothing to forge); a shared rate-limit counter in Valkey across gateway instances | Designed |
 | Core banking | Simulated behind `ICoreBanking`; a gRPC adapter with timeouts, retries and caching replaces it | Designed |
 | Agents | Work queue, decisions, approvals; the rules and the queue index exist, the workbench screens do not | Designed |
-| Events | Outbox, Kafka, notifications (date changes, decisions), Valkey cache | Designed |
+| Events | The relay that publishes the outbox to Kafka in order, notifications (date changes, decisions), Valkey cache | Designed |
 | Platform | Helm chart, Terraform for AWS (EKS, RDS, MSK, ElastiCache, S3 Object Lock) | Designed |
 
 **Stack in use:** C# and .NET 10, ASP.NET Core minimal APIs, EF Core 10 with Npgsql, PostgreSQL 18, React 19 with
@@ -112,10 +113,11 @@ removes both afterwards.
 | Tests | What they prove |
 |---|---|
 | `tests/Disputes.Domain.Tests` | Every rule, every action from every status, the calendar, and that the client terms match the rules |
-| `tests/Disputes.Infrastructure.Tests` | Against real PostgreSQL: migrations, constraints, triggers, roles, partitions and the audit trail |
+| `tests/Disputes.Infrastructure.Tests` | Against real PostgreSQL: migrations, constraints, triggers, roles, partitions, the audit trail and the outbox |
 | `tests/Disputes.Api.Tests` | The client flow over HTTP against PostgreSQL as the least-privilege login: identity, ownership, versions, errors |
 | `tests/Gateway.Tests` | Routing, security headers, the identity header, forwarding headers, rate limits, trace boundary, caching, no cookies, and health on the management port only (on real ports) |
 | `tests/BuildingBlocks.Tests` | The audit hash chain and its shared test vectors |
+| `tests/Contracts.Tests` | Integration events on the wire match the published examples, and carry nothing personal |
 | `tests/Architecture.Tests` | Layer rules, banned packages, lock files, no writes around the audit trail, every image and CI action pinned by digest |
 | `web/e2e` | The client flow in a real browser at phone size, keyboard access, and no WCAG 2.2 A or AA violations on any screen |
 
@@ -197,6 +199,7 @@ Each control links to where it is implemented and how it is proven.
 | Every timeline event records its channel, in the domain, the database and the audit trail; consultants can act for a client on the same case | [`ContactChannel`](src/Disputes/Disputes.Domain/ContactChannel.cs), channel check in [`InitialSchemaSql`](src/Disputes/Disputes.Infrastructure/Persistence/Sql/InitialSchemaSql.cs) | [`ClientCommitmentTests`](tests/Disputes.Domain.Tests/ClientCommitmentTests.cs), [`DisputeStorageTests`](tests/Disputes.Infrastructure.Tests/DisputeStorageTests.cs) stores every channel, [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs) |
 | A client in hardship is worked first; only a flag and a time are stored, and consent can be withdrawn | [`Dispute.DeclareHardship`](src/Disputes/Disputes.Domain/Dispute.cs), queue index and checks in [`DisputeConfiguration`](src/Disputes/Disputes.Infrastructure/Persistence/Configurations/DisputeConfiguration.cs) | [`ClientCommitmentTests`](tests/Disputes.Domain.Tests/ClientCommitmentTests.cs), [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs) |
 | One open dispute per transaction, even when two submissions arrive at once | Partial unique index in [`DisputeConfiguration`](src/Disputes/Disputes.Infrastructure/Persistence/Configurations/DisputeConfiguration.cs) | [`DisputeStorageTests`](tests/Disputes.Infrastructure.Tests/DisputeStorageTests.cs) |
+| A change and the event that announces it are saved in one transaction, so neither exists without the other; events carry no amounts, merchants, card digits or free text; the API can queue an event but cannot read, mark or delete one | [`DisputesDbContext`](src/Disputes/Disputes.Infrastructure/Persistence/DisputesDbContext.cs), [`OutboxMessage`](src/Disputes/Disputes.Infrastructure/Persistence/Outbox/OutboxMessage.cs), [`OutboxSql`](src/Disputes/Disputes.Infrastructure/Persistence/Sql/OutboxSql.cs), [`DisputeEventV1`](src/Contracts/Disputes/DisputeEventV1.cs) | [`OutboxTests`](tests/Disputes.Infrastructure.Tests/OutboxTests.cs), [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs), [`DisputeEventV1Tests`](tests/Contracts.Tests/DisputeEventV1Tests.cs) against the [published example](docs/events/dispute-event-v1.json) |
 | A lodging retried after a lost response, even at the same moment as the original, returns the dispute it created and never lodges twice; a key reused for a different request is refused; a key can never move to another dispute | [`ClientDisputes`](src/Disputes/Disputes.Application/ClientDisputes.cs), [`SubmissionKey`](src/Disputes/Disputes.Domain/SubmissionKey.cs), unique index per client in [`DisputeConfiguration`](src/Disputes/Disputes.Infrastructure/Persistence/Configurations/DisputeConfiguration.cs) | [`IdempotencyTests`](tests/Disputes.Api.Tests/IdempotencyTests.cs) (with requests held so they really race), [`DisputeStorageTests`](tests/Disputes.Infrastructure.Tests/DisputeStorageTests.cs), [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs); a [browser test](web/e2e/client-flow.spec.ts) drops the first response and presses again |
 | A stale update fails instead of overwriting someone else's change | `version` concurrency token in [`DisputeConfiguration`](src/Disputes/Disputes.Infrastructure/Persistence/Configurations/DisputeConfiguration.cs) | [`DisputeStorageTests`](tests/Disputes.Infrastructure.Tests/DisputeStorageTests.cs), [`AuditTrailTests`](tests/Disputes.Infrastructure.Tests/AuditTrailTests.cs) |
 | The timeline and audit trail refuse updates, deletes and truncation from every role, including the schema owner, on every partition (an owner can still detach or disable; see ADR-0004) | Triggers in [`InitialSchemaSql`](src/Disputes/Disputes.Infrastructure/Persistence/Sql/InitialSchemaSql.cs) | [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs) |
@@ -232,8 +235,8 @@ storage" promise is checked on every kind of response and in the web app's code.
   set by the server, as the cookie policy describes) replaces the single demo client without changing the API.
 - **Core banking.** A gRPC adapter behind `ICoreBanking`, with timeouts, retries for idempotent reads, a circuit
   breaker and a short Valkey cache, so a slow core banking system degrades the transaction list, not the disputes.
-- **Events.** An outbox in the same transaction as each change, relayed to Kafka, so date changes and decisions reach
-  the client by SMS or push. The timeline events those messages come from already exist.
+- **Events.** Every change already queues its event in the same transaction. Next is the relay that publishes them to
+  Kafka in order, then notifications, so date changes and decisions reach the client by SMS or push.
 - **Agents.** The workbench screens on top of the rules and queue index that exist: claim, ask, decide, approve.
 - **Platform.** A Helm chart (probes, PodDisruptionBudget, NetworkPolicy, HPA) and Terraform for EKS, RDS, MSK and
   ElastiCache, validated in CI. Nothing is deployed, deliberately: no cloud spend for an assessment.

@@ -29,12 +29,16 @@ public sealed class PostgresDatabase : IAsyncLifetime
     private string _adminConnectionString = string.Empty;
     private string _databaseName = string.Empty;
     private string _appLogin = string.Empty;
+    private string _relayLogin = string.Empty;
 
     /// <summary>Connects as the schema owner, the account migrations run as.</summary>
     public string OwnerConnectionString { get; private set; } = string.Empty;
 
     /// <summary>Connects as a login in the least-privilege application role, like the running API.</summary>
     public string AppConnectionString { get; private set; } = string.Empty;
+
+    /// <summary>Connects as a login in the outbox relay role, like the running worker.</summary>
+    public string RelayConnectionString { get; private set; } = string.Empty;
 
     public async ValueTask InitializeAsync()
     {
@@ -43,7 +47,9 @@ public sealed class PostgresDatabase : IAsyncLifetime
         var suffix = Guid.NewGuid().ToString("N")[..12];
         _databaseName = $"disputes_test_{suffix}";
         _appLogin = $"disputes_api_test_{suffix}";
+        _relayLogin = $"disputes_worker_test_{suffix}";
         var appPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        var relayPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
 
         await ExecuteAsync(_adminConnectionString, $"CREATE DATABASE {_databaseName}");
         OwnerConnectionString = new NpgsqlConnectionStringBuilder(_adminConnectionString) { Database = _databaseName }.ConnectionString;
@@ -63,6 +69,14 @@ public sealed class PostgresDatabase : IAsyncLifetime
             Username = _appLogin,
             Password = appPassword,
         }.ConnectionString;
+
+        await ExecuteAsync(OwnerConnectionString,
+            $"CREATE ROLE {_relayLogin} LOGIN PASSWORD '{relayPassword}' IN ROLE {DisputesDbContext.RelayRole}");
+        RelayConnectionString = new NpgsqlConnectionStringBuilder(OwnerConnectionString)
+        {
+            Username = _relayLogin,
+            Password = relayPassword,
+        }.ConnectionString;
     }
 
     public async ValueTask DisposeAsync()
@@ -73,9 +87,9 @@ public sealed class PostgresDatabase : IAsyncLifetime
             await ExecuteAsync(_adminConnectionString, $"DROP DATABASE IF EXISTS {_databaseName} WITH (FORCE)");
         }
 
-        if (_appLogin.Length > 0)
+        foreach (var login in new[] { _appLogin, _relayLogin }.Where(login => login.Length > 0))
         {
-            await ExecuteAsync(_adminConnectionString, $"DROP ROLE IF EXISTS {_appLogin}");
+            await ExecuteAsync(_adminConnectionString, $"DROP ROLE IF EXISTS {login}");
         }
 
         if (_container is not null)
@@ -104,6 +118,22 @@ public sealed class PostgresDatabase : IAsyncLifetime
     /// <summary>Runs SQL as the application or as the owner. Throws <see cref="PostgresException"/> when refused.</summary>
     public Task ExecuteAsync(string sql, bool asOwner = false, params NpgsqlParameter[] parameters) =>
         ExecuteAsync(asOwner ? OwnerConnectionString : AppConnectionString, sql, parameters);
+
+    /// <summary>Runs SQL as the outbox relay. Throws <see cref="PostgresException"/> when refused.</summary>
+    public Task ExecuteAsRelayAsync(string sql, params NpgsqlParameter[] parameters) =>
+        ExecuteAsync(RelayConnectionString, sql, parameters);
+
+    /// <summary>Runs a query as the outbox relay and returns the first column of the first row.</summary>
+    [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",
+        Justification = "Test SQL is written in the tests; values are passed as parameters.")]
+    public async Task<T> ScalarAsRelayAsync<T>(string sql, params NpgsqlParameter[] parameters)
+    {
+        await using var connection = new NpgsqlConnection(RelayConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddRange(parameters);
+        return (T)(await command.ExecuteScalarAsync())!;
+    }
 
     /// <summary>Runs a query and returns the first column of the first row.</summary>
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",

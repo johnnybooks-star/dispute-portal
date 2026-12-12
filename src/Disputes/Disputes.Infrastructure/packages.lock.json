@@ -415,6 +415,9 @@
           "OpenTelemetry.Instrumentation.Runtime": "[1.21.0, )"
         }
       },
+      "DisputePortal.Contracts": {
+        "type": "Project"
+      },
       "DisputePortal.Disputes.Application": {
         "type": "Project",
         "dependencies": {

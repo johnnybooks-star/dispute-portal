@@ -1,13 +1,15 @@
 using System.Diagnostics;
 using DisputePortal.BuildingBlocks.Auditing;
 using DisputePortal.Disputes.Domain;
+using DisputePortal.Disputes.Infrastructure.Persistence.Outbox;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace DisputePortal.Disputes.Infrastructure.Persistence;
 
 /// <summary>
-/// The disputes database. Saving changes also writes the audit trail: every new timeline event gets an audit record,
-/// chained to the dispute's previous record, in the same transaction.
+/// The disputes database. Saving changes also writes the audit trail and the outbox: every new timeline event gets an
+/// audit record, chained to the dispute's previous record, and a message for Kafka, all in the same transaction.
 /// </summary>
 /// <remarks>
 /// Changes made through tracked entities are always audited. Set-based updates (ExecuteUpdate, ExecuteDelete) and raw
@@ -26,29 +28,36 @@ public sealed class DisputesDbContext(DbContextOptions<DisputesDbContext> option
     /// <summary>Database role allowed to run partition maintenance. Created by the first migration.</summary>
     public const string MaintenanceRole = "disputes_maintenance";
 
+    /// <summary>Database role of the outbox relay: reads the outbox and records delivery, nothing else.</summary>
+    public const string RelayRole = "disputes_relay";
+
     public DbSet<Dispute> Disputes => Set<Dispute>();
 
     internal DbSet<DisputeEvent> DisputeEvents => Set<DisputeEvent>();
 
     internal DbSet<AuditRecord> AuditRecords => Set<AuditRecord>();
 
+    internal DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         try
         {
             await AddAuditRecordsAsync(cancellationToken);
+            AddOutboxMessages();
             return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception is not DbUpdateConcurrencyException && IsLostRace(exception))
+        {
+            // Two writers loaded the same version of a dispute and both added its next event. Whichever check
+            // PostgreSQL runs first, the version, the audit chain position or the outbox order, it is the same
+            // conflict, so callers always see it as one: someone else changed the dispute first.
+            ForgetPreparedRecords();
+            throw new DbUpdateConcurrencyException("Another change to this dispute was saved first.", exception);
         }
         catch
         {
-            // Nothing was written. Forget every audit record prepared for this attempt, including any prepared before a
-            // failure part-way through, so a retry (after the caller has reloaded the dispute) builds the chain again
-            // from what the database actually holds, and no event is audited twice.
-            foreach (var entry in ChangeTracker.Entries<AuditRecord>().Where(e => e.State == EntityState.Added).ToList())
-            {
-                entry.State = EntityState.Detached;
-            }
-
+            ForgetPreparedRecords();
             throw;
         }
     }
@@ -119,6 +128,43 @@ public sealed class DisputesDbContext(DbContextOptions<DisputesDbContext> option
 
                 AuditRecords.Add(record);
                 previousHash = record.Hash;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Nothing was written. Forgets every audit record and message prepared for this attempt, including any prepared
+    /// before a failure part-way through, so a retry (after the caller has reloaded the dispute) builds the chain again
+    /// from what the database actually holds, and no event is audited or queued twice.
+    /// </summary>
+    private void ForgetPreparedRecords()
+    {
+        foreach (var entry in ChangeTracker.Entries()
+            .Where(e => e.State == EntityState.Added && e.Entity is AuditRecord or OutboxMessage)
+            .ToList())
+        {
+            entry.State = EntityState.Detached;
+        }
+    }
+
+    private static bool IsLostRace(DbUpdateException exception) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "ux_outbox_messages_key_sequence" or "ux_audit_records_chain_position",
+        };
+
+    /// <summary>
+    /// Queues one message per new timeline event, each with its place in the dispute's order. Each describes the
+    /// dispute as this save leaves it, so a consumer never sees a status the database did not hold.
+    /// </summary>
+    private void AddOutboxMessages()
+    {
+        foreach (var entry in ChangeTracker.Entries<Dispute>().Where(e => e.State is EntityState.Added or EntityState.Modified).ToList())
+        {
+            foreach (var disputeEvent in entry.Entity.Events.Where(e => Entry(e).State == EntityState.Added))
+            {
+                OutboxMessages.Add(OutboxMessage.For(entry.Entity, disputeEvent));
             }
         }
     }
