@@ -180,16 +180,18 @@ jobs:
           '
 
       # Passing proves the worker connects as its own login, which can only read the outbox, and that of its two
-      # instances exactly one holds the relay's leader lock.
+      # instances exactly one is the active relay. A standby holds no connection: it only tries the lock now and then.
       - name: Worker uses its own least-privilege login, with one active relay
         run: |
           docker compose exec -T postgres sh -c '
             set -eu
             query() { psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --tuples-only --no-align --command "$1"; }
             test "$(query "SELECT rolsuper FROM pg_roles WHERE rolname = '"'"'disputes_worker'"'"'")" = "f"
-            test "$(query "SELECT count(*) FROM pg_stat_activity WHERE usename = '"'"'disputes_worker'"'"' AND application_name = '"'"'disputes-outbox-relay'"'"'")" -ge 2
+            test "$(query "SELECT count(*) FROM pg_stat_activity WHERE usename = '"'"'disputes_worker'"'"' AND application_name = '"'"'disputes-outbox-relay'"'"'")" -ge 1
             test "$(query "SELECT count(*) FROM pg_locks WHERE locktype = '"'"'advisory'"'"' AND granted")" = "1"
           '
+          test "$(docker compose ps --quiet worker | wc -l)" = "2"
+          test "$(docker compose logs worker | grep -c "now the active outbox relay")" = "1"
 
       # The whole event path: a dispute lodged through the gateway is queued with the change, published by the worker
       # and readable from the topic, keyed by its dispute id.
@@ -212,6 +214,15 @@ jobs:
           echo "$reference never reached Kafka" >&2
           docker compose logs worker >&2
           exit 1
+
+      # The .NET console logger marks errors "fail:" and "crit:"; the runtime prints "Error:" when it cannot load a
+      # native library. None should appear after a normal start and the checks above.
+      - name: No service logged an error
+        run: |
+          if docker compose logs --no-color migrate api gateway worker | grep -E '\| (fail|crit|Error):'; then
+            echo "A service logged an error (above)" >&2
+            exit 1
+          fi
 
       - name: Containers are hardened, run as a non-root user and contain no shell
         run: |

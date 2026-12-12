@@ -13,6 +13,9 @@
 
 name: dispute-portal
 
+# Database connection strings turn GSS (Kerberos) encryption off: nothing here uses Kerberos, encryption to the
+# database is TLS's job, and the runtime images do not ship the Kerberos library Npgsql would otherwise try to load.
+#
 # Hardening shared by the application containers: read-only file system (with a small writable /tmp), no Linux
 # capabilities and no privilege escalation.
 x-hardened: &hardened
@@ -58,7 +61,7 @@ services:
     # The API connects as disputes_api, a login with the least-privilege disputes_app role: it cannot change the
     # schema, delete disputes or rewrite history. It starts only once the migrations have been applied.
     environment:
-      ConnectionStrings__Disputes: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=disputes_api;Password=${DISPUTES_APP_PASSWORD:?Set DISPUTES_APP_PASSWORD in .env (see .env.example)}
+      ConnectionStrings__Disputes: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=disputes_api;Password=${DISPUTES_APP_PASSWORD:?Set DISPUTES_APP_PASSWORD in .env (see .env.example)};GSS Encryption Mode=Disable
       Audit__FingerprintKey: ${AUDIT_FINGERPRINT_KEY:?Set AUDIT_FINGERPRINT_KEY in .env (see .env.example)}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
     depends_on:
@@ -79,7 +82,7 @@ services:
         SOURCE_REVISION: ${SOURCE_REVISION:-}
     command: ["--migrate", "--seed-demo"]
     environment:
-      ConnectionStrings__Disputes: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=${POSTGRES_USER:-disputes};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
+      ConnectionStrings__Disputes: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=${POSTGRES_USER:-disputes};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)};GSS Encryption Mode=Disable
       # The seeded history writes audit records, so the migrate job needs the same key as the API.
       Audit__FingerprintKey: ${AUDIT_FINGERPRINT_KEY:?Set AUDIT_FINGERPRINT_KEY in .env (see .env.example)}
       # This stack is a demo of the production layout with fictional data; a real deployment leaves this unset.
@@ -126,7 +129,7 @@ services:
     deploy:
       replicas: 2
     environment:
-      ConnectionStrings__Outbox: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=disputes_worker;Password=${DISPUTES_WORKER_PASSWORD:?Set DISPUTES_WORKER_PASSWORD in .env (see .env.example)}
+      ConnectionStrings__Outbox: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=disputes_worker;Password=${DISPUTES_WORKER_PASSWORD:?Set DISPUTES_WORKER_PASSWORD in .env (see .env.example)};GSS Encryption Mode=Disable
       Kafka__BootstrapServers: kafka:9092
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
     depends_on:
