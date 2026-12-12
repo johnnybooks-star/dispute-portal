@@ -49,12 +49,15 @@ public sealed class NotificationsPermissionTests(NotificationsDatabase database)
         }
     }
 
-    [Fact]
-    public async Task A_role_that_was_already_granted_something_elsewhere_stops_the_migration()
+    [Theory]
+    [InlineData("CREATE TABLE public.left_behind (id int); GRANT SELECT ON public.left_behind TO notifications_app", "DROP TABLE public.left_behind")]
+    [InlineData("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO notifications_app", "ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE SELECT ON TABLES FROM notifications_app")]
+    [InlineData("DO $$ BEGIN EXECUTE format('GRANT CREATE ON DATABASE %I TO notifications_app', current_database()); END $$", "DO $$ BEGIN EXECUTE format('REVOKE CREATE ON DATABASE %I FROM notifications_app', current_database()); END $$")]
+    public async Task A_role_that_was_already_granted_something_elsewhere_stops_the_migration(string grant, string undo)
     {
-        // A role left behind with rights on another schema would keep them after the migration builds on it.
-        await database.ExecuteAsync(
-            $"CREATE TABLE public.left_behind (id int); GRANT SELECT ON public.left_behind TO {NotificationsDbContext.AppRole}", asOwner: true);
+        // A role left behind with rights on another schema, a default privilege or the right to create schemas would
+        // keep them after the migration builds on it.
+        await database.ExecuteAsync(grant, asOwner: true);
         try
         {
             (await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsync(NotificationsSql.Roles, asOwner: true)))
@@ -62,7 +65,7 @@ public sealed class NotificationsPermissionTests(NotificationsDatabase database)
         }
         finally
         {
-            await database.ExecuteAsync("DROP TABLE public.left_behind", asOwner: true);
+            await database.ExecuteAsync(undo, asOwner: true);
         }
     }
 
