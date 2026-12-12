@@ -220,21 +220,33 @@ jobs:
           docker compose logs worker >&2
           exit 1
 
-      # Passing proves the notifications service connects as its own login, which cannot read disputes, and turned the
-      # dispute lodged above into the client's SMS and push message, with the reference and nothing else about it.
+      # Passing proves the notifications service connects as its own login, which cannot see the disputes schema or
+      # change what it recorded, and turned the dispute lodged above into the client's SMS and push message: the same
+      # text on both, naming the reference, without the description the client typed or an amount.
       - name: Notifications use their own least-privilege login and record the client's message
         run: |
           docker compose exec -T -e REFERENCE="$LODGED_REFERENCE" postgres sh -c '
             set -eu
             query() { psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --tuples-only --no-align --command "$1"; }
             test "$(query "SELECT rolsuper FROM pg_roles WHERE rolname = '"'"'notifications_service'"'"'")" = "f"
+            test "$(query "SELECT has_schema_privilege('"'"'notifications_service'"'"', '"'"'disputes'"'"', '"'"'USAGE'"'"')")" = "f"
             test "$(query "SELECT has_table_privilege('"'"'notifications_service'"'"', '"'"'disputes.disputes'"'"', '"'"'SELECT'"'"')")" = "f"
             test "$(query "SELECT has_table_privilege('"'"'notifications_service'"'"', '"'"'disputes.outbox_messages'"'"', '"'"'SELECT'"'"')")" = "f"
+            test "$(query "SELECT has_table_privilege('"'"'notifications_service'"'"', '"'"'notifications.notifications'"'"', '"'"'UPDATE, DELETE, TRUNCATE'"'"')")" = "f"
+            test "$(query "SELECT has_schema_privilege('"'"'notifications_service'"'"', '"'"'notifications'"'"', '"'"'CREATE'"'"')")" = "f"
             test "$(query "SELECT count(*) FROM pg_stat_activity WHERE usename = '"'"'notifications_service'"'"'")" -gt 0
             for attempt in $(seq 1 30); do
               sent=$(query "SELECT string_agg(channel, '"'"','"'"' ORDER BY channel) FROM notifications.notifications WHERE body LIKE '"'"'%'"'"' || '"'"'$REFERENCE'"'"' || '"'"'%'"'"'")
               if [ "$sent" = "Push,Sms" ]; then
                 echo "$REFERENCE recorded as an SMS and a push message"
+                bodies=$(query "SELECT DISTINCT body FROM notifications.notifications WHERE body LIKE '"'"'%'"'"' || '"'"'$REFERENCE'"'"' || '"'"'%'"'"'")
+                echo "$bodies"
+                test "$(echo "$bodies" | wc -l)" = "1"
+                echo "$bodies" | grep -q "^Dispute $REFERENCE received\. We will resolve it by "
+                if echo "$bodies" | grep -q -i "charged twice" || echo "$bodies" | grep -q -E "R ?[0-9]"; then
+                  echo "The message carries what the client typed or an amount" >&2
+                  exit 1
+                fi
                 exit 0
               fi
               sleep 2

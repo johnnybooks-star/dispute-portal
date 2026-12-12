@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using DisputePortal.BuildingBlocks.Messaging;
 using DisputePortal.Contracts.Disputes;
 
 namespace DisputePortal.Notifications.Kafka;
@@ -7,8 +8,6 @@ namespace DisputePortal.Notifications.Kafka;
 internal sealed class ConsumerOptions : IValidatableObject
 {
     public const string Section = "Kafka";
-
-    private static readonly string[] AllowedSettingPrefixes = ["security.protocol", "sasl.", "ssl."];
 
     [Required]
     public string BootstrapServers { get; set; } = string.Empty;
@@ -24,16 +23,14 @@ internal sealed class ConsumerOptions : IValidatableObject
     [Required]
     public string DeadLetterTopic { get; set; } = DisputeEventTopics.V1 + ".notifications-dlq";
 
-    /// <summary>Settings for connecting securely, as for the worker: security.protocol, sasl.* and ssl.* only.</summary>
+    /// <summary>Settings for connecting securely, as for the worker (see <see cref="KafkaConnectionSettings"/>).</summary>
     public Dictionary<string, string> Settings { get; set; } = [];
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        foreach (var key in Settings.Keys.Where(key => !AllowedSettingPrefixes.Any(prefix => key.StartsWith(prefix, StringComparison.Ordinal))))
+        foreach (var problem in KafkaConnectionSettings.Problems(Settings))
         {
-            yield return new ValidationResult(
-                $"Kafka:Settings:{key} is not allowed. Only security.protocol, sasl.* and ssl.* may be set by configuration.",
-                [nameof(Settings)]);
+            yield return new ValidationResult(problem, [nameof(Settings)]);
         }
     }
 }

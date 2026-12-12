@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using DisputePortal.BuildingBlocks.Messaging;
 
 namespace DisputePortal.Worker.Kafka;
 
@@ -6,12 +7,6 @@ namespace DisputePortal.Worker.Kafka;
 internal sealed class KafkaOptions : IValidatableObject
 {
     public const string Section = "Kafka";
-
-    /// <summary>
-    /// The only librdkafka settings an environment may add: how to connect securely. Anything else could change how
-    /// messages are delivered or partitioned, which is fixed in code, so it is refused at start-up.
-    /// </summary>
-    private static readonly string[] AllowedSettingPrefixes = ["security.protocol", "sasl.", "ssl."];
 
     /// <summary>Brokers to connect to first, for example <c>kafka:9092</c>.</summary>
     [Required]
@@ -26,17 +21,15 @@ internal sealed class KafkaOptions : IValidatableObject
 
     /// <summary>
     /// Settings for connecting securely to a managed cluster, for example <c>security.protocol</c> and the SASL or TLS
-    /// settings it needs. Nothing else is accepted (see <see cref="AllowedSettingPrefixes"/>).
+    /// settings it needs. Nothing else is accepted (see <see cref="KafkaConnectionSettings"/>).
     /// </summary>
     public Dictionary<string, string> Settings { get; set; } = [];
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        foreach (var key in Settings.Keys.Where(key => !AllowedSettingPrefixes.Any(prefix => key.StartsWith(prefix, StringComparison.Ordinal))))
+        foreach (var problem in KafkaConnectionSettings.Problems(Settings))
         {
-            yield return new ValidationResult(
-                $"Kafka:Settings:{key} is not allowed. Only security.protocol, sasl.* and ssl.* may be set by configuration.",
-                [nameof(Settings)]);
+            yield return new ValidationResult(problem, [nameof(Settings)]);
         }
     }
 }

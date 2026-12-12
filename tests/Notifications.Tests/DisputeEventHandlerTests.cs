@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DisputePortal.Contracts;
 using DisputePortal.Contracts.Disputes;
 using DisputePortal.Notifications.Messages;
@@ -63,9 +64,10 @@ public sealed class DisputeEventHandlerTests(NotificationsDatabase database)
     {
         // For example the relay's set-aside "we need more information", sent again after "resolved in your favour".
         var disputeId = Guid.CreateVersion7();
-        await HandleAsync(Event("DisputeUpheld", sequence: 4, disputeId: disputeId));
+        await HandleAsync(Event("DisputeUpheld", sequence: 4, disputeId: disputeId, status: "Upheld"));
 
-        (await HandleAsync(Event("InformationRequested", sequence: 3, disputeId: disputeId))).Outcome.ShouldBe(HandleOutcome.Stale);
+        (await HandleAsync(Event("InformationRequested", sequence: 3, disputeId: disputeId, status: "AwaitingClientInfo"))).Outcome
+            .ShouldBe(HandleOutcome.Stale);
 
         (await NotificationsAsync(disputeId)).ShouldAllBe(n => n.EventType == "DisputeUpheld");
     }
@@ -80,15 +82,91 @@ public sealed class DisputeEventHandlerTests(NotificationsDatabase database)
     }
 
     [Fact]
-    public async Task Hardship_moves_the_dispute_on_but_sends_nothing()
+    public async Task Hardship_sends_nothing_and_does_not_hold_back_a_late_message_that_is_still_true()
     {
+        // Hardship does not change the dispute's status, so "received" arriving after it is still true.
         var disputeId = Guid.CreateVersion7();
 
-        (await HandleAsync(Event("HardshipDeclared", sequence: 2, disputeId: disputeId))).Outcome.ShouldBe(HandleOutcome.NothingToSend);
-        (await HandleAsync(Event("DisputeSubmitted", sequence: 1, disputeId: disputeId))).Outcome
-            .ShouldBe(HandleOutcome.Stale, "the dispute's progress moved past it");
+        (await HandleAsync(Event("HardshipDeclared", sequence: 2, disputeId: disputeId, status: "Submitted"))).Outcome
+            .ShouldBe(HandleOutcome.NothingToSend);
+        (await HandleAsync(Event("DisputeSubmitted", sequence: 1, disputeId: disputeId, status: "Submitted"))).Outcome
+            .ShouldBe(HandleOutcome.Notified);
+
+        (await NotificationsAsync(disputeId)).ShouldAllBe(n => n.EventType == "DisputeSubmitted");
+    }
+
+    [Fact]
+    public async Task A_late_request_for_information_is_still_sent_while_the_dispute_waits_for_it()
+    {
+        // The relay set the request aside and sent it again after a later event that did not move the dispute on.
+        var disputeId = Guid.CreateVersion7();
+        await HandleAsync(Event("DisputeSubmitted", sequence: 1, disputeId: disputeId, status: "Submitted"));
+        await HandleAsync(Event("HardshipDeclared", sequence: 3, disputeId: disputeId, status: "AwaitingClientInfo"));
+
+        (await HandleAsync(Event("InformationRequested", sequence: 2, disputeId: disputeId, status: "AwaitingClientInfo"))).Outcome
+            .ShouldBe(HandleOutcome.Notified);
+    }
+
+    [Fact]
+    public async Task A_late_request_for_information_is_not_sent_once_the_client_has_withdrawn()
+    {
+        var disputeId = Guid.CreateVersion7();
+        await HandleAsync(Event("DisputeWithdrawn", sequence: 3, disputeId: disputeId, status: "Withdrawn"));
+
+        (await HandleAsync(Event("InformationRequested", sequence: 2, disputeId: disputeId, status: "AwaitingClientInfo"))).Outcome
+            .ShouldBe(HandleOutcome.Stale);
 
         (await NotificationsAsync(disputeId)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_older_date_is_never_sent_after_a_newer_one()
+    {
+        // Both leave the dispute in review, so only the order of what the client was told can tell them apart.
+        var disputeId = Guid.CreateVersion7();
+        await HandleAsync(Event("ResolutionDateChanged", sequence: 5, disputeId: disputeId));
+
+        (await HandleAsync(Event("ResolutionDateChanged", sequence: 4, disputeId: disputeId))).Outcome.ShouldBe(HandleOutcome.Stale);
+
+        (await NotificationsAsync(disputeId)).Count.ShouldBe(2, "one SMS and one push, for the newer date only");
+    }
+
+    [Theory]
+    [InlineData("reference", "DSP-2026-000123\u0000")]
+    [InlineData("reference", "Dispute DSP-2026-000123 please call 0800 000 000 urgently about your account")]
+    [InlineData("reference", "")]
+    [InlineData("customerId", "00000000-0000-0000-0000-000000000000")]
+    [InlineData("status", "")]
+    [InlineData("status", "In Review; anything")]
+    [InlineData("eventType", "Dispute Submitted\nfail: forged log line")]
+    [InlineData("resolutionDueAt", "9999-12-31T23:00:00Z")]
+    [InlineData("resolutionDueAt", "0001-01-01T00:00:00Z")]
+    public async Task An_event_with_a_value_the_service_cannot_trust_is_refused_before_anything_is_saved(string property, string value)
+    {
+        // Well-formed JSON that would fail on every attempt (a date past the year 9999 in South African time, a null
+        // character PostgreSQL refuses) or put something other than our template into an SMS.
+        var json = JsonSerializer.SerializeToNode(Event("DisputeSubmitted", disputeId: Guid.CreateVersion7()), ContractJson.Options)!.AsObject();
+        json[property] = JsonValue.Create(value);
+
+        await using var db = database.CreateContext();
+        var before = await db.ProcessedMessages.CountAsync(Token);
+
+        var result = await new DisputeEventHandler(db, TimeProvider.System).HandleAsync(
+            DisputeEventTopics.V1MessageType, Encoding.UTF8.GetBytes(json.ToJsonString()), Token);
+
+        result.Outcome.ShouldBe(HandleOutcome.Unreadable);
+        result.Reason.ShouldNotBeNull().ShouldContain(property);
+        (await db.ProcessedMessages.CountAsync(Token)).ShouldBe(before);
+    }
+
+    [Fact]
+    public void The_reason_given_for_an_unreadable_message_cannot_forge_a_log_line()
+    {
+        var reason = DisputeEventHandler.UnknownTypeReason("payments.v1\r\nfail: forged" + new string('x', 500));
+
+        reason.ShouldNotContain("\n");
+        reason.ShouldNotContain("\r");
+        reason.Length.ShouldBeLessThanOrEqualTo(200);
     }
 
     [Theory]

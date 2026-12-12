@@ -50,6 +50,55 @@ public sealed class NotificationsPermissionTests(NotificationsDatabase database)
     }
 
     [Fact]
-    public void The_migration_cannot_be_rolled_back() =>
-        Should.Throw<NotSupportedException>(() => new Persistence.Migrations.InitialNotifications().DownOperations);
+    public async Task A_role_that_was_already_granted_something_elsewhere_stops_the_migration()
+    {
+        // A role left behind with rights on another schema would keep them after the migration builds on it.
+        await database.ExecuteAsync(
+            $"CREATE TABLE public.left_behind (id int); GRANT SELECT ON public.left_behind TO {NotificationsDbContext.AppRole}", asOwner: true);
+        try
+        {
+            (await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsync(NotificationsSql.Roles, asOwner: true)))
+                .MessageText.ShouldContain(NotificationsDbContext.AppRole);
+        }
+        finally
+        {
+            await database.ExecuteAsync("DROP TABLE public.left_behind", asOwner: true);
+        }
+    }
+
+    [Fact]
+    public async Task The_role_script_accepts_the_role_it_built_itself() =>
+        await database.ExecuteAsync(NotificationsSql.Roles, asOwner: true);
+
+    [Fact]
+    public void No_migration_can_be_rolled_back()
+    {
+        var migrations = typeof(NotificationsDbContext).Assembly.GetTypes()
+            .Where(type => type.IsSubclassOf(typeof(Microsoft.EntityFrameworkCore.Migrations.Migration)))
+            .ToList();
+
+        migrations.Count.ShouldBeGreaterThanOrEqualTo(2);
+        migrations.ShouldAllBe(type => Throws(() => ((Microsoft.EntityFrameworkCore.Migrations.Migration)Activator.CreateInstance(type)!).DownOperations));
+    }
+
+    [Fact]
+    public async Task The_service_can_move_only_the_progress_columns()
+    {
+        await database.ExecuteAsync(
+            "UPDATE notifications.dispute_progress SET last_sequence = last_sequence, latest_status = latest_status, " +
+            "last_notified_sequence = last_notified_sequence, updated_at = updated_at");
+    }
+
+    private static bool Throws(Func<object> action)
+    {
+        try
+        {
+            action();
+            return false;
+        }
+        catch (NotSupportedException)
+        {
+            return true;
+        }
+    }
 }

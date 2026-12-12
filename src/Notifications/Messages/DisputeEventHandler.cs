@@ -16,7 +16,10 @@ internal enum HandleOutcome
     /// <summary>A known event that deliberately sends nothing.</summary>
     NothingToSend,
 
-    /// <summary>Older than an event already acted on for the dispute, so too old to tell the client about.</summary>
+    /// <summary>
+    /// Arrived late and no longer true: the dispute has moved on from the status it describes, or the client has
+    /// already been told something newer. Recorded, and nothing is sent.
+    /// </summary>
     Stale,
 
     /// <summary>Handled before: a redelivery. Nothing happens.</summary>
@@ -37,11 +40,14 @@ internal sealed class DisputeEventHandler(NotificationsDbContext db, TimeProvide
 {
     public static readonly string[] Channels = ["Sms", "Push"];
 
+    internal static string UnknownTypeReason(string? messageType) =>
+        DisputeEventRules.SafeReason($"Unknown message type '{messageType}'.");
+
     public async Task<HandleResult> HandleAsync(string? messageType, byte[] value, CancellationToken cancellationToken)
     {
         if (messageType != DisputeEventTopics.V1MessageType)
         {
-            return new HandleResult(HandleOutcome.Unreadable, $"Unknown message type '{messageType}'.");
+            return new HandleResult(HandleOutcome.Unreadable, UnknownTypeReason(messageType));
         }
 
         DisputeEventV1? dispute;
@@ -51,13 +57,19 @@ internal sealed class DisputeEventHandler(NotificationsDbContext db, TimeProvide
         }
         catch (JsonException exception)
         {
-            return new HandleResult(HandleOutcome.Unreadable, $"Not valid JSON for {DisputeEventTopics.V1MessageType}: {exception.Message}");
+            return new HandleResult(
+                HandleOutcome.Unreadable,
+                DisputeEventRules.SafeReason($"Not valid JSON for {DisputeEventTopics.V1MessageType}: {exception.Message}"));
         }
 
-        if (dispute is null || dispute.EventId == Guid.Empty || dispute.DisputeId == Guid.Empty
-            || string.IsNullOrWhiteSpace(dispute.Reference) || string.IsNullOrWhiteSpace(dispute.EventType) || dispute.Sequence < 1)
+        if (dispute is null)
         {
-            return new HandleResult(HandleOutcome.Unreadable, $"Missing required fields for {DisputeEventTopics.V1MessageType}.");
+            return new HandleResult(HandleOutcome.Unreadable, $"Empty message for {DisputeEventTopics.V1MessageType}.");
+        }
+
+        if (DisputeEventRules.Problem(dispute) is { } problem)
+        {
+            return new HandleResult(HandleOutcome.Unreadable, problem);
         }
 
         if (await db.ProcessedMessages.AnyAsync(m => m.MessageId == dispute.EventId, cancellationToken))
@@ -67,9 +79,15 @@ internal sealed class DisputeEventHandler(NotificationsDbContext db, TimeProvide
 
         var now = clock.GetUtcNow();
         var progress = await db.DisputeProgress.SingleOrDefaultAsync(p => p.DisputeId == dispute.DisputeId, cancellationToken);
-        var stale = progress is not null && dispute.Sequence <= progress.LastSequence;
-        var body = stale ? null : NotificationTemplates.For(dispute);
-        var outcome = stale ? HandleOutcome.Stale : body is null ? HandleOutcome.NothingToSend : HandleOutcome.Notified;
+        var newest = progress is null || dispute.Sequence > progress.LastSequence;
+
+        // A late message is sent only while it is still true: nothing since has moved the dispute out of the status
+        // it describes (hardship or a date change do not; a decision or a withdrawal do), and the client has not been
+        // told anything newer.
+        var stillTrue = newest || (dispute.Status == progress!.LatestStatus && dispute.Sequence > progress.LastNotifiedSequence);
+        var template = NotificationTemplates.For(dispute);
+        var body = stillTrue ? template : null;
+        var outcome = template is null ? HandleOutcome.NothingToSend : stillTrue ? HandleOutcome.Notified : HandleOutcome.Stale;
 
         db.ProcessedMessages.Add(new ProcessedMessage
         {
@@ -80,18 +98,24 @@ internal sealed class DisputeEventHandler(NotificationsDbContext db, TimeProvide
             ProcessedAt = now,
         });
 
-        if (!stale)
+        if (progress is null)
         {
-            if (progress is null)
-            {
-                db.DisputeProgress.Add(new DisputeProgress { DisputeId = dispute.DisputeId, LastSequence = dispute.Sequence, UpdatedAt = now });
-            }
-            else
-            {
-                progress.LastSequence = dispute.Sequence;
-                progress.UpdatedAt = now;
-            }
+            progress = new DisputeProgress { DisputeId = dispute.DisputeId };
+            db.DisputeProgress.Add(progress);
         }
+
+        if (newest)
+        {
+            progress.LastSequence = dispute.Sequence;
+            progress.LatestStatus = dispute.Status;
+        }
+
+        if (body is not null)
+        {
+            progress.LastNotifiedSequence = Math.Max(progress.LastNotifiedSequence, dispute.Sequence);
+        }
+
+        progress.UpdatedAt = now;
 
         if (body is not null)
         {

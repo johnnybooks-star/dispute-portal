@@ -29,9 +29,19 @@ namespace DisputePortal.Notifications.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("dispute_id");
 
+                    b.Property<int>("LastNotifiedSequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_notified_sequence");
+
                     b.Property<int>("LastSequence")
                         .HasColumnType("integer")
                         .HasColumnName("last_sequence");
+
+                    b.Property<string>("LatestStatus")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("latest_status");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -48,6 +58,8 @@ namespace DisputePortal.Notifications.Persistence.Migrations
 
                     b.ToTable("dispute_progress", "notifications", t =>
                         {
+                            t.HasCheckConstraint("ck_dispute_progress_notified", "last_notified_sequence >= 0 AND last_notified_sequence <= last_sequence");
+
                             t.HasCheckConstraint("ck_dispute_progress_sequence", "last_sequence > 0");
                         });
                 });

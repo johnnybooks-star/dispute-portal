@@ -78,7 +78,7 @@ it builds each message from a template for the event type, with the reference an
 
 | Consumer | Group | What it does | Unreadable messages |
 |---|---|---|---|
-| Notifications ([ADR-0019](../adr/0019-notifications-service.md)) | `notifications` | Records the client's SMS and push message per event, from templates; nothing for hardship | `disputes.dispute-events.v1.notifications-dlq`, kept 28 days |
+| Notifications ([ADR-0019](../adr/0019-notifications-service.md)) | `notifications` | Records the client's SMS and push message per event, from templates; nothing for hardship | `disputes.dispute-events.v1.notifications-dlq`, kept 7 days, like the events |
 
 ## Replaying
 

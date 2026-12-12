@@ -35,9 +35,14 @@ internal sealed class NotificationsDbContext(DbContextOptions<NotificationsDbCon
         modelBuilder.Entity<DisputeProgress>(progress =>
         {
             progress.ToTable("dispute_progress", table =>
-                table.HasCheckConstraint("ck_dispute_progress_sequence", "last_sequence > 0"));
+            {
+                table.HasCheckConstraint("ck_dispute_progress_sequence", "last_sequence > 0");
+                table.HasCheckConstraint(
+                    "ck_dispute_progress_notified", "last_notified_sequence >= 0 AND last_notified_sequence <= last_sequence");
+            });
             progress.HasKey(p => p.DisputeId);
             progress.Property(p => p.DisputeId).ValueGeneratedNever();
+            progress.Property(p => p.LatestStatus).HasMaxLength(Messages.DisputeEventRules.MaxStatusLength);
 
             // Optimistic concurrency on PostgreSQL's row version, in case two consumers ever handle the same dispute
             // during a rebalance: the second save fails and is retried against the new state.

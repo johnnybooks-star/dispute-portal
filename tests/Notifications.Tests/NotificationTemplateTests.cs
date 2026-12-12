@@ -22,6 +22,10 @@ public sealed partial class NotificationTemplateTests
     {
         var message = NotificationTemplates.For(Event(eventType)).ShouldNotBeNull();
 
+        // The longest reference the service accepts still fits, so a valid event can never break the database's limit.
+        NotificationTemplates.For(Event(eventType) with { Reference = "DSP-2026-9999999999" }).ShouldNotBeNull()
+            .Length.ShouldBeLessThanOrEqualTo(160);
+
         message.ShouldContain("DSP-2026-000123");
         message.Length.ShouldBeLessThanOrEqualTo(160);
         message.ShouldNotContain(Event(eventType).ClientTitle);
@@ -71,14 +75,15 @@ public sealed partial class NotificationTemplateTests
         NotificationTemplates.Silent.Where(type => NotificationTemplates.For(Event(type)) is not null).ShouldBeEmpty();
     }
 
-    internal static DisputeEventV1 Event(string eventType, int sequence = 1, Guid? disputeId = null, Guid? eventId = null) => new(
+    internal static DisputeEventV1 Event(
+        string eventType, int sequence = 1, Guid? disputeId = null, Guid? eventId = null, string status = "InReview") => new(
         EventId: eventId ?? Guid.CreateVersion7(),
         EventType: eventType,
         DisputeId: disputeId ?? Guid.Parse("0193f1a2-5a1e-7000-8000-00000000a001"),
         Reference: "DSP-2026-000123",
         CustomerId: Guid.Parse("0193f1a2-5a1e-7000-8000-00000000d001"),
         Sequence: sequence,
-        Status: "InReview",
+        Status: status,
         Outcome: null,
         ResolutionDueAt: new DateTimeOffset(2027, 1, 11, 10, 0, 0, TimeSpan.Zero),
         ClientTitle: "Title the client sees on the timeline",

@@ -131,15 +131,18 @@ job before a release (`--migrate`, as the schema owner).
 | Metric | Alert when | Usually means |
 |---|---|---|
 | Consumer lag of group `notifications` | Growing for 10 minutes | The database is unreachable, or no instance is running |
-| `notifications.retries` | A steady rate | The same message keeps failing; the log says which offset and why |
+| `notifications.retries` | A steady rate | The same message keeps failing; the log says which offset and why. With the database up, it is a fault nobody foresaw: its partition waits until someone fixes the cause |
 | `notifications.dead_lettered` | Above 0 | A message could not be read and was moved to the dead-letter topic |
 | `notifications.handled`, by `outcome` | `Stale` or `Duplicate` rising sharply | Redelivery after a rebalance or a relay change (normal in small numbers) |
 
-**The database is down.** The service retries the same message, waiting up to a minute between attempts, and commits
-nothing. Consumer lag grows. When the database returns, it carries on from where it stopped and nothing is lost.
+**The database is down.** The service pauses each partition at the message that failed and tries it again, waiting up
+to a minute between attempts, and commits nothing. It keeps polling meanwhile, so it stays in its group and there is
+no rebalance however long the outage lasts. Consumer lag grows. When the database returns, it carries on from where it
+stopped and nothing is lost.
 
-**A message reached the dead-letter topic.** It could not be read: an unknown message type, broken JSON or a missing
-field. The headers say why (`dead-letter-reason`) and where it came from (`dead-letter-source`, as topic/partition/
+**A message reached the dead-letter topic.** It could not be read: an unknown message type, broken JSON, a missing
+field, or a value the service cannot trust (a reference that is not a dispute reference, an empty customer, a promised
+date outside 2000 to 2100). The headers say why (`dead-letter-reason`) and where it came from (`dead-letter-source`, as topic/partition/
 offset). Read it with:
 
 ```bash
@@ -148,12 +151,15 @@ kafka-console-consumer.sh --bootstrap-server <broker> --topic disputes.dispute-e
 ```
 
 Fix the producer or the consumer, then publish the message again to `disputes.dispute-events.v1` with the same key and
-headers. A repeat is harmless: the service skips an event id it has already handled. The topic keeps messages for 28
-days.
+headers. A repeat is harmless: the service skips an event id it has already handled. It is sent only if it is still
+true by then (the dispute has not moved on from the status it describes); otherwise it is recorded as stale. The
+topic keeps messages for seven days, like the events, because a message there can be a hardship event: only the
+service may write to it and only operations may read it (Kafka ACLs in production).
 
-**Replaying events.** To send notifications again from a point in time, stop every instance, then move the group's
-offsets with `kafka-consumer-groups.sh --reset-offsets --group notifications --to-datetime ...`. Events already handled
-are skipped, so only those after the last handled one send anything.
+**Replaying events.** Moving the group's offsets back (stop every instance, then `kafka-consumer-groups.sh
+--reset-offsets --group notifications --to-datetime ...`) re-reads events but never sends one twice: every event
+already handled is skipped. Use it to recover events that were never handled, for example after offsets were reset
+forward by mistake. There is no way to make the service send a message again, on purpose.
 
 ## When the image scan fails
 
