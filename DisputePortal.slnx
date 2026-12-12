@@ -20,6 +20,7 @@
     <Project Path="tests/Disputes.Domain.Tests/Disputes.Domain.Tests.csproj" />
     <Project Path="tests/Disputes.Infrastructure.Tests/Disputes.Infrastructure.Tests.csproj" />
     <Project Path="tests/Gateway.Tests/Gateway.Tests.csproj" />
+    <Project Path="tests/Notifications.Tests/Notifications.Tests.csproj" />
     <Project Path="tests/Worker.Tests/Worker.Tests.csproj" />
   </Folder>
 </Solution>
