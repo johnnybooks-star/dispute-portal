@@ -31,6 +31,7 @@ internal sealed partial class DisputeEventConsumer(
 {
     private static readonly TimeSpan FirstRetryDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan ConsumeErrorDelay = TimeSpan.FromSeconds(1);
 
     private readonly ConsumerOptions _options = options.Value;
 
@@ -60,14 +61,36 @@ internal sealed partial class DisputeEventConsumer(
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                var result = consumer.Consume(stoppingToken);
+                ConsumeResult<string?, byte[]>? result;
+                try
+                {
+                    result = consumer.Consume(stoppingToken);
+                }
+                catch (ConsumeException exception) when (!exception.Error.IsFatal)
+                {
+                    // For example the topic does not exist yet in a fresh environment. Kafka keeps the subscription,
+                    // so waiting and asking again picks the topic up once it is created.
+                    LogConsumeFailed(logger, exception.Error.Code, exception.Error.Reason);
+                    await Task.Delay(ConsumeErrorDelay, clock, stoppingToken);
+                    continue;
+                }
+
                 if (result?.Message is null)
                 {
                     continue;
                 }
 
                 await HandleUntilDoneAsync(result, stoppingToken);
-                consumer.Commit(result);
+                try
+                {
+                    consumer.Commit(result);
+                }
+                catch (KafkaException exception) when (!exception.Error.IsFatal)
+                {
+                    // The partition moved to another instance while this one handled the event. The new owner reads
+                    // the event again and its record of handled events makes that harmless, so this is not a failure.
+                    LogCommitRefused(logger, result.Topic, result.Partition.Value, result.Offset.Value, exception.Error.Reason);
+                }
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -135,6 +158,13 @@ internal sealed partial class DisputeEventConsumer(
     [LoggerMessage(Level = LogLevel.Error,
         Message = "Message {Topic}/{Partition}/{Offset} could not be read and was moved to the dead-letter topic: {Reason}")]
     private static partial void LogDeadLettered(ILogger logger, string topic, int partition, long offset, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Reading from Kafka failed ({Code}: {Reason}); trying again")]
+    private static partial void LogConsumeFailed(ILogger logger, ErrorCode code, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Offset {Topic}/{Partition}/{Offset} was not committed ({Reason}); its partition has moved and the new owner will skip it")]
+    private static partial void LogCommitRefused(ILogger logger, string topic, int partition, long offset, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Handling {Topic}/{Partition}/{Offset} failed; trying again in {Delay}. Nothing is skipped")]

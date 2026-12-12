@@ -96,6 +96,23 @@ public sealed class DisputeEventConsumerTests(NotificationsDatabase database, Ka
         (await CommittedAsync()).ShouldBe(1);
     }
 
+    [Fact]
+    public async Task A_topic_that_appears_after_the_service_starts_is_picked_up()
+    {
+        // In a fresh environment the service can start before the topic is created. Kafka reports the missing topic as
+        // an error; the consumer must keep waiting for it, not stop.
+        var disputeId = Guid.CreateVersion7();
+
+        await using (var running = await StartConsumerAsync(database.AppConnectionString))
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3), Token);
+            await kafka.CreateTopicAsync(_topic);
+            await ProduceAsync(Event("DisputeSubmitted", sequence: 1, disputeId: disputeId));
+
+            await WaitUntilAsync(async () => await HandledAsync(disputeId) == 1);
+        }
+    }
+
     [Theory]
     [InlineData(1, 1)]
     [InlineData(2, 2)]
