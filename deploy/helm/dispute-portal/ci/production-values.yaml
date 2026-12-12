@@ -1,0 +1,76 @@
+# A production-shaped configuration, used by CI to render and schema-check every optional part of the chart: images by
+# digest, TLS to the database with its CA, SASL to Kafka, KEDA, a Gateway API route and narrowed network peers. The
+# digests are placeholders of the right form, not real images.
+image:
+  registry: 111111111111.dkr.ecr.af-south-1.amazonaws.com
+
+demo:
+  enabled: false
+
+secrets:
+  existingSecret: dispute-portal
+
+database:
+  host: disputes.cluster-abc123.af-south-1.rds.amazonaws.com
+  sslMode: VerifyFull
+  caConfigMap: rds-ca-bundle
+
+kafka:
+  bootstrapServers: b-1.disputes.kafka.af-south-1.amazonaws.com:9096,b-2.disputes.kafka.af-south-1.amazonaws.com:9096
+  ports: [9096]
+  settings:
+    security.protocol: SASL_SSL
+    sasl.mechanism: SCRAM-SHA-512
+  sasl:
+    enabled: true
+    username: dispute-portal
+
+telemetry:
+  otlpEndpoint: http://otel-collector.observability:4317
+
+gateway:
+  image:
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
+  replicas: 3
+  allowedHosts: [disputes.example.co.za]
+  httpRoute:
+    enabled: true
+    parentRefs:
+      - name: public
+        namespace: gateway-system
+    hostnames: [disputes.example.co.za]
+
+api:
+  image:
+    digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
+  replicas: 3
+
+worker:
+  image:
+    digest: sha256:3333333333333333333333333333333333333333333333333333333333333333
+
+notifications:
+  image:
+    digest: sha256:4444444444444444444444444444444444444444444444444444444444444444
+  keda:
+    enabled: true
+
+networkPolicy:
+  gatewayFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: gateway-system
+  databasePeers:
+    - ipBlock: { cidr: 10.20.0.0/16 }
+  kafkaPeers:
+    - ipBlock: { cidr: 10.20.0.0/16 }
+  otlpPeers:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: observability
+
+serviceAccount:
+  annotations: {}
+
+nodeSelector:
+  kubernetes.io/os: linux

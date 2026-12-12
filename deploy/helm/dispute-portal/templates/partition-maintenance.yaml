@@ -1,0 +1,85 @@
+{{- if .Values.partitionMaintenance.enabled }}
+{{- /*
+The timeline is partitioned by month. This creates the coming months' partitions ahead of time, as a login whose role
+may only run that one function (docs/operations.md, partition maintenance). It runs the PostgreSQL client image, which
+has psql, as that image's unprivileged postgres user.
+*/}}
+{{- $context := dict "root" . "component" "maintenance" }}
+{{- $sslModes := dict "VerifyFull" "verify-full" "VerifyCA" "verify-ca" "Require" "require" "Prefer" "prefer" "Disable" "disable" }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "dispute-portal.fullname" . }}-partitions
+  labels:
+    {{- include "dispute-portal.labels" $context | nindent 4 }}
+spec:
+  schedule: {{ .Values.partitionMaintenance.schedule | quote }}
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 300
+      template:
+        metadata:
+          labels:
+            {{- include "dispute-portal.labels" $context | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ include "dispute-portal.fullname" . }}-maintenance
+          automountServiceAccountToken: false
+          securityContext:
+            {{- include "dispute-portal.podSecurityContext" . | nindent 12 }}
+            runAsUser: 70
+            runAsGroup: 70
+          {{- with .Values.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: partitions
+              image: {{ .Values.partitionMaintenance.image }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command:
+                - psql
+                - --no-psqlrc
+                - --set=ON_ERROR_STOP=1
+                - --command
+                - {{ printf "SELECT disputes.create_dispute_event_partitions(%d)" (int .Values.partitionMaintenance.monthsAhead) | quote }}
+              env:
+                - name: PGHOST
+                  value: {{ required "database.host is required" .Values.database.host | quote }}
+                - name: PGPORT
+                  value: {{ .Values.database.port | quote }}
+                - name: PGDATABASE
+                  value: {{ .Values.database.name | quote }}
+                - name: PGUSER
+                  value: {{ .Values.database.users.maintenance | quote }}
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "dispute-portal.secretName" . }}
+                      key: {{ .Values.secrets.keys.maintenancePassword }}
+                - name: PGSSLMODE
+                  value: {{ get $sslModes .Values.database.sslMode | default "verify-full" | quote }}
+                {{- if .Values.database.caConfigMap }}
+                - name: PGSSLROOTCERT
+                  value: /etc/dispute-portal/database-ca/ca.pem
+                {{- end }}
+                - name: HOME
+                  value: /tmp
+              resources:
+                {{- toYaml .Values.partitionMaintenance.resources | nindent 16 }}
+              securityContext:
+                {{- include "dispute-portal.containerSecurityContext" . | nindent 16 }}
+              volumeMounts:
+                {{- include "dispute-portal.volumeMounts" . | nindent 16 }}
+          volumes:
+            {{- include "dispute-portal.volumes" . | nindent 12 }}
+{{- end }}

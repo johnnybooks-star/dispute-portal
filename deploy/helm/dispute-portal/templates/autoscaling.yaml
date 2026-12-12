@@ -1,0 +1,49 @@
+{{- /* The gateway and the API keep no state, so they scale on CPU. */}}
+{{- range $component := list "gateway" "api" }}
+{{- $values := index $.Values $component }}
+{{- if $values.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "dispute-portal.fullname" $ }}-{{ $component }}
+  labels:
+    {{- include "dispute-portal.labels" (dict "root" $ "component" $component) | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "dispute-portal.fullname" $ }}-{{ $component }}
+  minReplicas: {{ $values.replicas }}
+  maxReplicas: {{ $values.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $values.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}
+{{- end }}
+{{- if .Values.notifications.keda.enabled }}
+---
+# Notifications scale on the consumer group's lag, which measures the real backlog, not CPU. Needs KEDA installed.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "dispute-portal.fullname" . }}-notifications
+  labels:
+    {{- include "dispute-portal.labels" (dict "root" . "component" "notifications") | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ include "dispute-portal.fullname" . }}-notifications
+  minReplicaCount: {{ .Values.notifications.keda.minReplicas }}
+  maxReplicaCount: {{ .Values.notifications.keda.maxReplicas }}
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: {{ .Values.kafka.bootstrapServers | quote }}
+        consumerGroup: notifications
+        topic: disputes.dispute-events.v1
+        lagThreshold: {{ .Values.notifications.keda.lagThreshold | quote }}
+{{- end }}

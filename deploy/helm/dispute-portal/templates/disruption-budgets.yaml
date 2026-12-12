@@ -1,0 +1,18 @@
+{{- /* Draining a node never takes the last instance of a service with it. */}}
+{{- range $component := list "gateway" "api" "worker" "notifications" }}
+{{- $values := index $.Values $component }}
+{{- if gt (int $values.replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "dispute-portal.fullname" $ }}-{{ $component }}
+  labels:
+    {{- include "dispute-portal.labels" (dict "root" $ "component" $component) | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "dispute-portal.selectorLabels" (dict "root" $ "component" $component) | nindent 6 }}
+{{- end }}
+{{- end }}

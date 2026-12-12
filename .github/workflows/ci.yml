@@ -294,6 +294,48 @@ jobs:
         if: always()
         run: docker compose down --volumes
 
+  # The Helm chart: linted and schema-checked in a demo and a production shape, then installed on a throwaway kind
+  # cluster and proven end to end (scripts/kind-smoke.sh). kind, kubectl and Helm come with the runner image; their
+  # versions are printed so a failure can be traced to a tool change.
+  kubernetes:
+    name: Kubernetes
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tool versions
+        run: |
+          kind version
+          kubectl version --client
+          helm version
+
+      # kubeconform checks every rendered object against the Kubernetes schema; the CRD catalogue covers the KEDA
+      # ScaledObject and the Gateway API route. Installed from its Go module, which the checksum database verifies.
+      - name: Lint and validate the chart
+        run: |
+          go install github.com/yannh/kubeconform/cmd/kubeconform@v0.7.0
+          kubeconform="$(go env GOPATH)/bin/kubeconform"
+          chart=deploy/helm/dispute-portal
+          for values in deploy/kind/values.yaml "$chart/ci/production-values.yaml"; do
+            echo "--- $values"
+            helm lint "$chart" --strict --values "$values"
+            helm template dispute-portal "$chart" --namespace disputes --values "$values" \
+              | "$kubeconform" -strict -summary -kubernetes-version 1.33.0 \
+                  -schema-location default \
+                  -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+          done
+          # The chart refuses to render without its Secret, rather than starting services with no credentials.
+          if helm template dispute-portal "$chart" --set database.host=db --set kafka.bootstrapServers=kafka:9092 > /dev/null 2>&1; then
+            echo "The chart rendered without secrets.existingSecret" >&2
+            exit 1
+          fi
+
+      - name: Install on kind and prove it end to end
+        run: scripts/kind-smoke.sh
+
   # The recruiter's command: docker build, then docker run, with nothing else. Proves the default target starts the
   # whole portal on its own and serves the client flow.
   demo:

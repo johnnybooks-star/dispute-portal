@@ -1,0 +1,36 @@
+{{- $context := dict "root" . "component" "api" -}}
+{{- $env := include "dispute-portal.apiEnv" . -}}
+{{ include "dispute-portal.deployment" (dict "root" . "component" "api" "drain" true "env" $env
+  "ports" (list (dict "name" "http" "port" 8080) (dict "name" "management" "port" 8081))) }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dispute-portal.fullname" . }}-api
+  labels:
+    {{- include "dispute-portal.labels" $context | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "dispute-portal.selectorLabels" $context | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+
+{{- define "dispute-portal.apiEnv" -}}
+# Health only on the management port, as for the gateway, so the API's service port never serves it.
+- name: ASPNETCORE_HTTP_PORTS
+  value: "8080;8081"
+- name: Management__Port
+  value: "8081"
+{{ include "dispute-portal.databasePasswordEnv" (dict "root" . "key" .Values.secrets.keys.apiPassword) }}
+- name: ConnectionStrings__Disputes
+  value: {{ include "dispute-portal.connectionString" (dict "root" . "user" .Values.database.users.api) | quote }}
+- name: Audit__FingerprintKey
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "dispute-portal.secretName" . }}
+      key: {{ .Values.secrets.keys.auditFingerprintKey }}
+{{- end -}}

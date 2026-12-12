@@ -12,6 +12,8 @@ namespace DisputePortal.Architecture.Tests;
 /// </remarks>
 public sealed partial class ImagePinTests
 {
+    private static readonly string[] KubernetesFiles = ["deploy/kind/dependencies.yaml", "deploy/helm/dispute-portal/values.yaml"];
+
     [Fact]
     public void Every_dockerfile_base_image_is_pinned_to_a_digest()
     {
@@ -55,6 +57,20 @@ public sealed partial class ImagePinTests
     }
 
     [Fact]
+    public void Every_kubernetes_image_is_pinned_to_a_digest()
+    {
+        // The chart's own images are pinned per environment by digest in its values; everything else it or the test
+        // cluster runs is pinned here.
+        var images = KubernetesFiles
+            .SelectMany(file => ImageLine().Matches(File.ReadAllText(RepoFiles.Resolve(file))).Select(match => match.Groups["image"].Value))
+            .Concat(ImageFlag().Matches(File.ReadAllText(RepoFiles.Resolve("scripts/kind-smoke.sh"))).Select(match => match.Groups["image"].Value))
+            .ToList();
+
+        images.Count.ShouldBeGreaterThanOrEqualTo(5, "the scan must have found the cluster's images");
+        images.Where(image => !IsPinnedImage(image)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Every_ci_action_is_pinned_to_a_commit()
     {
         var actions = Directory.EnumerateFiles(RepoFiles.Resolve(".github"), "*.yml", SearchOption.AllDirectories)
@@ -73,13 +89,15 @@ public sealed partial class ImagePinTests
     [Fact]
     public void The_database_tests_run_on_the_postgresql_image_that_ships()
     {
-        var shipped = PostgresImages(File.ReadAllText(RepoFiles.Resolve("docker-compose.yml")))
-            .Concat(PostgresImages(File.ReadAllText(RepoFiles.Resolve("Dockerfile"))))
-            .Concat(PostgresImages(File.ReadAllText(RepoFiles.Resolve("tests/Disputes.Infrastructure.Tests/PostgresDatabase.cs"))))
-            .ToList();
+        string[] files =
+        [
+            "docker-compose.yml", "Dockerfile", "tests/Disputes.Infrastructure.Tests/PostgresDatabase.cs",
+            "deploy/kind/dependencies.yaml", "deploy/helm/dispute-portal/values.yaml", "scripts/kind-smoke.sh",
+        ];
+        var shipped = files.Select(file => (File: file, Images: PostgresImages(File.ReadAllText(RepoFiles.Resolve(file))).ToList())).ToList();
 
-        shipped.Count.ShouldBe(3, "compose, the demo image and the database tests each name one PostgreSQL image");
-        shipped.Distinct().Count().ShouldBe(1);
+        shipped.Where(entry => entry.Images.Count == 0).Select(entry => entry.File).ShouldBeEmpty("each of these names the PostgreSQL image");
+        shipped.SelectMany(entry => entry.Images).Distinct().Count().ShouldBe(1);
     }
 
     [Theory]
@@ -99,8 +117,11 @@ public sealed partial class ImagePinTests
     [GeneratedRegex(@"^\s*FROM\s+(?:--\S+\s+)*(?<image>\S+)(?:\s+AS\s+(?<stage>\S+))?", RegexOptions.IgnoreCase)]
     private static partial Regex FromLine();
 
-    [GeneratedRegex(@"^\s*image:\s*[""']?(?<image>[^\s""'#]+)", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^[ \t]*image:[ \t]*[""']?(?<image>[^\s""'#]+)", RegexOptions.Multiline)]
     private static partial Regex ImageLine();
+
+    [GeneratedRegex(@"--image=(?<image>\S+)")]
+    private static partial Regex ImageFlag();
 
     [GeneratedRegex(@"^\s*(?:-\s*)?uses:\s*[""']?(?<action>[^\s""'#]+)", RegexOptions.Multiline)]
     private static partial Regex UsesLine();

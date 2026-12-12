@@ -1,0 +1,159 @@
+# Values for the dispute portal chart. Everything that differs between environments is here; nothing secret is.
+# See README.md in this folder for what each setting is for and what the platform must provide first.
+
+image:
+  registry: ghcr.io/johnnybooks-star
+  # Defaults to the chart's appVersion. Production sets a digest per component (below) instead, so what runs is
+  # exactly what was scanned and signed.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Until sign-in exists, every request is the fictional demo client, and the migration job seeds that client's history.
+# This chart deploys a demo of the production layout; a real deployment sets this to false once sign-in is built.
+demo:
+  enabled: true
+  customerId: 0193f1a2-5a1e-7000-8000-00000000d001
+
+# The Secret holding every credential, created outside this chart (by the platform's secret store, for example an
+# ExternalSecret reading AWS Secrets Manager). The chart refuses to render without it. Passwords must not contain ';'.
+secrets:
+  existingSecret: ""
+  keys:
+    ownerPassword: owner-password
+    apiPassword: api-password
+    workerPassword: worker-password
+    notificationsPassword: notifications-password
+    maintenancePassword: maintenance-password
+    auditFingerprintKey: audit-fingerprint-key
+    # Only read when kafka.sasl.enabled is true.
+    kafkaSaslPassword: kafka-sasl-password
+
+database:
+  host: ""
+  port: 5432
+  name: disputes
+  # Npgsql SSL Mode. VerifyFull checks the server's certificate and name; Disable is for a throwaway test cluster only.
+  sslMode: VerifyFull
+  # A ConfigMap with the database's CA bundle under ca.pem (for RDS, the region's bundle). Leave empty to use the
+  # image's trust store.
+  caConfigMap: ""
+  # Each service connects with its own login (created by the platform, see README.md). The owner runs migrations only.
+  users:
+    owner: disputes
+    api: disputes_api
+    worker: disputes_worker
+    notifications: notifications_service
+    maintenance: disputes_maintainer
+
+kafka:
+  bootstrapServers: ""
+  # Broker ports the services may reach, for the network policy.
+  ports: [9092]
+  # librdkafka connection settings, for example security.protocol: SASL_SSL and sasl.mechanism: SCRAM-SHA-512.
+  # Only security.protocol, sasl.* and ssl.* are accepted; the services refuse anything else at start-up.
+  settings: {}
+  sasl:
+    enabled: false
+    username: ""
+
+telemetry:
+  # OpenTelemetry collector, for example http://otel-collector.observability:4317. Empty turns export off.
+  otlpEndpoint: ""
+  otlpPort: 4317
+
+gateway:
+  image:
+    # sha256:... of the image that was scanned and signed; overrides the tag.
+    digest: ""
+  replicas: 2
+  # Public host names. localhost is always added, because Kubernetes probes call the pod by IP and send it instead.
+  allowedHosts: []
+  service:
+    type: ClusterIP
+    port: 80
+  resources:
+    requests: { cpu: 100m, memory: 160Mi }
+    limits: { memory: 384Mi }
+  autoscaling:
+    enabled: true
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  # Gateway API route to the gateway. Needs the Gateway API CRDs and a Gateway to attach to.
+  httpRoute:
+    enabled: false
+    parentRefs: []
+    hostnames: []
+
+api:
+  image:
+    # sha256:... of the image that was scanned and signed; overrides the tag.
+    digest: ""
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { memory: 512Mi }
+  autoscaling:
+    enabled: true
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+
+# The outbox relay. One instance is active and the others stand by on a database lock, so it does not scale on load.
+worker:
+  image:
+    # sha256:... of the image that was scanned and signed; overrides the tag.
+    digest: ""
+  replicas: 2
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
+
+notifications:
+  image:
+    # sha256:... of the image that was scanned and signed; overrides the tag.
+    digest: ""
+  replicas: 2
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
+  # Scale on the consumer group's lag with KEDA. More instances than partitions sit idle.
+  keda:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 3
+    lagThreshold: "100"
+
+migrations:
+  # Runs before every install and upgrade, as the schema owner; the release waits for it.
+  activeDeadlineSeconds: 600
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { memory: 512Mi }
+
+# Creates the timeline's monthly partitions ahead of time, as a login that may only run that function.
+partitionMaintenance:
+  enabled: true
+  schedule: "17 2 1 * *"
+  monthsAhead: 12
+  image: postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 64Mi }
+
+networkPolicy:
+  enabled: true
+  # Who may reach the gateway's public port, as NetworkPolicy peers (for example the ingress controller's namespace).
+  # Empty allows any source: the load balancer is then the boundary.
+  gatewayFrom: []
+  # Where the database, Kafka and the collector are, as NetworkPolicy peers (an ipBlock for RDS or MSK, or a pod
+  # selector in a test cluster). Empty allows any destination, on those ports only.
+  databasePeers: []
+  kafkaPeers: []
+  otlpPeers: []
+
+serviceAccount:
+  # For example eks.amazonaws.com/role-arn per service, when a service needs AWS access. None does yet.
+  annotations: {}
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []

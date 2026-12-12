@@ -1,0 +1,10 @@
+{{- $env := include "dispute-portal.workerEnv" . -}}
+{{ include "dispute-portal.deployment" (dict "root" . "component" "worker" "drain" false "env" $env
+  "ports" (list (dict "name" "management" "port" 8081))) }}
+
+{{- define "dispute-portal.workerEnv" -}}
+{{ include "dispute-portal.databasePasswordEnv" (dict "root" . "key" .Values.secrets.keys.workerPassword) }}
+- name: ConnectionStrings__Outbox
+  value: {{ include "dispute-portal.connectionString" (dict "root" . "user" .Values.database.users.worker) | quote }}
+{{ include "dispute-portal.kafkaEnv" . }}
+{{- end -}}
