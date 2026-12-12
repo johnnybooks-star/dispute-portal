@@ -24,6 +24,9 @@ The first release: a client can view their transactions, dispute one, follow it 
 - A transactional outbox: every change queues its event, `DisputeEventV1`, in the same transaction, with a published
   example and a contract test. The API can queue events but not read, mark or delete them; a separate relay role can
   only read them and record delivery.
+- The worker: an outbox relay that publishes dispute events to Kafka in order per dispute, with an idempotent producer
+  that waits for all in-sync replicas, retries with backoff, sets aside a message it cannot send, and keeps one active
+  instance with standbys. Kafka 4 in KRaft mode in the compose stack.
 - An `Idempotency-Key` on lodging: a retry after a lost response gets the dispute the first attempt created, even when
   the two arrive at the same moment, and the web app reuses its key when the client presses the button again.
 - Privacy notice, terms and conditions and cookie policy for the product, tested against the rules they state.
