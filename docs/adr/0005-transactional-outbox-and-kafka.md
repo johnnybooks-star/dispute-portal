@@ -74,6 +74,20 @@ republishes or discards it (see the operations guide).
 **Trace context** from the request is stored with the row and sent as Kafka headers, so a trace follows a change from
 the browser, through the API and the relay, to the consumers.
 
+## What building it taught us
+
+- **Order within one save.** EF Core inserted the rows of one save in key order, not the order they were added. Hence
+  `key_sequence` and the per-key rule above; a test writes rows in the wrong order on purpose.
+- **The bytes on the wire.** The payload was first stored as `jsonb`, which gives back its own rendering: keys
+  reordered, spaces added. A test now checks the message sent is exactly what the contract serialiser wrote, and the
+  column is `json`, which keeps the text (second outbox migration).
+- **Times in UTC.** The domain works in South African time; the first messages carried `+02:00`. Messages now carry
+  UTC, as the contract says, and a test checks it.
+- **Releasing the leader lock.** The lock belongs to a database session. Npgsql resets a pooled connection's session
+  only when it is next used, so a "closed" lease would have kept the lock in the pool. The relay's connections are not
+  pooled, and a test proves a standby takes over the moment the active relay lets go. Killing the active relay's
+  process (tried by hand) has the same effect: PostgreSQL ends the session and the standby takes over.
+
 ## Consequences
 
 - Positive: the API keeps working when Kafka is down; events wait in PostgreSQL and go out in order when it returns.

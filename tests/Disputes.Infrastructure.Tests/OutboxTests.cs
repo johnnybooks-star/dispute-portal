@@ -79,6 +79,20 @@ public sealed class OutboxTests(PostgresDatabase database)
     }
 
     [Fact]
+    public async Task Times_in_a_message_are_in_utc_as_the_contract_says()
+    {
+        // The domain keeps South African time (UTC+2). Other systems read the message, so its times are in UTC.
+        var dispute = New();
+        await SaveNewAsync(dispute);
+
+        var payload = (await QueuedAsync(dispute.Id)).Single().Payload;
+
+        using var json = JsonDocument.Parse(payload);
+        json.RootElement.GetProperty("occurredAt").GetString().ShouldEndWith("+00:00");
+        json.RootElement.GetProperty("resolutionDueAt").GetString().ShouldEndWith("+00:00");
+    }
+
+    [Fact]
     public async Task A_change_that_fails_to_save_queues_nothing()
     {
         var dispute = New();

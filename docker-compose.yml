@@ -5,14 +5,17 @@
 #   Web app and API:                    http://localhost:8080
 #   Grafana (traces, metrics and logs): http://localhost:3000
 #
-# Needs a .env file with POSTGRES_PASSWORD, DISPUTES_APP_PASSWORD and AUDIT_FINGERPRINT_KEY set: copy .env.example to .env, or run `make up`,
-# which creates one. The database is set up when its volume is first created; after pulling changes to the database
+# Needs a .env file with POSTGRES_PASSWORD, DISPUTES_APP_PASSWORD, DISPUTES_WORKER_PASSWORD and AUDIT_FINGERPRINT_KEY
+# set: copy .env.example to .env, or run `make up`, which creates one. The database is set up when its volume is first created; after pulling changes to the database
 # set-up, run `make nuke` once to start from a fresh volume.
 # Ports are published on the loopback interface only, so the stack is not reachable from other machines.
-# Kafka and Valkey are added when the services start using them.
+# Valkey is added when a service starts using it.
 
 name: dispute-portal
 
+# Database connection strings turn GSS (Kerberos) encryption off: nothing here uses Kerberos, encryption to the
+# database is TLS's job, and the runtime images do not ship the Kerberos library Npgsql would otherwise try to load.
+#
 # Hardening shared by the application containers: read-only file system (with a small writable /tmp), no Linux
 # capabilities and no privilege escalation.
 x-hardened: &hardened
@@ -58,7 +61,7 @@ services:
     # The API connects as disputes_api, a login with the least-privilege disputes_app role: it cannot change the
     # schema, delete disputes or rewrite history. It starts only once the migrations have been applied.
     environment:
-      ConnectionStrings__Disputes: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=disputes_api;Password=${DISPUTES_APP_PASSWORD:?Set DISPUTES_APP_PASSWORD in .env (see .env.example)}
+      ConnectionStrings__Disputes: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=disputes_api;Password=${DISPUTES_APP_PASSWORD:?Set DISPUTES_APP_PASSWORD in .env (see .env.example)};GSS Encryption Mode=Disable
       Audit__FingerprintKey: ${AUDIT_FINGERPRINT_KEY:?Set AUDIT_FINGERPRINT_KEY in .env (see .env.example)}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
     depends_on:
@@ -79,11 +82,14 @@ services:
         SOURCE_REVISION: ${SOURCE_REVISION:-}
     command: ["--migrate", "--seed-demo"]
     environment:
-      ConnectionStrings__Disputes: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=${POSTGRES_USER:-disputes};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
+      ConnectionStrings__Disputes: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=${POSTGRES_USER:-disputes};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)};GSS Encryption Mode=Disable
       # The seeded history writes audit records, so the migrate job needs the same key as the API.
       Audit__FingerprintKey: ${AUDIT_FINGERPRINT_KEY:?Set AUDIT_FINGERPRINT_KEY in .env (see .env.example)}
       # This stack is a demo of the production layout with fictional data; a real deployment leaves this unset.
       DemoData__Enabled: "true"
+      # On a new database EF Core's first query finds no migrations history table yet and logs that expected miss as
+      # an error. A real failure still stops the job with its exception and a non-zero exit code.
+      Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command: None
     depends_on:
       postgres:
         condition: service_healthy
@@ -98,8 +104,9 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-disputes}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
       POSTGRES_DB: ${POSTGRES_DB:-disputes}
-      # Read once by the init script below, which creates the API's login.
+      # Read once by the init script below, which creates the API's and the worker's logins.
       DISPUTES_APP_PASSWORD: ${DISPUTES_APP_PASSWORD:?Set DISPUTES_APP_PASSWORD in .env (see .env.example)}
+      DISPUTES_WORKER_PASSWORD: ${DISPUTES_WORKER_PASSWORD:?Set DISPUTES_WORKER_PASSWORD in .env (see .env.example)}
     # Lets a locally run API (dotnet run) reach the database.
     ports:
       - "127.0.0.1:5432:5432"
@@ -112,6 +119,67 @@ services:
       timeout: 3s
       retries: 10
     restart: unless-stopped
+
+  # Publishes dispute events from the outbox to Kafka, in order (ADR-0005). Connects as disputes_worker, which can read
+  # the outbox and record delivery, and nothing else. Two instances: one is active, the other a standby.
+  worker:
+    <<: *hardened
+    build:
+      context: .
+      target: worker
+      args:
+        SOURCE_REVISION: ${SOURCE_REVISION:-}
+    deploy:
+      replicas: 2
+    environment:
+      ConnectionStrings__Outbox: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=disputes_worker;Password=${DISPUTES_WORKER_PASSWORD:?Set DISPUTES_WORKER_PASSWORD in .env (see .env.example)};GSS Encryption Mode=Disable
+      Kafka__BootstrapServers: kafka:9092
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      kafka-topics:
+        condition: service_completed_successfully
+      lgtm:
+        condition: service_started
+    restart: unless-stopped
+
+  # One broker in KRaft mode (no ZooKeeper), for development. Topics are created explicitly by kafka-topics below,
+  # never by a producer's typo. It keeps no volume: the outbox in PostgreSQL is the record, and events are published
+  # again from it if needed.
+  kafka:
+    image: apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  # Creates the topics once Kafka is up, then exits. Three partitions, keyed by dispute id, so one dispute's events
+  # stay in order; kept for seven days. Production sets replication 3 and min.insync.replicas 2.
+  kafka-topics:
+    image: apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
+    entrypoint: ["/opt/kafka/bin/kafka-topics.sh"]
+    command: ["--bootstrap-server", "kafka:9092", "--create", "--if-not-exists", "--topic", "disputes.dispute-events.v1",
+              "--partitions", "3", "--replication-factor", "1", "--config", "retention.ms=604800000"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
 
   # Grafana with Tempo (traces), Prometheus (metrics), Loki (logs) and an OpenTelemetry collector, in one container.
   lgtm:

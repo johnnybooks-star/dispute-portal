@@ -7,6 +7,8 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Sql;
 internal static class OutboxSql
 {
     /// <summary>
+    /// The table as the first outbox migration created it. Migrations that have run never change, so later changes are
+    /// separate statements below (see <see cref="PayloadAsWritten"/>).
     /// One row per event. <c>key_sequence</c> is the message's place among messages with the same key (a dispute's
     /// timeline sequence), and the relay sends each key's messages in that order. It does not rely on
     /// <c>position</c> for that: rows written in one transaction get positions in whatever order EF Core inserts them,
@@ -47,6 +49,16 @@ internal static class OutboxSql
         -- What the relay's retention clean-up reads: sent rows by age.
         CREATE INDEX ix_outbox_messages_published ON disputes.outbox_messages (published_at)
             WHERE published_at IS NOT NULL;
+        """;
+
+    /// <summary>
+    /// The payload as <c>json</c> instead of <c>jsonb</c>, applied by the second outbox migration. <c>jsonb</c> stores
+    /// parsed JSON and gives back its own rendering, with keys reordered and spaces added, so the bytes sent were not
+    /// the bytes the contract wrote. <c>json</c> still checks the text is JSON and keeps it exactly. Nothing queries
+    /// inside the payload, so nothing is lost.
+    /// </summary>
+    public const string PayloadAsWritten = """
+        ALTER TABLE disputes.outbox_messages ALTER COLUMN payload TYPE json USING payload::json;
         """;
 
     /// <summary>

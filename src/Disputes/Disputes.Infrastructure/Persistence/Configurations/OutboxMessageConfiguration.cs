@@ -19,6 +19,6 @@ internal sealed class OutboxMessageConfiguration : IEntityTypeConfiguration<Outb
         builder.Property(m => m.Topic).IsRequired();
         builder.Property(m => m.MessageKey).IsRequired();
         builder.Property(m => m.MessageType).IsRequired();
-        builder.Property(m => m.Payload).IsRequired().HasColumnType("jsonb");
+        builder.Property(m => m.Payload).IsRequired().HasColumnType("json");
     }
 }

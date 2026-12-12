@@ -56,10 +56,12 @@ public sealed partial class AuditBypassTests
                 && !file.FullName.Contains(bin, StringComparison.Ordinal));
     }
 
-    // Read-only queries that cannot change data. Each entry needs a reason; keep the list short.
+    // Files that may run SQL directly, each with the reason it cannot bypass the audit trail. Keep the list short.
     private static readonly Dictionary<string, string> Allowed = new(StringComparer.Ordinal)
     {
         ["DisputeReferences.cs"] = "Reads the next value of the reference sequence with a fixed query.",
+        ["OutboxStore.cs"] = "The outbox relay. Its database role can read the outbox and record delivery, and has no right to "
+            + "read or change disputes, the timeline or the audit trail (DatabasePermissionTests).",
     };
 
     [GeneratedRegex(@"\b(ExecuteUpdate|ExecuteDelete|ExecuteSql|FromSql|SqlQuery)\w*\s*[<(]|\b(NpgsqlCommand|NpgsqlDataSource|GetDbConnection|CreateCommand)\b")]

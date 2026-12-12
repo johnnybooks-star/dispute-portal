@@ -72,6 +72,41 @@ for it already landed in the default partition (normally events dated far in the
 administrator detaches the default partition, creates the month's partition, moves those rows across and attaches the
 default partition again, in one transaction, then runs the function again.
 
+## The outbox relay
+
+The worker publishes dispute events from the outbox to Kafka ([ADR-0005](adr/0005-transactional-outbox-and-kafka.md)).
+Run two or more instances: one holds the leader lock and works, the others take over within five seconds if it stops.
+Each connects with its own login in `disputes_relay`.
+
+**Metrics to alert on** (meter `DisputePortal.Worker.Outbox`):
+
+| Metric | Alert when | Usually means |
+|---|---|---|
+| `outbox.lag` | Over 60 seconds for 5 minutes | Kafka is down, no relay is running, or a message is being retried |
+| `outbox.failed` | Above 0 | A message was set aside after its last attempt and needs a decision |
+| `outbox.failed_attempts` | A steady rate | Kafka is refusing messages; the relay's log says why |
+
+**Kafka is down.** Nothing to do for the disputes themselves: changes keep being saved and their events wait in the
+outbox. When Kafka returns, the relay sends them in order. Watch `outbox.lag` come back down.
+
+**A message was set aside.** The relay logs it at error level with its id, dispute and place in order. Everything
+after it for the same dispute has carried on, so its consumers see a gap in `sequence`. Find out why from
+`last_error`, fix the cause (for example the topic's maximum message size), then send it again, as the schema owner:
+
+```sql
+SELECT id, message_key, key_sequence, attempts, last_error, failed_at
+FROM disputes.outbox_messages WHERE failed_at IS NOT NULL;
+
+UPDATE disputes.outbox_messages
+SET failed_at = NULL, attempts = 0, next_attempt_at = NULL
+WHERE id = '<id>';
+```
+
+Consumers handle the late message by its id, the same way as any redelivery.
+
+**Clean-up.** The relay deletes sent messages after seven days (`Outbox:Retention`). Waiting and set-aside messages are
+never deleted.
+
 ## When the image scan fails
 
 CI scans the service images for HIGH and CRITICAL vulnerabilities that have a fix. If one appears:
@@ -92,5 +127,6 @@ loopback (`-p 127.0.0.1:8080:8080`).
 | Question | Where |
 |---|---|
 | Is a service up? | `/health/live` and `/health/ready` on each service; the gateway answers them only on its management port, 8081 ([ADR-0016](adr/0016-health-probes.md)) |
-| What happened to one request? | Grafana, Explore, Tempo: search traces from the `gateway` service. The audit record of every change carries the same trace id |
+| What happened to one request? | Grafana, Explore, Tempo: search traces from the `gateway` service. The audit record of every change carries the same trace id, and so does its event, through the worker's publish span |
+| Are events going out? | `outbox.lag` and `outbox.failed`; the worker's log names the active relay |
 | Why was a request refused? | The problem details body: 401 no identity, 404 not yours, 409 conflict, 412 changed since read, 422 a rule, 428 no version, 429 rate limit |

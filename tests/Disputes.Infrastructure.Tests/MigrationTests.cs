@@ -133,6 +133,10 @@ public sealed class MigrationTests(PostgresDatabase database)
         // Rolling it back would drop events not yet sent. Migrations only move forward (ADR-0013).
         Should.Throw<NotSupportedException>(() => new Persistence.Migrations.AddOutbox().DownOperations);
 
+    [Fact]
+    public void The_outbox_payload_migration_cannot_be_rolled_back() =>
+        Should.Throw<NotSupportedException>(() => new Persistence.Migrations.OutboxPayloadAsWritten().DownOperations);
+
     private async Task<List<string>> TimelinePartitionsAsync()
     {
         await using var connection = new NpgsqlConnection(database.OwnerConnectionString);

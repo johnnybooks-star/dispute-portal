@@ -33,7 +33,10 @@ internal sealed class OutboxMessage
 
     public string MessageType { get; private set; } = string.Empty;
 
-    /// <summary>The message body as JSON, written once here so every delivery sends the same bytes.</summary>
+    /// <summary>
+    /// The message body as JSON, written once here. Stored as <c>json</c>, which keeps the text exactly as written, so
+    /// every delivery sends the contract's own bytes (<c>jsonb</c> would reorder and reformat them).
+    /// </summary>
     public string Payload { get; private set; } = string.Empty;
 
     /// <summary>The W3C trace context of the change, so the trace continues through Kafka. Null outside a trace.</summary>
@@ -44,7 +47,8 @@ internal sealed class OutboxMessage
     /// <summary>
     /// The message for a timeline event, describing the dispute as the change being saved leaves it. Only the fields of
     /// <see cref="DisputeEventV1"/> are copied: never the description, amounts, merchant, card digits or event data,
-    /// which can hold free text.
+    /// which can hold free text. Times are converted to UTC: the domain works in South African time, but other systems
+    /// read these messages.
     /// </summary>
     public static OutboxMessage For(Dispute dispute, DisputeEvent disputeEvent)
     {
@@ -60,10 +64,10 @@ internal sealed class OutboxMessage
             Sequence: disputeEvent.Sequence,
             Status: dispute.Status.ToString(),
             Outcome: dispute.Outcome?.ToString(),
-            ResolutionDueAt: dispute.SlaDueAt,
+            ResolutionDueAt: dispute.SlaDueAt.ToUniversalTime(),
             ClientTitle: ClientWording.EventTitle(disputeEvent.Type),
             Channel: disputeEvent.Channel.ToString(),
-            OccurredAt: disputeEvent.OccurredAt);
+            OccurredAt: disputeEvent.OccurredAt.ToUniversalTime());
 
         return new OutboxMessage
         {
