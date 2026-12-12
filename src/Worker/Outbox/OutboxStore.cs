@@ -36,6 +36,13 @@ internal sealed class OutboxStore : IAsyncDisposable
         var builder = new NpgsqlDataSourceBuilder(connectionString);
         builder.ConnectionStringBuilder.Pooling = false;
         builder.ConnectionStringBuilder.ApplicationName ??= "disputes-outbox-relay";
+
+        // TCP keepalives, so this side notices a database that has gone silent within seconds. The database needs the
+        // same (tcp_keepalives_idle and friends, set in compose) to notice a relay whose host died: until it does,
+        // the dead relay's session keeps the leader lock and no standby can take over.
+        builder.ConnectionStringBuilder.TcpKeepAlive = true;
+        builder.ConnectionStringBuilder.TcpKeepAliveTime = 10;
+        builder.ConnectionStringBuilder.TcpKeepAliveInterval = 5;
         _dataSource = builder.Build();
     }
 
@@ -47,7 +54,9 @@ internal sealed class OutboxStore : IAsyncDisposable
 
     /// <summary>
     /// Becomes the active relay, or returns null if another relay already is. The lock belongs to the returned
-    /// lease's connection, so it ends when the lease is disposed or the connection drops, even if this process dies.
+    /// lease's connection, so it ends when the lease is disposed or the process stops. If the relay's host dies without
+    /// closing the connection, the lock ends when the database's TCP keepalives notice, about half a minute with the
+    /// settings in compose.
     /// </summary>
     public async Task<RelayLease?> TryLeadAsync(CancellationToken cancellationToken)
     {
@@ -71,13 +80,36 @@ internal sealed class OutboxStore : IAsyncDisposable
         return null;
     }
 
+    /// <summary>
+    /// Messages waiting, the age of the oldest, and messages set aside. Any instance can ask, standbys included, on a
+    /// connection of its own, so the numbers keep coming when no relay is active. Ages use the database's clock, the
+    /// same clock that stamped the messages, so a relay whose clock is off cannot hide the lag.
+    /// </summary>
+    public async Task<OutboxBacklog> BacklogAsync(CancellationToken cancellationToken)
+    {
+        await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT count(*) FILTER (WHERE published_at IS NULL AND failed_at IS NULL),
+                   coalesce(extract(epoch FROM clock_timestamp()
+                       - min(enqueued_at) FILTER (WHERE published_at IS NULL AND failed_at IS NULL)), 0)::float8,
+                   count(*) FILTER (WHERE failed_at IS NOT NULL)
+            FROM disputes.outbox_messages
+            """,
+            connection);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        await reader.ReadAsync(cancellationToken);
+        return new OutboxBacklog(reader.GetInt64(0), TimeSpan.FromSeconds(Math.Max(0, reader.GetDouble(1))), reader.GetInt64(2));
+    }
+
     public ValueTask DisposeAsync() => _dataSource.DisposeAsync();
 }
 
 /// <summary>
 /// The active relay's hold on the outbox. Every read and write goes through the connection that holds the leader
-/// lock, so a relay that loses its connection loses the lock and its work in the same moment; it can never carry on
-/// as a second active relay.
+/// lock, so a relay that loses its connection loses the lock and the ability to read or record anything in the same
+/// moment. Messages it had already handed to Kafka can still be delivered a little later, possibly after the new
+/// relay's next one for the same dispute; consumers apply events by sequence for that reason (docs/events).
 /// </summary>
 internal sealed class RelayLease(NpgsqlConnection connection) : IAsyncDisposable
 {
@@ -167,54 +199,30 @@ internal sealed class RelayLease(NpgsqlConnection connection) : IAsyncDisposable
         return (bool)(await command.ExecuteScalarAsync(cancellationToken))!;
     }
 
-    /// <summary>Removes sent messages published before <paramref name="cutoff"/>, a few thousand at a time. Returns how many.</summary>
-    public async Task<int> DeletePublishedBeforeAsync(DateTimeOffset cutoff, CancellationToken cancellationToken)
+    /// <summary>
+    /// Removes sent messages older than <paramref name="olderThan"/>, by the database's clock. The relay cannot delete
+    /// rows itself: it asks a function that removes only sent messages and refuses a period under a day, so even a
+    /// compromised relay cannot remove a message waiting to be sent or one set aside. Returns how many went.
+    /// </summary>
+    public async Task<int> DeleteSentOlderThanAsync(TimeSpan olderThan, CancellationToken cancellationToken)
     {
-        // Small batches keep each transaction short, so clean-up never holds locks the relay itself is waiting for.
-        const int BatchSize = 5_000;
         var total = 0;
-        int deleted;
+        int removed;
         do
         {
-            await using var command = new NpgsqlCommand(
-                """
-                DELETE FROM disputes.outbox_messages
-                WHERE id IN (
-                    SELECT id FROM disputes.outbox_messages
-                    WHERE published_at < @cutoff
-                    ORDER BY published_at
-                    LIMIT @batch)
-                """,
-                connection);
-            command.Parameters.AddWithValue("cutoff", cutoff);
-            command.Parameters.AddWithValue("batch", BatchSize);
-            deleted = await command.ExecuteNonQueryAsync(cancellationToken);
-            total += deleted;
+            // The function removes a few thousand at a time, so each transaction stays short.
+            await using var command = new NpgsqlCommand("SELECT disputes.delete_sent_outbox_messages(@olderThan)", connection);
+            command.Parameters.AddWithValue("olderThan", olderThan);
+            removed = (int)(await command.ExecuteScalarAsync(cancellationToken))!;
+            total += removed;
         }
-        while (deleted == BatchSize);
+        while (removed == RetentionBatch);
 
         return total;
     }
 
-    /// <summary>Messages waiting, the age of the oldest, and messages set aside.</summary>
-    public async Task<OutboxBacklog> BacklogAsync(DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        await using var command = new NpgsqlCommand(
-            """
-            SELECT count(*) FILTER (WHERE published_at IS NULL AND failed_at IS NULL),
-                   min(enqueued_at) FILTER (WHERE published_at IS NULL AND failed_at IS NULL),
-                   count(*) FILTER (WHERE failed_at IS NOT NULL)
-            FROM disputes.outbox_messages
-            """,
-            connection);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        await reader.ReadAsync(cancellationToken);
-        var oldest = reader.IsDBNull(1) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(1);
-        return new OutboxBacklog(
-            reader.GetInt64(0),
-            oldest is { } enqueued && now > enqueued ? now - enqueued : TimeSpan.Zero,
-            reader.GetInt64(2));
-    }
+    /// <summary>The most rows the retention function removes in one call (see OutboxSql in the disputes module).</summary>
+    public const int RetentionBatch = 5000;
 
     /// <summary>Releases the leader lock by closing its connection; a standby takes over at its next attempt.</summary>
     public ValueTask DisposeAsync() => connection.DisposeAsync();

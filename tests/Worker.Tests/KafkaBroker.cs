@@ -39,12 +39,18 @@ public sealed class KafkaBroker : IAsyncLifetime
     }
 
     /// <summary>Creates a topic unless it exists, with three partitions, like the real one.</summary>
-    public async Task CreateTopicAsync(string topic)
+    public async Task CreateTopicAsync(string topic, int? maxMessageBytes = null)
     {
         using var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = BootstrapServers }).Build();
+        var specification = new TopicSpecification { Name = topic, NumPartitions = 3, ReplicationFactor = 1 };
+        if (maxMessageBytes is { } limit)
+        {
+            specification.Configs = new Dictionary<string, string> { ["max.message.bytes"] = limit.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+        }
+
         try
         {
-            await admin.CreateTopicsAsync([new TopicSpecification { Name = topic, NumPartitions = 3, ReplicationFactor = 1 }]);
+            await admin.CreateTopicsAsync([specification]);
         }
         catch (CreateTopicsException exception) when (exception.Results.All(r => r.Error.Code == ErrorCode.TopicAlreadyExists))
         {

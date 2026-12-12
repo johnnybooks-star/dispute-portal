@@ -27,14 +27,17 @@ internal sealed class OutboxRelayOptions
     public TimeSpan MaxRetryDelay { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// After this many failed attempts a message is set aside for an operator, so one message Kafka keeps refusing
-    /// cannot hold up the rest of its dispute forever. With the defaults that is about half an hour of retries.
+    /// After Kafka has refused a message this many times for a reason of its own, it is set aside for an operator, so
+    /// one bad message cannot hold up the rest of its dispute forever. Kafka being unavailable never counts.
     /// </summary>
     [Range(1, 1000)]
     public int MaxAttempts { get; set; } = 12;
 
-    /// <summary>How long a sent message is kept, for investigations, before the relay removes it.</summary>
-    [Range(typeof(TimeSpan), "01:00:00", "90.00:00:00")]
+    /// <summary>
+    /// How long a sent message is kept, for investigations, before the relay removes it. At least a day: the database
+    /// function that removes them refuses anything shorter.
+    /// </summary>
+    [Range(typeof(TimeSpan), "1.00:00:00", "90.00:00:00")]
     public TimeSpan Retention { get; set; } = TimeSpan.FromDays(7);
 
     /// <summary>How often the relay removes sent messages older than <see cref="Retention"/>.</summary>

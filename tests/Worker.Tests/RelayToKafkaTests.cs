@@ -70,13 +70,14 @@ public sealed class RelayToKafkaTests(PostgresDatabase database, KafkaBroker kaf
         using var metrics = new ServiceCollection().AddMetrics().BuildServiceProvider();
         await using var store = new OutboxStore(database.RelayConnectionString);
         using var publisher = new KafkaPublisher(
-            Options.Create(new KafkaOptions { BootstrapServers = kafka.BootstrapServers }), NullLogger<KafkaPublisher>.Instance);
+            Options.Create(new KafkaOptions { BootstrapServers = kafka.BootstrapServers }), new RecordingLifetime(), TimeProvider.System,
+            NullLogger<KafkaPublisher>.Instance);
         var relay = new OutboxRelay(
             store, publisher, new OutboxTelemetry(metrics.GetRequiredService<IMeterFactory>()),
             Options.Create(new OutboxRelayOptions()), TimeProvider.System, NullLogger<OutboxRelay>.Instance);
 
         await using var lease = await store.TryLeadAsync(Token) ?? throw new InvalidOperationException("Another relay holds the lock.");
-        for (var round = 0; round < 10 && await relay.RunOnceAsync(lease, Token) > 0; round++)
+        for (var round = 0; round < 10 && (await relay.RunOnceAsync(lease, Token)).Published > 0; round++)
         {
         }
     }

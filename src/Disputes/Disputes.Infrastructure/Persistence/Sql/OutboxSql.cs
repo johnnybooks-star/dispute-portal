@@ -62,6 +62,79 @@ internal static class OutboxSql
         """;
 
     /// <summary>
+    /// Tightening after a review, applied by the third outbox migration:
+    /// <list type="bullet">
+    /// <item>Only the dispute event topic and message type can be queued, so a compromised API cannot use the relay to
+    /// write to another team's topic with the relay's Kafka rights.</item>
+    /// <item>The relay can no longer delete rows. It calls a function that removes only sent messages, older than a
+    /// day by the database's clock, so a compromised relay cannot remove a message waiting to be sent or one set aside.
+    /// The function belongs to <c>disputes_owner</c>, like the partition function, never to a superuser.</item>
+    /// <item>None of the system's group roles may be a member of another role. Checking attributes alone missed a role
+    /// that inherits rights through membership, for example a relay role made a member of the application role.</item>
+    /// </list>
+    /// </summary>
+    public const string Hardening = """
+        ALTER TABLE disputes.outbox_messages
+            ADD CONSTRAINT ck_outbox_messages_topic CHECK (topic IN ('disputes.dispute-events.v1')),
+            ADD CONSTRAINT ck_outbox_messages_message_type CHECK (message_type IN ('dispute-event.v1'));
+
+        REVOKE DELETE ON disputes.outbox_messages FROM disputes_relay;
+        GRANT SELECT, DELETE ON disputes.outbox_messages TO disputes_owner;
+
+        CREATE FUNCTION disputes.delete_sent_outbox_messages(older_than interval)
+            RETURNS integer
+            LANGUAGE plpgsql
+            SECURITY DEFINER
+            SET search_path = pg_catalog, pg_temp
+        AS $$
+        DECLARE
+            removed integer;
+        BEGIN
+            IF older_than IS NULL OR older_than < interval '1 day' THEN
+                RAISE EXCEPTION 'Sent outbox messages are kept for at least one day, not %', older_than;
+            END IF;
+
+            DELETE FROM disputes.outbox_messages
+            WHERE id IN (
+                SELECT id FROM disputes.outbox_messages
+                WHERE published_at IS NOT NULL AND published_at < clock_timestamp() - older_than
+                ORDER BY published_at
+                LIMIT 5000);
+            GET DIAGNOSTICS removed = ROW_COUNT;
+            RETURN removed;
+        END
+        $$;
+
+        ALTER FUNCTION disputes.delete_sent_outbox_messages(interval) OWNER TO disputes_owner;
+        REVOKE EXECUTE ON FUNCTION disputes.delete_sent_outbox_messages(interval) FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION disputes.delete_sent_outbox_messages(interval) TO disputes_relay;
+        """;
+
+    /// <summary>
+    /// Refuses to go on if any of the system's group roles is a member of another role, through which it would
+    /// inherit more rights than the migrations give it. Login users are members of these roles; the roles themselves
+    /// are members of nothing.
+    /// </summary>
+    public const string RoleMembershipCheck = """
+        DO $$
+        DECLARE
+            offender text;
+        BEGIN
+            SELECT r.rolname || ' is a member of ' || g.rolname INTO offender
+            FROM pg_auth_members m
+            JOIN pg_roles r ON r.oid = m.member
+            JOIN pg_roles g ON g.oid = m.roleid
+            WHERE r.rolname IN ('disputes_app', 'disputes_relay', 'disputes_maintenance', 'disputes_owner')
+            LIMIT 1;
+
+            IF offender IS NOT NULL THEN
+                RAISE EXCEPTION 'Role % and would inherit its rights; the system roles must not be members of other roles', offender;
+            END IF;
+        END
+        $$;
+        """;
+
+    /// <summary>
     /// <list type="bullet">
     /// <item><c>disputes_app</c> (the API) may add a message, in the columns that describe it. It cannot read the
     /// outbox, mark a message sent or remove one, so a compromised API cannot hide an event.</item>

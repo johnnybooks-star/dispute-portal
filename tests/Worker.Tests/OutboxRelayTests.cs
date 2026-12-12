@@ -44,8 +44,8 @@ public sealed class OutboxRelayTests(PostgresDatabase database) : IAsyncLifetime
         await using var lease = await LeadAsync();
         var relay = Relay();
 
-        (await relay.RunOnceAsync(lease, Token)).ShouldBe(2);
-        (await relay.RunOnceAsync(lease, Token)).ShouldBe(0, "nothing is sent twice once Kafka has confirmed it");
+        (await relay.RunOnceAsync(lease, Token)).Published.ShouldBe(2);
+        (await relay.RunOnceAsync(lease, Token)).Published.ShouldBe(0, "nothing is sent twice once Kafka has confirmed it");
 
         _publisher.Published.Select(m => m.Key).ShouldBe([first.Id.ToString(), second.Id.ToString()], ignoreOrder: true);
         var sent = _publisher.Published.Single(m => m.Key == first.Id.ToString());
@@ -82,8 +82,8 @@ public sealed class OutboxRelayTests(PostgresDatabase database) : IAsyncLifetime
         await using var lease = await LeadAsync();
         var relay = Relay();
 
-        (await relay.RunOnceAsync(lease, Token)).ShouldBe(1, "only the first is due until it has gone");
-        (await relay.RunOnceAsync(lease, Token)).ShouldBe(1);
+        (await relay.RunOnceAsync(lease, Token)).Published.ShouldBe(1, "only the first is due until it has gone");
+        (await relay.RunOnceAsync(lease, Token)).Published.ShouldBe(1);
 
         _publisher.Published.Select(m => m.Id).ShouldBe([first, second]);
     }
@@ -98,17 +98,17 @@ public sealed class OutboxRelayTests(PostgresDatabase database) : IAsyncLifetime
         await using var lease = await LeadAsync();
         var relay = Relay();
 
-        (await relay.RunOnceAsync(lease, Token)).ShouldBe(1, "another dispute's event is not held up");
+        (await relay.RunOnceAsync(lease, Token)).Published.ShouldBe(1, "another dispute's event is not held up");
         _publisher.Published.ShouldHaveSingleItem().Key.ShouldBe(other.Id.ToString());
         (await StateAsync(lodged)).ShouldBe("pending:1:refused");
 
         // Kafka is back, but the retry delay has not passed: nothing for that dispute goes, not even its second event.
         _publisher.Refuse.Clear();
-        (await relay.RunOnceAsync(lease, Token)).ShouldBe(0);
+        (await relay.RunOnceAsync(lease, Token)).Published.ShouldBe(0);
 
         _clock.Advance(relay.RetryDelay(1));
-        (await relay.RunOnceAsync(lease, Token)).ShouldBe(1);
-        (await relay.RunOnceAsync(lease, Token)).ShouldBe(1);
+        (await relay.RunOnceAsync(lease, Token)).Published.ShouldBe(1);
+        (await relay.RunOnceAsync(lease, Token)).Published.ShouldBe(1);
         _publisher.Published.Where(m => m.Key == blocked.Id.ToString()).Select(m => m.Id)
             .ShouldBe(blocked.Events.OrderBy(e => e.Sequence).Select(e => e.Id));
     }
@@ -124,14 +124,14 @@ public sealed class OutboxRelayTests(PostgresDatabase database) : IAsyncLifetime
 
         for (var attempt = 1; attempt <= 3; attempt++)
         {
-            (await relay.RunOnceAsync(lease, Token)).ShouldBe(0);
+            (await relay.RunOnceAsync(lease, Token)).Published.ShouldBe(0);
             _clock.Advance(relay.RetryDelay(attempt));
         }
 
         (await StateAsync(poison)).ShouldBe("failed:3:refused");
-        (await relay.RunOnceAsync(lease, Token)).ShouldBe(1, "the dispute's next event is no longer held up");
+        (await relay.RunOnceAsync(lease, Token)).Published.ShouldBe(1, "the dispute's next event is no longer held up");
         _publisher.Published.ShouldHaveSingleItem().Id.ShouldBe(dispute.Events.Single(e => e.Sequence == 2).Id);
-        (await lease.BacklogAsync(_clock.GetUtcNow(), Token)).Failed.ShouldBe(1);
+        (await _store.BacklogAsync(Token)).Failed.ShouldBe(1);
     }
 
     [Theory]
@@ -184,22 +184,77 @@ public sealed class OutboxRelayTests(PostgresDatabase database) : IAsyncLifetime
     [Fact]
     public async Task Sent_messages_are_removed_after_their_retention_and_waiting_or_failed_ones_never_are()
     {
-        var sent = (await LodgeAsync()).Events.Single().Id;
+        var sentLongAgo = (await LodgeAsync()).Events.Single().Id;
+        var sentRecently = (await LodgeAsync()).Events.Single().Id;
         var waiting = (await LodgeAsync()).Events.Single().Id;
         var failed = (await LodgeAsync()).Events.Single().Id;
         await using var lease = await LeadAsync();
-        _publisher.Refuse.UnionWith([waiting, failed]);
+        _publisher.Refuse.Add(failed);
+        _publisher.Unavailable = false;
         await Relay(new OutboxRelayOptions { MaxAttempts = 1 }).RunOnceAsync(lease, Token);
         await database.ExecuteAsync(
-            "UPDATE disputes.outbox_messages SET failed_at = NULL, attempts = 0 WHERE id = @id", asOwner: true,
-            new NpgsqlParameter("id", waiting));
+            """
+            UPDATE disputes.outbox_messages SET published_at = NULL WHERE id = @waiting;
+            UPDATE disputes.outbox_messages SET published_at = now() - interval '8 days' WHERE id = @old;
+            UPDATE disputes.outbox_messages SET enqueued_at = now() - interval '9 days', failed_at = now() - interval '8 days' WHERE id = @failed;
+            """,
+            asOwner: true,
+            new NpgsqlParameter("waiting", waiting), new NpgsqlParameter("old", sentLongAgo), new NpgsqlParameter("failed", failed));
 
-        var removed = await lease.DeletePublishedBeforeAsync(_clock.GetUtcNow().AddDays(8) - TimeSpan.FromDays(7), Token);
+        var removed = await lease.DeleteSentOlderThanAsync(TimeSpan.FromDays(7), Token);
 
         removed.ShouldBe(1);
-        (await StateAsync(sent)).ShouldBe("gone");
+        (await StateAsync(sentLongAgo)).ShouldBe("gone");
+        (await StateAsync(sentRecently)).ShouldStartWith("published");
         (await StateAsync(waiting)).ShouldStartWith("pending");
         (await StateAsync(failed)).ShouldStartWith("failed");
+    }
+
+    [Fact]
+    public async Task Kafka_down_for_hours_sets_nothing_aside_and_every_dispute_keeps_its_order()
+    {
+        var first = await LodgeAsync(hardship: true);
+        var second = await LodgeAsync();
+        await using var lease = await LeadAsync();
+        var relay = Relay();
+        _publisher.Unavailable = true;
+
+        // Three hours of an outage, round after round, with the relay's own pauses in between.
+        var outage = TimeSpan.Zero;
+        while (outage < TimeSpan.FromHours(3))
+        {
+            var round = await relay.RunOnceAsync(lease, Token);
+            round.KafkaUnavailable.ShouldBeTrue();
+            var pause = relay.NextRoundDelay(round);
+            _clock.Advance(pause);
+            outage += pause;
+        }
+
+        (await StateAsync(first.Events.Single(e => e.Sequence == 1).Id)).ShouldBe("pending:0:", "an outage is not the message's fault");
+        (await _store.BacklogAsync(Token)).Failed.ShouldBe(0);
+
+        _publisher.Unavailable = false;
+        while ((await relay.RunOnceAsync(lease, Token)).Published > 0)
+        {
+        }
+
+        _publisher.Published.Where(m => m.Key == first.Id.ToString()).Select(m => m.Id)
+            .ShouldBe(first.Events.OrderBy(e => e.Sequence).Select(e => e.Id));
+        _publisher.Published.ShouldContain(m => m.Key == second.Id.ToString());
+    }
+
+    [Fact]
+    public void While_kafka_is_unavailable_the_relay_waits_longer_each_round_and_goes_straight_on_when_it_is_back()
+    {
+        var relay = Relay();
+        var down = new RoundResult(0, 0, KafkaUnavailable: true);
+
+        relay.NextRoundDelay(down).ShouldBe(TimeSpan.FromSeconds(1));
+        relay.NextRoundDelay(down).ShouldBe(TimeSpan.FromSeconds(2));
+        relay.NextRoundDelay(down).ShouldBe(TimeSpan.FromSeconds(4));
+        relay.NextRoundDelay(new RoundResult(5, 0, false)).ShouldBe(TimeSpan.Zero, "work waiting: carry straight on");
+        relay.NextRoundDelay(down).ShouldBe(TimeSpan.FromSeconds(1), "a new outage starts the waits again");
+        relay.NextRoundDelay(new RoundResult(0, 0, false)).ShouldBe(new OutboxRelayOptions().IdleDelay);
     }
 
     [Fact]
@@ -229,17 +284,23 @@ public sealed class OutboxRelayTests(PostgresDatabase database) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_backlog_reports_how_many_wait_and_for_how_long()
+    public async Task The_backlog_is_measured_on_the_database_s_clock_and_any_instance_can_read_it()
     {
         await LodgeAsync();
-        await LodgeAsync();
-        await using var lease = await LeadAsync();
-        _clock.Advance(TimeSpan.FromMinutes(3));
+        var waiting = (await LodgeAsync()).Events.Single().Id;
+        await database.ExecuteAsync(
+            "UPDATE disputes.outbox_messages SET enqueued_at = clock_timestamp() - interval '5 minutes' WHERE id = @id",
+            asOwner: true, new NpgsqlParameter("id", waiting));
 
-        var backlog = await lease.BacklogAsync(_clock.GetUtcNow(), Token);
+        // Another instance is the active relay; this one is a standby with a clock an hour behind.
+        await using var active = await LeadAsync();
+        await using var standby = new OutboxStore(database.RelayConnectionString);
+        _clock.Advance(TimeSpan.FromHours(-1));
+
+        var backlog = await standby.BacklogAsync(Token);
 
         backlog.Pending.ShouldBe(2);
-        backlog.OldestPendingAge.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMinutes(3) - TimeSpan.FromSeconds(30));
+        backlog.OldestPendingAge.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMinutes(5));
         backlog.Failed.ShouldBe(0);
     }
 
@@ -276,7 +337,7 @@ public sealed class OutboxRelayTests(PostgresDatabase database) : IAsyncLifetime
         await database.ExecuteAsync(
             """
             INSERT INTO disputes.outbox_messages (id, topic, message_key, key_sequence, message_type, payload, occurred_at)
-            VALUES (@id, 'test-topic', @key, @sequence, 'test.v1', '{}', now())
+            VALUES (@id, 'disputes.dispute-events.v1', @key, @sequence, 'dispute-event.v1', '{}', now())
             """,
             asOwner: true,
             new NpgsqlParameter("id", id),

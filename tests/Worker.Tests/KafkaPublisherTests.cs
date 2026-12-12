@@ -33,6 +33,21 @@ public sealed class KafkaPublisherTests(KafkaBroker kafka)
     }
 
     [Fact]
+    public async Task A_message_too_large_for_the_topic_is_refused_as_the_message_s_own_fault()
+    {
+        var topic = $"worker-tests-{Guid.NewGuid():N}";
+        await kafka.CreateTopicAsync(topic, maxMessageBytes: 1024);
+        using var publisher = Publisher(kafka.BootstrapServers);
+
+        // Random bytes, so the producer's compression cannot shrink them under the topic's limit.
+        var tooLarge = System.Security.Cryptography.RandomNumberGenerator.GetBytes(64 * 1024);
+        var refused = await Should.ThrowAsync<MessageRejectedException>(() => publisher.PublishAsync(
+            new OutgoingMessage(Guid.CreateVersion7(), topic, "k", "t", tooLarge, null), Token));
+
+        refused.Message.ShouldContain("MsgSizeTooLarge");
+    }
+
+    [Fact]
     public async Task When_kafka_cannot_be_reached_publishing_fails_instead_of_waiting_forever()
     {
         // Port 1 on this machine has no broker. The attempt must fail within the delivery timeout, so the relay can
@@ -40,10 +55,59 @@ public sealed class KafkaPublisherTests(KafkaBroker kafka)
         using var publisher = Publisher("127.0.0.1:1", TimeSpan.FromSeconds(2));
         var started = DateTime.UtcNow;
 
-        await Should.ThrowAsync<KafkaException>(() => publisher.PublishAsync(
+        var failure = await Should.ThrowAsync<KafkaException>(() => publisher.PublishAsync(
             new OutgoingMessage(Guid.CreateVersion7(), "any-topic", "k", "t", [1], null), Token));
 
+        failure.ShouldNotBeOfType<MessageRejectedException>("Kafka being unreachable is not the message's fault");
         (DateTime.UtcNow - started).ShouldBeLessThan(TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public void A_fatal_producer_error_stops_the_worker_so_a_fresh_one_is_started()
+    {
+        var lifetime = new RecordingLifetime();
+        using var publisher = Publisher(kafka.BootstrapServers, lifetime: lifetime);
+
+        publisher.HandleError(new Error(ErrorCode.Local_Fatal, "out of order sequence number", isFatal: true));
+
+        lifetime.StopRequested.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_passing_producer_error_does_not_stop_the_worker()
+    {
+        var lifetime = new RecordingLifetime();
+        using var publisher = Publisher(kafka.BootstrapServers, lifetime: lifetime);
+
+        publisher.HandleError(new Error(ErrorCode.Local_AllBrokersDown, "all brokers are down", isFatal: false));
+
+        lifetime.StopRequested.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("partitioner", "random")]
+    [InlineData("acks", "0")]
+    [InlineData("enable.idempotence", "false")]
+    [InlineData("message.timeout.ms", "1")]
+    public void Configuration_may_only_add_security_settings(string key, string value)
+    {
+        var options = new KafkaOptions { BootstrapServers = "kafka:9092", Settings = new() { [key] = value } };
+
+        var errors = options.Validate(new System.ComponentModel.DataAnnotations.ValidationContext(options)).ToList();
+
+        errors.ShouldHaveSingleItem().ErrorMessage!.ShouldContain(key);
+    }
+
+    [Fact]
+    public void Security_settings_are_accepted()
+    {
+        var options = new KafkaOptions
+        {
+            BootstrapServers = "kafka:9092",
+            Settings = new() { ["security.protocol"] = "SASL_SSL", ["sasl.mechanism"] = "SCRAM-SHA-512", ["ssl.ca.location"] = "/etc/ca.pem" },
+        };
+
+        options.Validate(new System.ComponentModel.DataAnnotations.ValidationContext(options)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -57,11 +121,15 @@ public sealed class KafkaPublisherTests(KafkaBroker kafka)
 
         config.Acks.ShouldBe(Acks.All);
         config.EnableIdempotence.ShouldBe(true);
+        config.Partitioner.ShouldBe(Partitioner.Murmur2Random, "the same partition for a key as Kafka's Java clients");
         config.SecurityProtocol.ShouldBe(SecurityProtocol.Ssl, "other settings for the environment still apply");
     }
 
-    private static KafkaPublisher Publisher(string bootstrapServers, TimeSpan? deliveryTimeout = null) => new(
+    private static KafkaPublisher Publisher(
+        string bootstrapServers, TimeSpan? deliveryTimeout = null, RecordingLifetime? lifetime = null) => new(
         Options.Create(new KafkaOptions { BootstrapServers = bootstrapServers, DeliveryTimeout = deliveryTimeout ?? TimeSpan.FromSeconds(30) }),
+        lifetime ?? new RecordingLifetime(),
+        TimeProvider.System,
         NullLogger<KafkaPublisher>.Instance);
 
     private static string? Header(Message<string, byte[]> message, string name) =>

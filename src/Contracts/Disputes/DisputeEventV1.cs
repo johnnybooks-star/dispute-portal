@@ -11,7 +11,7 @@ namespace DisputePortal.Contracts.Disputes;
 /// Delivery is at least once: consumers ignore an <see cref="EventId"/> they have already handled.
 /// </remarks>
 /// <param name="EventId">Unique and stable across redeliveries. The timeline event's id.</param>
-/// <param name="EventType">What happened, for example <c>Submitted</c> or <c>ResolutionDateChanged</c>.</param>
+/// <param name="EventType">What happened, for example <c>DisputeSubmitted</c> or <c>ResolutionDateChanged</c>; the full list is in docs/events.</param>
 /// <param name="DisputeId">The dispute, also the message key.</param>
 /// <param name="Reference">The reference the client knows, for example <c>DSP-2026-000123</c>.</param>
 /// <param name="CustomerId">The client, so a consumer can find how to reach them. An identifier, not contact details.</param>
