@@ -41,9 +41,11 @@ COPY src/Disputes/Disputes.Application/Disputes.Application.csproj src/Disputes/
 COPY src/Disputes/Disputes.Infrastructure/Disputes.Infrastructure.csproj src/Disputes/Disputes.Infrastructure/packages.lock.json src/Disputes/Disputes.Infrastructure/
 COPY src/Disputes/Disputes.Api/Disputes.Api.csproj src/Disputes/Disputes.Api/packages.lock.json src/Disputes/Disputes.Api/
 COPY src/Gateway/Gateway.csproj src/Gateway/packages.lock.json src/Gateway/
+COPY src/Worker/Worker.csproj src/Worker/packages.lock.json src/Worker/
 RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages \
     dotnet restore src/Gateway/Gateway.csproj --locked-mode && \
-    dotnet restore src/Disputes/Disputes.Api/Disputes.Api.csproj --locked-mode
+    dotnet restore src/Disputes/Disputes.Api/Disputes.Api.csproj --locked-mode && \
+    dotnet restore src/Worker/Worker.csproj --locked-mode
 
 # The git commit being built. The build context excludes .git, so CI passes it in; it becomes part of the version the
 # services report in telemetry, for example 1.0.0+3f2a9c1...
@@ -55,7 +57,9 @@ RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages \
     dotnet publish src/Gateway/Gateway.csproj -c Release --no-restore -p:UseAppHost=false \
         -p:SourceRevisionId="${SOURCE_REVISION}" -o /out/gateway && \
     dotnet publish src/Disputes/Disputes.Api/Disputes.Api.csproj -c Release --no-restore -p:UseAppHost=false \
-        -p:SourceRevisionId="${SOURCE_REVISION}" -o /out/api
+        -p:SourceRevisionId="${SOURCE_REVISION}" -o /out/api && \
+    dotnet publish src/Worker/Worker.csproj -c Release --no-restore -p:UseAppHost=false \
+        -p:SourceRevisionId="${SOURCE_REVISION}" -o /out/worker
 
 # ---------- Runtime ----------
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled@sha256:2721816bf06e13da5a162a9e3ee759ae475697f75730e25cca647976034896e0 AS runtime
@@ -85,6 +89,16 @@ ENV ASPNETCORE_HTTP_PORTS="8080;8081" \
 HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=3 \
     CMD ["dotnet", "DisputePortal.Gateway.dll", "--healthcheck"]
 ENTRYPOINT ["dotnet", "DisputePortal.Gateway.dll"]
+
+# The outbox relay (ADR-0005). It serves nothing but health checks, so it listens only on the management port.
+FROM runtime AS worker
+COPY --from=build /out/worker ./
+ENV ASPNETCORE_HTTP_PORTS=8081 \
+    Management__Port=8081
+EXPOSE 8081
+HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=3 \
+    CMD ["dotnet", "DisputePortal.Worker.dll", "--healthcheck"]
+ENTRYPOINT ["dotnet", "DisputePortal.Worker.dll"]
 
 # ---------- Single-container demo (the default target, so it must stay last) ----------
 # PostgreSQL comes from the same pinned image that docker compose and the database tests use, so the demo runs the
