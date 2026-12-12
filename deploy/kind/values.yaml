@@ -16,6 +16,7 @@ kafka:
   bootstrapServers: kafka:9092
 
 networkPolicy:
+  enabled: false
   databasePeers:
     - podSelector:
         matchLabels:
