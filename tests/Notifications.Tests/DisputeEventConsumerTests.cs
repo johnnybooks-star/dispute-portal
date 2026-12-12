@@ -97,6 +97,27 @@ public sealed class DisputeEventConsumerTests(NotificationsDatabase database, Ka
     }
 
     [Fact]
+    public async Task A_long_database_outage_does_not_push_the_consumer_out_of_its_group()
+    {
+        // Kafka removes a consumer that stops asking for messages for longer than max.poll.interval.ms (five minutes
+        // by default; ten seconds here, so the test is quick). Waiting between attempts must not stop it asking,
+        // or a long outage turns into rebalances on top of the outage.
+        var disputeId = Guid.CreateVersion7();
+        await kafka.CreateTopicAsync(_topic);
+        await ProduceAsync(Event("DisputeSubmitted", sequence: 1, disputeId: disputeId));
+        var unreachable = new NpgsqlConnectionStringBuilder(database.AppConnectionString) { Password = "wrong" }.ConnectionString;
+
+        await using (var failing = await StartConsumerAsync(unreachable, ("session.timeout.ms", "6000"), ("max.poll.interval.ms", "10000")))
+        {
+            await Task.Delay(TimeSpan.FromSeconds(25), Token);
+
+            (await GroupMembersAsync()).ShouldBe(1, "the consumer was removed from its group while it waited");
+        }
+
+        (await CommittedAsync()).ShouldBe(0);
+    }
+
+    [Fact]
     public async Task A_topic_that_appears_after_the_service_starts_is_picked_up()
     {
         // In a fresh environment the service can start before the topic is created. Kafka reports the missing topic as
@@ -122,7 +143,7 @@ public sealed class DisputeEventConsumerTests(NotificationsDatabase database, Ka
     public void The_wait_between_attempts_doubles_up_to_a_minute(int failures, int seconds) =>
         DisputeEventConsumer.RetryDelay(failures).ShouldBe(TimeSpan.FromSeconds(seconds));
 
-    private async Task<RunningConsumer> StartConsumerAsync(string connectionString)
+    private async Task<RunningConsumer> StartConsumerAsync(string connectionString, params (string Key, string Value)[] settings)
     {
         var services = new ServiceCollection()
             .AddLogging()
@@ -137,6 +158,9 @@ public sealed class DisputeEventConsumerTests(NotificationsDatabase database, Ka
             GroupId = _group,
             Topic = _topic,
             DeadLetterTopic = _topic + ".notifications-dlq",
+
+            // Test timings only. Configuration cannot set these: the options allow security settings alone.
+            Settings = settings.ToDictionary(setting => setting.Key, setting => setting.Value),
         });
         var deadLetters = new DeadLetterPublisher(options);
         var consumer = new DisputeEventConsumer(
@@ -171,6 +195,13 @@ public sealed class DisputeEventConsumerTests(NotificationsDatabase database, Ka
         using var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = kafka.BootstrapServers }).Build();
         var groups = await admin.ListConsumerGroupOffsetsAsync([new ConsumerGroupTopicPartitions(_group, null)]);
         return groups.Single().Partitions.Where(p => p.Topic == _topic && p.Offset.Value >= 0).Sum(p => p.Offset.Value);
+    }
+
+    private async Task<int> GroupMembersAsync()
+    {
+        using var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = kafka.BootstrapServers }).Build();
+        var groups = await admin.DescribeConsumerGroupsAsync([_group]);
+        return groups.ConsumerGroupDescriptions.Single().Members.Count;
     }
 
     private async Task<int> HandledAsync(Guid disputeId)

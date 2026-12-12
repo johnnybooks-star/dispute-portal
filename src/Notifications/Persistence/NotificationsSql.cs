@@ -22,6 +22,20 @@ internal static class NotificationsSql
                 SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname = 'notifications_app'
             ) THEN
                 RAISE EXCEPTION 'Role notifications_app already exists with login, administrative rights or memberships; it must be a plain NOLOGIN role';
+            ELSIF EXISTS (
+                -- Anything it owns, or any right it holds, in this database other than on the notifications schema and
+                -- its own objects: those it would keep, unseen, after this script builds on it.
+                SELECT 1
+                FROM pg_shdepend d
+                JOIN pg_database db ON db.oid = d.dbid AND db.datname = current_database()
+                WHERE d.refclassid = 'pg_authid'::regclass
+                  AND d.refobjid = 'notifications_app'::regrole
+                  AND d.deptype IN ('o', 'a', 'd', 'i')
+                  AND NOT (d.classid = 'pg_namespace'::regclass AND d.objid = 'notifications'::regnamespace)
+                  AND NOT (d.classid = 'pg_class'::regclass
+                           AND d.objid IN (SELECT oid FROM pg_class WHERE relnamespace = 'notifications'::regnamespace))
+            ) THEN
+                RAISE EXCEPTION 'Role notifications_app already owns objects or holds rights outside the notifications schema; revoke them first';
             END IF;
         END
         $$;
@@ -30,5 +44,10 @@ internal static class NotificationsSql
         GRANT SELECT, INSERT ON notifications.processed_messages, notifications.notifications TO notifications_app;
         GRANT SELECT, INSERT ON notifications.dispute_progress TO notifications_app;
         GRANT UPDATE (last_sequence, updated_at) ON notifications.dispute_progress TO notifications_app;
+        """;
+
+    /// <summary>The service may also move the two columns that decide whether a late message is still true.</summary>
+    public const string ProgressColumns = """
+        GRANT UPDATE (latest_status, last_notified_sequence) ON notifications.dispute_progress TO notifications_app;
         """;
 }

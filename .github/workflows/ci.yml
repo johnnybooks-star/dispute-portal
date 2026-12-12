@@ -119,6 +119,7 @@ jobs:
           echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" > .env
           echo "DISPUTES_APP_PASSWORD=$(openssl rand -hex 16)" >> .env
           echo "DISPUTES_WORKER_PASSWORD=$(openssl rand -hex 16)" >> .env
+          echo "NOTIFICATIONS_PASSWORD=$(openssl rand -hex 16)" >> .env
           echo "AUDIT_FINGERPRINT_KEY=$(openssl rand -hex 32)" >> .env
 
       - name: Build the images
@@ -128,7 +129,7 @@ jobs:
       # Accepted risks are in .trivyignore.yaml, each with an expiry date after which this step fails again.
       - name: Scan the images for vulnerabilities
         run: |
-          for image in dispute-portal-api dispute-portal-gateway dispute-portal-worker; do
+          for image in dispute-portal-api dispute-portal-gateway dispute-portal-worker dispute-portal-notifications; do
             docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock \
               --volume "$PWD/.trivyignore.yaml:/trivyignore.yaml:ro" \
               aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
@@ -139,7 +140,7 @@ jobs:
       # SECURITY.md relies on there being none, so the images are checked file by file.
       - name: Images contain no setuid or setgid files
         run: |
-          for image in dispute-portal-api dispute-portal-gateway dispute-portal-worker; do
+          for image in dispute-portal-api dispute-portal-gateway dispute-portal-worker dispute-portal-notifications; do
             container=$(docker create "$image")
             found=$(docker export "$container" | tar -tvf - | grep -E '^-(.{2}[sS]|.{5}[sS])' || true)
             docker rm "$container" > /dev/null
@@ -205,6 +206,7 @@ jobs:
             -d '{"transactionId":"TXN-D001-0103","reason":"DuplicateCharge","description":"Charged twice.","hardship":false}' \
             | jq -r '.summary.reference')
           echo "Lodged $reference"
+          echo "LODGED_REFERENCE=$reference" >> "$GITHUB_ENV"
           for attempt in $(seq 1 12); do
             if docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
                 --topic disputes.dispute-events.v1 --from-beginning --timeout-ms 10000 2> /dev/null \
@@ -218,18 +220,54 @@ jobs:
           docker compose logs worker >&2
           exit 1
 
+      # Passing proves the notifications service connects as its own login, which cannot see the disputes schema or
+      # change what it recorded, and turned the dispute lodged above into the client's SMS and push message: the same
+      # text on both, naming the reference, without the description the client typed or an amount.
+      - name: Notifications use their own least-privilege login and record the client's message
+        run: |
+          docker compose exec -T -e REFERENCE="$LODGED_REFERENCE" postgres sh -c '
+            set -eu
+            query() { psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --tuples-only --no-align --command "$1"; }
+            test "$(query "SELECT rolsuper FROM pg_roles WHERE rolname = '"'"'notifications_service'"'"'")" = "f"
+            test "$(query "SELECT has_schema_privilege('"'"'notifications_service'"'"', '"'"'disputes'"'"', '"'"'USAGE'"'"')")" = "f"
+            test "$(query "SELECT has_table_privilege('"'"'notifications_service'"'"', '"'"'disputes.disputes'"'"', '"'"'SELECT'"'"')")" = "f"
+            test "$(query "SELECT has_table_privilege('"'"'notifications_service'"'"', '"'"'disputes.outbox_messages'"'"', '"'"'SELECT'"'"')")" = "f"
+            test "$(query "SELECT has_table_privilege('"'"'notifications_service'"'"', '"'"'notifications.notifications'"'"', '"'"'UPDATE, DELETE, TRUNCATE'"'"')")" = "f"
+            test "$(query "SELECT has_schema_privilege('"'"'notifications_service'"'"', '"'"'notifications'"'"', '"'"'CREATE'"'"')")" = "f"
+            test "$(query "SELECT count(*) FROM pg_stat_activity WHERE usename = '"'"'notifications_service'"'"'")" -gt 0
+            for attempt in $(seq 1 30); do
+              sent=$(query "SELECT string_agg(channel, '"'"','"'"' ORDER BY channel) FROM notifications.notifications WHERE body LIKE '"'"'%'"'"' || '"'"'$REFERENCE'"'"' || '"'"'%'"'"'")
+              if [ "$sent" = "Push,Sms" ]; then
+                echo "$REFERENCE recorded as an SMS and a push message"
+                bodies=$(query "SELECT DISTINCT body FROM notifications.notifications WHERE body LIKE '"'"'%'"'"' || '"'"'$REFERENCE'"'"' || '"'"'%'"'"'")
+                echo "$bodies"
+                test "$(echo "$bodies" | wc -l)" = "1"
+                echo "$bodies" | grep -q "^Dispute $REFERENCE received\. We will resolve it by "
+                if echo "$bodies" | grep -q -i "charged twice" || echo "$bodies" | grep -q -E "R ?[0-9]"; then
+                  echo "The message carries what the client typed or an amount" >&2
+                  exit 1
+                fi
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "$REFERENCE never became a client message" >&2
+            exit 1
+          ' || { docker compose logs notifications >&2; exit 1; }
+          test "$(docker compose ps --quiet notifications | wc -l)" = "2"
+
       # The .NET console logger marks errors "fail:" and "crit:"; the runtime prints "Error:" when it cannot load a
       # native library. None should appear after a normal start and the checks above.
       - name: No service logged an error
         run: |
-          if docker compose logs --no-color migrate api gateway worker | grep -E '\| (fail|crit|Error):'; then
+          if docker compose logs --no-color migrate api gateway worker notifications-migrate notifications | grep -E '\| (fail|crit|Error):'; then
             echo "A service logged an error (above)" >&2
             exit 1
           fi
 
       - name: Containers are hardened, run as a non-root user and contain no shell
         run: |
-          for service in api gateway worker; do
+          for service in api gateway worker notifications; do
             user=$(docker inspect --format '{{.Config.User}}' "dispute-portal-$service")
             echo "$service runs as user '$user'"
             test -n "$user" && test "$user" != "root" && test "$user" != "0"

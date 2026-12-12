@@ -108,9 +108,10 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-disputes}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
       POSTGRES_DB: ${POSTGRES_DB:-disputes}
-      # Read once by the init script below, which creates the API's and the worker's logins.
+      # Read once by the init script below, which creates each service's own login.
       DISPUTES_APP_PASSWORD: ${DISPUTES_APP_PASSWORD:?Set DISPUTES_APP_PASSWORD in .env (see .env.example)}
       DISPUTES_WORKER_PASSWORD: ${DISPUTES_WORKER_PASSWORD:?Set DISPUTES_WORKER_PASSWORD in .env (see .env.example)}
+      NOTIFICATIONS_PASSWORD: ${NOTIFICATIONS_PASSWORD:?Set NOTIFICATIONS_PASSWORD in .env (see .env.example)}
     # Lets a locally run API (dotnet run) reach the database.
     ports:
       - "127.0.0.1:5432:5432"
@@ -148,6 +149,50 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  # Applies the notifications schema's migrations once, as the database owner, then exits.
+  notifications-migrate:
+    <<: *hardened
+    build:
+      context: .
+      target: notifications
+      args:
+        SOURCE_REVISION: ${SOURCE_REVISION:-}
+    command: ["--migrate"]
+    environment:
+      ConnectionStrings__Notifications: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=${POSTGRES_USER:-disputes};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)};GSS Encryption Mode=Disable
+      # As for migrate: EF Core logs the first run's missing history table as an error, which it is not.
+      Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command: None
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  # Reads dispute events and records the client's messages (ADR-0019). Connects as notifications_service, which can
+  # write only to the notifications schema. Two instances share the topic's partitions as one consumer group.
+  notifications:
+    <<: *hardened
+    build:
+      context: .
+      target: notifications
+      args:
+        SOURCE_REVISION: ${SOURCE_REVISION:-}
+    deploy:
+      replicas: 2
+    environment:
+      ConnectionStrings__Notifications: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=notifications_service;Password=${NOTIFICATIONS_PASSWORD:?Set NOTIFICATIONS_PASSWORD in .env (see .env.example)};GSS Encryption Mode=Disable
+      Kafka__BootstrapServers: kafka:9092
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
+    depends_on:
+      notifications-migrate:
+        condition: service_completed_successfully
+      kafka-topics:
+        condition: service_completed_successfully
+      lgtm:
+        condition: service_started
+    restart: unless-stopped
+
   # One broker in KRaft mode (no ZooKeeper), for development. Topics are created explicitly by kafka-topics below,
   # never by a producer's typo. It keeps no volume, so recreating the container empties the topic: run
   # `docker compose up` again to recreate the topic, and expect consumers to start from new events.
@@ -173,13 +218,19 @@ services:
       start_period: 20s
     restart: unless-stopped
 
-  # Creates the topics once Kafka is up, then exits. Three partitions, keyed by dispute id, so one dispute's events
-  # stay in order; kept for seven days. Production sets replication 3 and min.insync.replicas 2.
+  # Creates the topics once Kafka is up, then exits. The event topic has three partitions, keyed by dispute id, so one
+  # dispute's events stay in order, and keeps them for seven days. The notifications dead-letter topic keeps what that
+  # service could not read for the same seven days, no longer than the events themselves, since a message there can be
+  # a hardship event. Production sets replication 3, min.insync.replicas 2, and ACLs that let only the service write
+  # the dead-letter topic and only operations read it.
   kafka-topics:
     image: apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
-    entrypoint: ["/opt/kafka/bin/kafka-topics.sh"]
-    command: ["--bootstrap-server", "kafka:9092", "--create", "--if-not-exists", "--topic", "disputes.dispute-events.v1",
-              "--partitions", "3", "--replication-factor", "1", "--config", "retention.ms=604800000"]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        topics() { /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --replication-factor 1 "$$@"; }
+        topics --topic disputes.dispute-events.v1 --partitions 3 --config retention.ms=604800000
+        topics --topic disputes.dispute-events.v1.notifications-dlq --partitions 1 --config retention.ms=604800000
     depends_on:
       kafka:
         condition: service_healthy

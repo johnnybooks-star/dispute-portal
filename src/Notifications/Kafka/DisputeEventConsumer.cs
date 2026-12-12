@@ -17,8 +17,10 @@ namespace DisputePortal.Notifications.Kafka;
 /// makes the repeat do nothing: at least once in, exactly once in effect.
 /// </para>
 /// <para>
-/// A failure that is not the message's fault (the database or Kafka unavailable) never skips it: the same message is
-/// tried again, waiting longer each time, and nothing is committed until it succeeds.
+/// A failure that is not the message's fault (the database or Kafka unavailable) never skips it. Its partition is
+/// paused and rewound to the message, and resumed after a wait that doubles each time, so the same message is tried
+/// again and nothing behind it is committed. Meanwhile the consumer keeps polling: Kafka removes a consumer that stops
+/// asking for messages for longer than <c>max.poll.interval.ms</c>, and a long outage must not add rebalances on top.
 /// </para>
 /// </remarks>
 internal sealed partial class DisputeEventConsumer(
@@ -33,7 +35,14 @@ internal sealed partial class DisputeEventConsumer(
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan ConsumeErrorDelay = TimeSpan.FromSeconds(1);
 
+    // How long one poll waits for a message. Short, so a paused partition is resumed on time.
+    private static readonly TimeSpan PollTimeout = TimeSpan.FromSeconds(1);
+
     private readonly ConsumerOptions _options = options.Value;
+
+    // Only the consume thread touches these: Kafka runs the rebalance handlers inside Consume, on that thread.
+    private readonly Dictionary<TopicPartition, int> _failures = [];
+    private readonly Dictionary<TopicPartition, DateTimeOffset> _pausedUntil = [];
 
     // Consume blocks its thread while it waits for messages, so the loop runs on its own thread instead of the host's.
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
@@ -54,17 +63,22 @@ internal sealed partial class DisputeEventConsumer(
             EnableAutoCommit = false,
             EnableAutoOffsetStore = false,
             PartitionAssignmentStrategy = PartitionAssignmentStrategy.CooperativeSticky,
-        }).Build();
+        })
+            .SetPartitionsRevokedHandler((_, partitions) => Forget(partitions.Select(p => p.TopicPartition)))
+            .SetPartitionsLostHandler((_, partitions) => Forget(partitions.Select(p => p.TopicPartition)))
+            .Build();
 
         consumer.Subscribe(_options.Topic);
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
+                ResumeWhatIsDue(consumer);
+
                 ConsumeResult<string?, byte[]>? result;
                 try
                 {
-                    result = consumer.Consume(stoppingToken);
+                    result = consumer.Consume(PollTimeout);
                 }
                 catch (ConsumeException exception) when (!exception.Error.IsFatal)
                 {
@@ -80,7 +94,13 @@ internal sealed partial class DisputeEventConsumer(
                     continue;
                 }
 
-                await HandleUntilDoneAsync(result, stoppingToken);
+                if (!await TryHandleAsync(result, stoppingToken))
+                {
+                    WaitBeforeRetrying(consumer, result);
+                    continue;
+                }
+
+                _failures.Remove(result.TopicPartition);
                 try
                 {
                     consumer.Commit(result);
@@ -103,11 +123,9 @@ internal sealed partial class DisputeEventConsumer(
         }
     }
 
-    /// <summary>Handles one message, trying again until it is done or the service stops.</summary>
-    internal async Task HandleUntilDoneAsync(ConsumeResult<string?, byte[]> result, CancellationToken stoppingToken)
+    /// <summary>Handles one message once. False when it failed for a reason that is not the message's fault.</summary>
+    private async Task<bool> TryHandleAsync(ConsumeResult<string?, byte[]> result, CancellationToken stoppingToken)
     {
-        ArgumentNullException.ThrowIfNull(result);
-
         var traceParent = Header(result.Message, DisputeEventTopics.TraceParent);
         ActivityContext.TryParse(traceParent, null, out var parent);
         using var activity = NotificationsTelemetry.Source.StartActivity($"{result.Topic} process", ActivityKind.Consumer, parent);
@@ -116,32 +134,66 @@ internal sealed partial class DisputeEventConsumer(
         activity?.SetTag("messaging.destination.name", result.Topic);
         activity?.SetTag("messaging.message.id", Header(result.Message, DisputeEventTopics.MessageId));
 
-        for (var failures = 0; ; failures++)
+        try
         {
-            try
-            {
-                await using var scope = scopes.CreateAsyncScope();
-                var handled = await scope.ServiceProvider.GetRequiredService<DisputeEventHandler>()
-                    .HandleAsync(Header(result.Message, DisputeEventTopics.Type), result.Message.Value ?? [], stoppingToken);
+            await using var scope = scopes.CreateAsyncScope();
+            var handled = await scope.ServiceProvider.GetRequiredService<DisputeEventHandler>()
+                .HandleAsync(Header(result.Message, DisputeEventTopics.Type), result.Message.Value ?? [], stoppingToken);
 
-                if (handled.Outcome == HandleOutcome.Unreadable)
-                {
-                    await deadLetters.PublishAsync(result, handled.Reason!, stoppingToken);
-                    telemetry.DeadLettered.Add(1);
-                    LogDeadLettered(logger, result.Topic, result.Partition.Value, result.Offset.Value, handled.Reason!);
-                }
-
-                telemetry.Handled.Add(1, new KeyValuePair<string, object?>("outcome", handled.Outcome.ToString()));
-                activity?.SetTag("notifications.outcome", handled.Outcome.ToString());
-                return;
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            if (handled.Outcome == HandleOutcome.Unreadable)
             {
-                telemetry.Retries.Add(1);
-                var delay = RetryDelay(failures + 1);
-                LogRetrying(logger, result.Topic, result.Partition.Value, result.Offset.Value, delay, exception);
-                await Task.Delay(delay, clock, stoppingToken);
+                await deadLetters.PublishAsync(result, handled.Reason!, stoppingToken);
+                telemetry.DeadLettered.Add(1);
+                LogDeadLettered(logger, result.Topic, result.Partition.Value, result.Offset.Value, handled.Reason!);
             }
+
+            telemetry.Handled.Add(1, new KeyValuePair<string, object?>("outcome", handled.Outcome.ToString()));
+            activity?.SetTag("notifications.outcome", handled.Outcome.ToString());
+            return true;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            telemetry.Retries.Add(1);
+            activity?.SetStatus(ActivityStatusCode.Error, exception.GetType().Name);
+            var delay = RetryDelay(_failures.GetValueOrDefault(result.TopicPartition) + 1);
+            LogRetrying(logger, result.Topic, result.Partition.Value, result.Offset.Value, delay, exception);
+            return false;
+        }
+    }
+
+    /// <summary>Pauses the message's partition and rewinds it to the message, to be tried again after a wait.</summary>
+    private void WaitBeforeRetrying(IConsumer<string?, byte[]> consumer, ConsumeResult<string?, byte[]> result)
+    {
+        var failures = _failures.GetValueOrDefault(result.TopicPartition) + 1;
+        _failures[result.TopicPartition] = failures;
+        consumer.Pause([result.TopicPartition]);
+        consumer.Seek(result.TopicPartitionOffset);
+        _pausedUntil[result.TopicPartition] = clock.GetUtcNow() + RetryDelay(failures);
+    }
+
+    private void ResumeWhatIsDue(IConsumer<string?, byte[]> consumer)
+    {
+        var now = clock.GetUtcNow();
+        var due = _pausedUntil.Where(paused => paused.Value <= now).Select(paused => paused.Key).ToList();
+        if (due.Count == 0)
+        {
+            return;
+        }
+
+        consumer.Resume(due);
+        foreach (var partition in due)
+        {
+            _pausedUntil.Remove(partition);
+        }
+    }
+
+    // A partition that moves to another instance is no longer this one's to wait on; the new owner starts afresh.
+    private void Forget(IEnumerable<TopicPartition> partitions)
+    {
+        foreach (var partition in partitions)
+        {
+            _failures.Remove(partition);
+            _pausedUntil.Remove(partition);
         }
     }
 

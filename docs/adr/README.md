@@ -17,6 +17,7 @@ New records start from [template.md](template.md).
 | [0016](0016-health-probes.md) | Health probes check only what decides each probe's outcome | Accepted |
 | [0017](0017-demo-identity-simulated-core-banking-and-demo-image.md) | A demo identity, simulated core banking and a single-container demo | Accepted |
 | [0018](0018-idempotent-lodging.md) | An Idempotency-Key on lodging, kept on the dispute itself | Accepted |
+| [0019](0019-notifications-service.md) | A notifications service that consumes dispute events, commits after handling and sends each event once | Accepted |
 
 Numbers 0006 to 0012 and 0014 are reserved for the decisions that follow (sagas, authentication, service-to-service
 calls, realtime, concurrency, caching, ingress and design tokens).

@@ -59,7 +59,8 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 | Abuse controls | A CSRF header check once sign-in brings a session cookie (with no cookie today there is nothing to forge); a shared rate-limit counter in Valkey across gateway instances | Designed |
 | Core banking | Simulated behind `ICoreBanking`; a gRPC adapter with timeouts, retries and caching replaces it | Designed |
 | Agents | Work queue, decisions, approvals; the rules and the queue index exist, the workbench screens do not | Designed |
-| Events | Notifications to the client when a date moves or a decision is made, from the events on Kafka; Valkey cache | Designed |
+| Notifications | A separate service reads the events and records the client's SMS and push message for each change they should hear about, once and only while still true, from templates with the reference and a date only; nothing for hardship; unreadable events to a dead-letter topic ([ADR-0019](docs/adr/0019-notifications-service.md)) | Built (sending simulated) |
+| Notifications | Calling real SMS and push providers, through an outbox with timeouts, retries and a circuit breaker; Valkey cache | Designed |
 | Platform | Helm chart, Terraform for AWS (EKS, RDS, MSK, ElastiCache, S3 Object Lock) | Designed |
 
 **Stack in use:** C# and .NET 10, ASP.NET Core minimal APIs, EF Core 10 with Npgsql, PostgreSQL 18, React 19 with
@@ -69,7 +70,7 @@ Kubernetes and Terraform are part of the design above, matching the role's stack
 ## Run the full stack with Docker Compose
 
 The production-like stack: the gateway, two API instances, a one-off migrate job, PostgreSQL, Kafka with two worker
-instances publishing dispute events, and Grafana. You need Docker with Compose v2.
+instances publishing dispute events, two notifications instances consuming them, and Grafana. You need Docker with Compose v2.
 
 ```bash
 cp .env.example .env          # then set the passwords and the audit key, or run `make up`, which generates them
@@ -86,6 +87,7 @@ created, so if you ran the stack before, run `make nuke` once to start from a fr
 | API, through the gateway | http://localhost:8080/api/v1/status |
 | Grafana: traces, metrics and logs | http://localhost:3000 |
 | Dispute events | `docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic disputes.dispute-events.v1 --from-beginning` |
+| The client's messages | `docker compose exec postgres psql -U disputes -c "SELECT channel, body FROM notifications.notifications ORDER BY created_at DESC LIMIT 6"` |
 
 To follow one request across services, open Grafana, go to **Explore**, choose the **Tempo** data source and search
 for traces from the `gateway` service. Each trace shows the gateway span and the `disputes-api` span it called.
@@ -119,6 +121,7 @@ removes both afterwards.
 | `tests/Gateway.Tests` | Routing, security headers, the identity header, forwarding headers, rate limits, trace boundary, caching, no cookies, and health on the management port only (on real ports) |
 | `tests/BuildingBlocks.Tests` | The audit hash chain and its shared test vectors |
 | `tests/Contracts.Tests` | Integration events on the wire match the published examples, and carry nothing personal |
+| `tests/Notifications.Tests` | Against real PostgreSQL and real Kafka: message text, once per event, late events only while still true, untrustworthy values refused, two consumers racing, staying in the group through an outage, the dead-letter topic, committing only after handling, the service's database rights and start-up checks |
 | `tests/Worker.Tests` | The outbox relay against real PostgreSQL and real Kafka: order per dispute, retries, setting aside, one active relay, failover, clean-up, trace context, and the whole path to the topic |
 | `tests/Architecture.Tests` | Layer rules, banned packages, lock files, no writes around the audit trail, every image and CI action pinned by digest |
 | `web/e2e` | The client flow in a real browser at phone size, keyboard access, and no WCAG 2.2 A or AA violations on any screen |
@@ -154,9 +157,12 @@ flowchart LR
   migrate[Migrate job<br/>runs once per release] -- schema owner --> postgres
   worker[Worker x2<br/>outbox relay,<br/>one active] -- reads the outbox --> postgres
   worker -- dispute events, in order --> kafka[(Kafka)]
+  kafka -- consumer group --> notifications[Notifications x2<br/>SMS and push,<br/>simulated]
+  notifications -- own schema --> postgres
   gateway -. traces, metrics, logs .-> lgtm[(Grafana LGTM)]
   api -. traces, metrics, logs .-> lgtm
   worker -. traces, metrics, logs .-> lgtm
+  notifications -. traces, metrics, logs .-> lgtm
 ```
 
 Only the gateway is exposed. Inside the API, the layers point inwards: the domain holds the rules and depends on
@@ -211,6 +217,8 @@ Each control links to where it is implemented and how it is proven.
 | One open dispute per transaction, even when two submissions arrive at once | Partial unique index in [`DisputeConfiguration`](src/Disputes/Disputes.Infrastructure/Persistence/Configurations/DisputeConfiguration.cs) | [`DisputeStorageTests`](tests/Disputes.Infrastructure.Tests/DisputeStorageTests.cs) |
 | A change and the event that announces it are saved in one transaction, so neither exists without the other; events carry no amounts, merchants, card digits or free text; the API can queue an event but cannot read, mark or delete one | [`DisputesDbContext`](src/Disputes/Disputes.Infrastructure/Persistence/DisputesDbContext.cs), [`OutboxMessage`](src/Disputes/Disputes.Infrastructure/Persistence/Outbox/OutboxMessage.cs), [`OutboxSql`](src/Disputes/Disputes.Infrastructure/Persistence/Sql/OutboxSql.cs), [`DisputeEventV1`](src/Contracts/Disputes/DisputeEventV1.cs) | [`OutboxTests`](tests/Disputes.Infrastructure.Tests/OutboxTests.cs), [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs), [`DisputeEventV1Tests`](tests/Contracts.Tests/DisputeEventV1Tests.cs) against the [published example](docs/events/dispute-event-v1.json) |
 | Events reach Kafka at least once and in each dispute's order: a Kafka outage of any length pauses the relay and changes nothing; a message Kafka refuses holds back only its own dispute and is set aside after its last attempt; one relay works at a time; configuration can add security settings only; consumers apply state by `sequence` for the rare late arrival |  [`OutboxRelay`](src/Worker/Outbox/OutboxRelay.cs), [`OutboxStore`](src/Worker/Outbox/OutboxStore.cs), [`KafkaPublisher`](src/Worker/Kafka/KafkaPublisher.cs) | [`OutboxRelayTests`](tests/Worker.Tests/OutboxRelayTests.cs), [`KafkaPublisherTests`](tests/Worker.Tests/KafkaPublisherTests.cs), [`RelayToKafkaTests`](tests/Worker.Tests/RelayToKafkaTests.cs); the container stack job in [CI](.github/workflows/ci.yml) lodges a dispute and reads it from the topic |
+| The client hears about each change once and is never told something no longer true: an event is committed only after it is handled, a repeat or a race is recorded once, and a late event is sent only while the dispute is still where it describes; a database outage pauses the partition without skipping or leaving the consumer group, and an unreadable or untrustworthy event goes to a dead-letter topic while the rest carry on | [`DisputeEventConsumer`](src/Notifications/Kafka/DisputeEventConsumer.cs), [`DisputeEventHandler`](src/Notifications/Messages/DisputeEventHandler.cs), [`DisputeEventRules`](src/Notifications/Messages/DisputeEventRules.cs), [ADR-0019](docs/adr/0019-notifications-service.md) | [`DisputeEventConsumerTests`](tests/Notifications.Tests/DisputeEventConsumerTests.cs) against real Kafka, [`DisputeEventHandlerTests`](tests/Notifications.Tests/DisputeEventHandlerTests.cs) |
+| Messages to the client carry the reference and a date only, fit one SMS, and say nothing about hardship; the notifications login can write only to its own schema and cannot read disputes; Kafka settings from configuration cannot change delivery, load code or skip certificate checks | [`NotificationTemplates`](src/Notifications/Messages/NotificationTemplates.cs), [`NotificationsSql`](src/Notifications/Persistence/NotificationsSql.cs) | [`NotificationTemplateTests`](tests/Notifications.Tests/NotificationTemplateTests.cs), [`NotificationsPermissionTests`](tests/Notifications.Tests/NotificationsPermissionTests.cs), [`KafkaConnectionSettingsTests`](tests/BuildingBlocks.Tests/Messaging/KafkaConnectionSettingsTests.cs), and the CI stack check of the running login |
 | A lodging retried after a lost response, even at the same moment as the original, returns the dispute it created and never lodges twice; a key reused for a different request is refused; a key can never move to another dispute | [`ClientDisputes`](src/Disputes/Disputes.Application/ClientDisputes.cs), [`SubmissionKey`](src/Disputes/Disputes.Domain/SubmissionKey.cs), unique index per client in [`DisputeConfiguration`](src/Disputes/Disputes.Infrastructure/Persistence/Configurations/DisputeConfiguration.cs) | [`IdempotencyTests`](tests/Disputes.Api.Tests/IdempotencyTests.cs) (with requests held so they really race), [`DisputeStorageTests`](tests/Disputes.Infrastructure.Tests/DisputeStorageTests.cs), [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs); a [browser test](web/e2e/client-flow.spec.ts) drops the first response and presses again |
 | A stale update fails instead of overwriting someone else's change | `version` concurrency token in [`DisputeConfiguration`](src/Disputes/Disputes.Infrastructure/Persistence/Configurations/DisputeConfiguration.cs) | [`DisputeStorageTests`](tests/Disputes.Infrastructure.Tests/DisputeStorageTests.cs), [`AuditTrailTests`](tests/Disputes.Infrastructure.Tests/AuditTrailTests.cs) |
 | The timeline and audit trail refuse updates, deletes and truncation from every role, including the schema owner, on every partition (an owner can still detach or disable; see ADR-0004) | Triggers in [`InitialSchemaSql`](src/Disputes/Disputes.Infrastructure/Persistence/Sql/InitialSchemaSql.cs) | [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs) |
@@ -246,8 +254,8 @@ storage" promise is checked on every kind of response and in the web app's code.
   set by the server, as the cookie policy describes) replaces the single demo client without changing the API.
 - **Core banking.** A gRPC adapter behind `ICoreBanking`, with timeouts, retries for idempotent reads, a circuit
   breaker and a short Valkey cache, so a slow core banking system degrades the transaction list, not the disputes.
-- **Events.** Every change reaches Kafka in order through the outbox. Next is a notifications service consuming them,
-  so date changes and decisions reach the client by SMS or push.
+- **Notifications.** The service records each message today. Next is sending through real SMS and push providers,
+  from an outbox of its own, so a slow provider delays only notifications, never a dispute.
 - **Agents.** The workbench screens on top of the rules and queue index that exist: claim, ask, decide, approve.
 - **Platform.** A Helm chart (probes, PodDisruptionBudget, NetworkPolicy, HPA) and Terraform for EKS, RDS, MSK and
   ElastiCache, validated in CI. Nothing is deployed, deliberately: no cloud spend for an assessment.

@@ -19,14 +19,23 @@ internal sealed class ProcessedMessage
 }
 
 /// <summary>
-/// The latest event this service has acted on for a dispute. An event with a lower sequence arrived late, for example
-/// a message the relay sent again after an operator fixed it, and is too old to tell the client about.
+/// Where a dispute stands, as far as this service has seen, and what the client was last told. Events can arrive late,
+/// for example one the relay set aside and sent again after an operator fixed it. A late message is sent only if it is
+/// still true: the dispute is still in the status that message describes, and the client has not been told anything
+/// newer.
 /// </summary>
 internal sealed class DisputeProgress
 {
     public Guid DisputeId { get; init; }
 
+    /// <summary>The highest sequence seen for the dispute, silent events included.</summary>
     public int LastSequence { get; set; }
+
+    /// <summary>The dispute's status as of <see cref="LastSequence"/>.</summary>
+    public string LatestStatus { get; set; } = string.Empty;
+
+    /// <summary>The sequence of the last event the client was sent a message for; 0 before the first.</summary>
+    public int LastNotifiedSequence { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }
 }

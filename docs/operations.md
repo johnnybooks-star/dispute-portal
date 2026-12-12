@@ -119,6 +119,48 @@ state by `sequence` ([docs/events](events/README.md)), so they record the event 
 delete rows itself: it calls `disputes.delete_sent_outbox_messages`, which removes only sent messages and refuses a
 period under a day, so waiting and set-aside messages are never removed.
 
+## Notifications
+
+The notifications service reads dispute events and records the client's SMS and push messages
+([ADR-0019](adr/0019-notifications-service.md)). Run two or more instances in the consumer group `notifications`; they
+share the topic's partitions. Each connects with its own login in `notifications_app`. Its migrations run as a one-off
+job before a release (`--migrate`, as the schema owner).
+
+**Metrics to alert on** (meter `DisputePortal.Notifications`), with the consumer group's lag from Kafka:
+
+| Metric | Alert when | Usually means |
+|---|---|---|
+| Consumer lag of group `notifications` | Growing for 10 minutes | The database is unreachable, or no instance is running |
+| `notifications.retries` | A steady rate | The same message keeps failing; the log says which offset and why. With the database up, it is a fault nobody foresaw: its partition waits until someone fixes the cause |
+| `notifications.dead_lettered` | Above 0 | A message could not be read and was moved to the dead-letter topic |
+| `notifications.handled`, by `outcome` | `Stale` or `Duplicate` rising sharply | Redelivery after a rebalance or a relay change (normal in small numbers) |
+
+**The database is down.** The service pauses each partition at the message that failed and tries it again, waiting up
+to a minute between attempts, and commits nothing. It keeps polling meanwhile, so it stays in its group and there is
+no rebalance however long the outage lasts. Consumer lag grows. When the database returns, it carries on from where it
+stopped and nothing is lost.
+
+**A message reached the dead-letter topic.** It could not be read: an unknown message type, broken JSON, a missing
+field, or a value the service cannot trust (a reference that is not a dispute reference, an empty customer, a promised
+date outside 2000 to 2100). The headers say why (`dead-letter-reason`) and where it came from (`dead-letter-source`, as topic/partition/
+offset). Read it with:
+
+```bash
+kafka-console-consumer.sh --bootstrap-server <broker> --topic disputes.dispute-events.v1.notifications-dlq \
+  --from-beginning --property print.headers=true --property print.key=true
+```
+
+Fix the producer or the consumer, then publish the message again to `disputes.dispute-events.v1` with the same key and
+headers. A repeat is harmless: the service skips an event id it has already handled. It is sent only if it is still
+true by then (the dispute has not moved on from the status it describes); otherwise it is recorded as stale. The
+topic keeps messages for seven days, like the events, because a message there can be a hardship event: only the
+service may write to it and only operations may read it (Kafka ACLs in production).
+
+**Replaying events.** Moving the group's offsets back (stop every instance, then `kafka-consumer-groups.sh
+--reset-offsets --group notifications --to-datetime ...`) re-reads events but never sends one twice: every event
+already handled is skipped. Use it to recover events that were never handled, for example after offsets were reset
+forward by mistake. There is no way to make the service send a message again, on purpose.
+
 ## When the image scan fails
 
 CI scans the service images for HIGH and CRITICAL vulnerabilities that have a fix. If one appears:
