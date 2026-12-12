@@ -1,0 +1,12 @@
+The dispute portal is installed as {{ include "dispute-portal.fullname" . }} in {{ .Release.Namespace }}.
+
+Migrations ran before this release started (jobs {{ include "dispute-portal.fullname" . }}-disputes-migrate and
+{{ include "dispute-portal.fullname" . }}-notifications-migrate).
+
+Try it from your machine:
+  kubectl --namespace {{ .Release.Namespace }} port-forward service/{{ include "dispute-portal.fullname" . }}-gateway 8080:{{ .Values.gateway.service.port }}
+  open http://localhost:8080
+{{- if .Values.demo.enabled }}
+
+Demo mode is on: every request is the fictional demo client. Turn it off once sign-in exists.
+{{- end }}

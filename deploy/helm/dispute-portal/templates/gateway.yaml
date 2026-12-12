@@ -1,0 +1,33 @@
+{{- $context := dict "root" . "component" "gateway" -}}
+{{- $hosts := concat .Values.gateway.allowedHosts (list "localhost") | uniq -}}
+{{- $env := include "dispute-portal.gatewayEnv" (dict "root" . "hosts" $hosts) -}}
+{{ include "dispute-portal.deployment" (dict "root" . "component" "gateway" "drain" true "env" $env
+  "ports" (list (dict "name" "http" "port" 8080) (dict "name" "management" "port" 8081))) }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dispute-portal.fullname" . }}-gateway
+  labels:
+    {{- include "dispute-portal.labels" $context | nindent 4 }}
+spec:
+  type: {{ .Values.gateway.service.type }}
+  selector:
+    {{- include "dispute-portal.selectorLabels" $context | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.gateway.service.port }}
+      targetPort: http
+      protocol: TCP
+
+{{- define "dispute-portal.gatewayEnv" -}}
+- name: AllowedHosts
+  value: {{ join ";" .hosts | quote }}
+- name: ReverseProxy__Clusters__api__Destinations__primary__Address
+  value: {{ printf "http://%s-api:8080/" (include "dispute-portal.fullname" .root) | quote }}
+{{- if .root.Values.demo.enabled }}
+# Until sign-in exists, everyone is the fictional demo client. See src/Gateway/DemoIdentity.cs.
+- name: DemoIdentity__CustomerId
+  value: {{ .root.Values.demo.customerId | quote }}
+{{- end }}
+{{- end -}}

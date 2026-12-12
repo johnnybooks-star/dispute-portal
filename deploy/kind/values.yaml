@@ -1,0 +1,26 @@
+# Values for the throwaway kind cluster used by scripts/kind-smoke.sh and CI. Not for any real environment: the
+# database connection is not encrypted and the images are loaded straight into the cluster.
+image:
+  registry: ci.local
+  tag: ci
+  pullPolicy: Never
+
+secrets:
+  existingSecret: dispute-portal-secrets
+
+database:
+  host: postgres
+  sslMode: Disable
+
+kafka:
+  bootstrapServers: kafka:9092
+
+networkPolicy:
+  databasePeers:
+    - podSelector:
+        matchLabels:
+          app: postgres
+  kafkaPeers:
+    - podSelector:
+        matchLabels:
+          app: kafka

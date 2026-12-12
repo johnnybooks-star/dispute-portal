@@ -1,7 +1,7 @@
 # Developer shortcuts. On Windows run them from WSL or Git Bash, or use the commands inside each target directly.
 
 .DEFAULT_GOAL := help
-.PHONY: help up down nuke logs test e2e
+.PHONY: help up down nuke logs test e2e kind
 
 help: ## List the available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-6s %s\n", $$1, $$2}'
@@ -37,6 +37,9 @@ e2e: ## Run the browser tests against a fresh single-container demo on port 8081
 	npm --prefix web ci --ignore-scripts
 	npx --prefix web playwright install chromium
 	E2E_BASE_URL=http://localhost:8081 npm --prefix web run e2e; status=$$?; docker rm --force dispute-portal-e2e > /dev/null; exit $$status
+
+kind: ## Install the Helm chart on a throwaway kind cluster and prove it end to end
+	scripts/kind-smoke.sh
 
 # Creates .env on first use with random local secrets: the four database passwords and the audit fingerprint key.
 # umask 077 makes the file readable by its owner only.

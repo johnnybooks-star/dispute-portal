@@ -1,0 +1,13 @@
+{{- $env := include "dispute-portal.notificationsEnv" . -}}
+{{- if .Values.notifications.keda.enabled }}
+{{- $_ := set .Values.notifications "autoscaling" (dict "enabled" true) }}
+{{- end }}
+{{ include "dispute-portal.deployment" (dict "root" . "component" "notifications" "drain" false "env" $env
+  "ports" (list (dict "name" "management" "port" 8081))) }}
+
+{{- define "dispute-portal.notificationsEnv" -}}
+{{ include "dispute-portal.databasePasswordEnv" (dict "root" . "key" .Values.secrets.keys.notificationsPassword) }}
+- name: ConnectionStrings__Notifications
+  value: {{ include "dispute-portal.connectionString" (dict "root" . "user" .Values.database.users.notifications) | quote }}
+{{ include "dispute-portal.kafkaEnv" . }}
+{{- end -}}

@@ -5,8 +5,8 @@
 #   Web app and API:                    http://localhost:8080
 #   Grafana (traces, metrics and logs): http://localhost:3000
 #
-# Needs a .env file with POSTGRES_PASSWORD, DISPUTES_APP_PASSWORD, DISPUTES_WORKER_PASSWORD and AUDIT_FINGERPRINT_KEY
-# set: copy .env.example to .env, or run `make up`, which creates one. The database is set up when its volume is first created; after pulling changes to the database
+# Needs a .env file with POSTGRES_PASSWORD, DISPUTES_APP_PASSWORD, DISPUTES_WORKER_PASSWORD, NOTIFICATIONS_PASSWORD and
+# AUDIT_FINGERPRINT_KEY set: copy .env.example to .env, or run `make up`, which creates one. The database is set up when its volume is first created; after pulling changes to the database
 # set-up, run `make nuke` once to start from a fresh volume.
 # Ports are published on the loopback interface only, so the stack is not reachable from other machines.
 # Valkey is added when a service starts using it.

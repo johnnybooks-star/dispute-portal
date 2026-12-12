@@ -1,0 +1,81 @@
+{{- /*
+The migrations run as Jobs before every install and upgrade, as the schema owner, and the release waits for them: new
+pods never start against an old schema, and the services themselves never hold the owner's password (ADR-0013).
+Migrations only move forward and are written so the previous release keeps working while they run.
+*/}}
+{{- $migrations := list
+  (dict "name" "disputes-migrate" "image" "api" "weight" "-10" "connection" "ConnectionStrings__Disputes")
+  (dict "name" "notifications-migrate" "image" "notifications" "weight" "-5" "connection" "ConnectionStrings__Notifications") }}
+{{- range $migration := $migrations }}
+{{- $context := dict "root" $ "component" "migrate" }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "dispute-portal.fullname" $ }}-{{ $migration.name }}
+  labels:
+    {{- include "dispute-portal.labels" $context | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: {{ $migration.weight | quote }}
+    # A failed job is kept until the next attempt, so its logs can be read.
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: {{ $.Values.migrations.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "dispute-portal.labels" $context | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "dispute-portal.fullname" $ }}-migrate
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "dispute-portal.podSecurityContext" $ | nindent 8 }}
+      {{- with $.Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $.Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: migrate
+          image: {{ include "dispute-portal.image" (dict "root" $ "component" $migration.image) }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args:
+            - --migrate
+            {{- if and (eq $migration.image "api") $.Values.demo.enabled }}
+            - --seed-demo
+            {{- end }}
+          env:
+            {{- include "dispute-portal.databasePasswordEnv" (dict "root" $ "key" $.Values.secrets.keys.ownerPassword) | nindent 12 }}
+            - name: {{ $migration.connection }}
+              value: {{ include "dispute-portal.connectionString" (dict "root" $ "user" $.Values.database.users.owner) | quote }}
+            # On a new database EF Core logs the missing history table as an error, which it is not. A real failure
+            # still fails the job with its exception and exit code.
+            - name: Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command
+              value: None
+            {{- if eq $migration.image "api" }}
+            # The seeded history writes audit records, so the job needs the API's audit key.
+            - name: Audit__FingerprintKey
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "dispute-portal.secretName" $ }}
+                  key: {{ $.Values.secrets.keys.auditFingerprintKey }}
+            {{- if $.Values.demo.enabled }}
+            - name: DemoData__Enabled
+              value: "true"
+            {{- end }}
+            {{- end }}
+          resources:
+            {{- toYaml $.Values.migrations.resources | nindent 12 }}
+          securityContext:
+            {{- include "dispute-portal.containerSecurityContext" $ | nindent 12 }}
+          volumeMounts:
+            {{- include "dispute-portal.volumeMounts" $ | nindent 12 }}
+      volumes:
+        {{- include "dispute-portal.volumes" $ | nindent 8 }}
+{{- end }}
