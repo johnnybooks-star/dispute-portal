@@ -1,7 +1,57 @@
-// Notifications: consumes dispute events and sends client notifications. Runs separately so a slow provider cannot delay disputes.
+// Notifications: reads dispute events from Kafka and records the client's messages (simulated SMS and push). Runs
+// separately from the disputes service, so a slow provider can never delay a dispute. Its only endpoints are health
+// checks.
 
-var builder = Host.CreateApplicationBuilder(args);
+using DisputePortal.BuildingBlocks.Hosting;
+using DisputePortal.Notifications;
+using DisputePortal.Notifications.Kafka;
+using DisputePortal.Notifications.Messages;
+using DisputePortal.Notifications.Persistence;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
 
-using var host = builder.Build();
+if (await HealthCheckCommand.TryRunAsync(args) is { } exitCode)
+{
+    return exitCode;
+}
 
-await host.RunAsync();
+var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceDefaults("notifications");
+
+// Connects as a login in notifications_app, which can only record what it handled and sent, in its own schema.
+var database = builder.Configuration.GetConnectionString("Notifications")
+    ?? throw new InvalidOperationException("ConnectionStrings:Notifications is required.");
+builder.Services.AddNotificationsPersistence(database);
+builder.Services.AddHealthChecks()
+    .AddNpgSql(database, name: "postgres", tags: [ServiceDefaults.ReadyTag], timeout: TimeSpan.FromSeconds(2));
+
+// `--migrate` applies this service's migrations and exits: a one-off job before a release, run as the schema owner.
+if (args.Contains("--migrate", StringComparer.Ordinal))
+{
+    using var migrator = builder.Build();
+    await migrator.Services.MigrateNotificationsDatabaseAsync();
+    return 0;
+}
+
+builder.Services.AddOptions<ConsumerOptions>()
+    .BindConfiguration(ConsumerOptions.Section)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<NotificationsTelemetry>();
+builder.Services.AddScoped<DisputeEventHandler>();
+builder.Services.AddSingleton<DeadLetterPublisher>();
+builder.Services.AddHostedService<DisputeEventConsumer>();
+
+builder.Services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddSource(NotificationsTelemetry.Name));
+builder.Services.ConfigureOpenTelemetryMeterProvider(metrics => metrics.AddMeter(NotificationsTelemetry.Name));
+
+var app = builder.Build();
+app.UseServiceDefaults();
+
+await app.RunAsync();
+return 0;
+
+/// <summary>Entry point, made public so integration tests can host the service in memory.</summary>
+public partial class Program;
