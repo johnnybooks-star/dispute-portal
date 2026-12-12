@@ -100,6 +100,10 @@ services:
 
   postgres:
     image: postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
+    # TCP keepalives, so the database notices within about half a minute that a client's host has died. Until it
+    # does, a dead outbox relay's session keeps the leader lock and no standby can take over. Production sets the
+    # same in the database's parameter group.
+    command: ["postgres", "-c", "tcp_keepalives_idle=10", "-c", "tcp_keepalives_interval=5", "-c", "tcp_keepalives_count=3"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-disputes}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
@@ -145,8 +149,8 @@ services:
     restart: unless-stopped
 
   # One broker in KRaft mode (no ZooKeeper), for development. Topics are created explicitly by kafka-topics below,
-  # never by a producer's typo. It keeps no volume: the outbox in PostgreSQL is the record, and events are published
-  # again from it if needed.
+  # never by a producer's typo. It keeps no volume, so recreating the container empties the topic: run
+  # `docker compose up` again to recreate the topic, and expect consumers to start from new events.
   kafka:
     image: apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
     environment:

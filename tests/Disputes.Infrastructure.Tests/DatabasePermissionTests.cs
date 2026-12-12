@@ -336,6 +336,8 @@ public sealed class DatabasePermissionTests(PostgresDatabase database)
     [InlineData("INSERT INTO disputes.outbox_messages (id, topic, message_key, key_sequence, message_type, payload, occurred_at) VALUES (gen_random_uuid(), 't', 'k', 1, 'm', '{}', now())")]
     [InlineData("UPDATE disputes.outbox_messages SET payload = '{}'")]
     [InlineData("TRUNCATE disputes.outbox_messages")]
+    [InlineData("DELETE FROM disputes.outbox_messages")]
+    [InlineData("DELETE FROM disputes.outbox_messages WHERE failed_at IS NOT NULL")]
     public async Task The_relay_can_only_read_the_outbox_and_record_delivery(string sql)
     {
         // The relay needs nothing else: it cannot read disputes, forge an event or change one that is queued.
@@ -361,13 +363,90 @@ public sealed class DatabasePermissionTests(PostgresDatabase database)
         await database.ExecuteAsRelayAsync(
             "UPDATE disputes.outbox_messages SET published_at = now() WHERE id = @id",
             new NpgsqlParameter("id", dispute.Events.Single().Id));
-        await database.ExecuteAsRelayAsync(
-            "DELETE FROM disputes.outbox_messages WHERE id = @id AND published_at IS NOT NULL",
+
+        // Eight days later, the retention function removes it.
+        await database.ExecuteAsync(
+            "UPDATE disputes.outbox_messages SET published_at = now() - interval '8 days' WHERE id = @id", asOwner: true,
             new NpgsqlParameter("id", dispute.Events.Single().Id));
+        await database.ScalarAsRelayAsync<int>("SELECT disputes.delete_sent_outbox_messages(interval '7 days')");
 
         (await database.ScalarAsync<long>(
             "SELECT count(*) FROM disputes.outbox_messages WHERE id = @id", asOwner: true,
             new NpgsqlParameter("id", dispute.Events.Single().Id))).ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData("1 hour")]
+    [InlineData("0 seconds")]
+    [InlineData("-7 days")]
+    public async Task Sent_messages_are_kept_at_least_a_day_whatever_the_relay_asks(string olderThan)
+    {
+        var refused = await Should.ThrowAsync<PostgresException>(() =>
+            database.ScalarAsRelayAsync<int>($"SELECT disputes.delete_sent_outbox_messages(interval '{olderThan}')"));
+
+        refused.MessageText.ShouldContain("at least one day");
+    }
+
+    [Fact]
+    public async Task The_retention_function_never_removes_a_waiting_or_set_aside_message()
+    {
+        var waiting = (await LodgeAsync()).Events.Single().Id;
+        var setAside = (await LodgeAsync()).Events.Single().Id;
+        await database.ExecuteAsync(
+            "UPDATE disputes.outbox_messages SET enqueued_at = now() - interval '400 days', failed_at = now() - interval '300 days' WHERE id = @id",
+            asOwner: true, new NpgsqlParameter("id", setAside));
+
+        await database.ScalarAsRelayAsync<int>("SELECT disputes.delete_sent_outbox_messages(interval '1 day')");
+
+        (await database.ScalarAsync<long>(
+            "SELECT count(*) FROM disputes.outbox_messages WHERE id = ANY(@ids)", asOwner: true,
+            new NpgsqlParameter("ids", new[] { waiting, setAside }))).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task The_retention_function_runs_with_a_dedicated_owner_not_a_superuser()
+    {
+        (await database.ScalarAsync<string>(
+            """
+            SELECT r.rolname || ':' || r.rolsuper || ':' || r.rolcanlogin || ':' || p.prosecdef
+            FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner
+            WHERE p.proname = 'delete_sent_outbox_messages'
+            """,
+            asOwner: true)).ShouldBe("disputes_owner:false:false:true");
+    }
+
+    [Theory]
+    [InlineData("'another-team.payments.v1', 'dispute-event.v1'", "ck_outbox_messages_topic")]
+    [InlineData("'disputes.dispute-events.v1', 'payment-instruction.v1'", "ck_outbox_messages_message_type")]
+    public async Task The_application_can_only_queue_dispute_events(string topicAndType, string constraint)
+    {
+        // Otherwise a compromised API could use the relay's Kafka rights to write to any topic.
+        var refused = await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsync(
+            $"""
+            INSERT INTO disputes.outbox_messages (id, topic, message_type, message_key, key_sequence, payload, occurred_at)
+            VALUES (gen_random_uuid(), {topicAndType}, 'k', 1, '{"{}"}', now())
+            """));
+
+        refused.SqlState.ShouldBe(PostgresErrorCodes.CheckViolation);
+        refused.ConstraintName.ShouldBe(constraint);
+    }
+
+    [Fact]
+    public async Task A_system_role_that_inherits_rights_through_membership_stops_the_migration()
+    {
+        // Attributes alone looked fine: the relay role made a member of the application role would quietly gain the
+        // API's rights.
+        await database.ExecuteAsync($"GRANT {DisputesDbContext.AppRole} TO {DisputesDbContext.RelayRole}", asOwner: true);
+        try
+        {
+            var refused = await Should.ThrowAsync<PostgresException>(() =>
+                database.ExecuteAsync(OutboxSql.RoleMembershipCheck, asOwner: true));
+            refused.MessageText.ShouldContain($"{DisputesDbContext.RelayRole} is a member of {DisputesDbContext.AppRole}");
+        }
+        finally
+        {
+            await database.ExecuteAsync($"REVOKE {DisputesDbContext.AppRole} FROM {DisputesDbContext.RelayRole}", asOwner: true);
+        }
     }
 
     [Fact]

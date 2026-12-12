@@ -54,9 +54,15 @@ key has been sent or set aside, and otherwise works in the order rows were writt
 order within one save: a test showed EF Core inserts the rows of one save in key order, not in the order they were
 added, so two events from one request could be written "urgent" first and "lodged" second.
 
-Messages go out with an idempotent Kafka producer (`acks=all`) and a row is marked published only after Kafka
-confirms it. If a publish fails, the relay tries the same row again with backoff; nothing for that dispute overtakes
-it. Only one relay works at a time: each instance tries to take a PostgreSQL advisory lock, and the others wait as
+Messages go out with an idempotent Kafka producer (`acks=all`, and the same partitioner as Kafka's Java clients) and a
+row is marked published only after Kafka confirms it. Configuration may add only security settings; anything that
+could change delivery, order or partitioning stops the worker at start-up.
+
+Two kinds of failure are told apart. **Kafka unavailable or misconfigured** (unreachable, no leader, a missing topic, a
+fatal producer error) is not a message's fault: nothing is recorded against the messages, and the relay pauses with a
+growing wait until Kafka is back, so an outage of any length keeps every dispute's order and sets nothing aside. A fatal
+producer error also stops the worker, so the orchestrator starts a fresh one. **Kafka refusing a message itself**
+(too large, invalid) is retried with that message's own backoff, holding back only its dispute. Only one relay works at a time: each instance tries to take a PostgreSQL advisory lock, and the others wait as
 standbys. Throughput is not a concern at this volume, and one active relay keeps the order simple to reason about.
 
 **Two writers, one conflict.** Two people saving the same version of a dispute both add its next event. The version
@@ -67,9 +73,10 @@ client always gets 412 and reloads.
 **Delivery is at least once.** A relay can publish a message and stop before recording it, so the next one publishes
 it again. Every message has a stable id, the event id, and consumers ignore ids they have processed.
 
-**A message Kafka keeps refusing** (for example, larger than the topic allows) would block everything behind it. After
-a configured number of attempts it is set aside as failed, an alert fires, and the relay moves on. An operator
-republishes or discards it (see the operations guide).
+**A message Kafka keeps refusing** would block everything behind it in its dispute. After a configured number of
+refusals it is set aside, an alert fires, and the dispute's later events go on. An operator fixes the cause and sends
+it again, after newer events; consumers apply state by `sequence` (docs/events), which also covers the rare late
+arrival when the active relay changes while a message is in flight.
 
 **Trace context** from the request is stored with the row and sent as Kafka headers, so a trace follows a change from
 the browser, through the API and the relay, to the consumers.
@@ -87,6 +94,19 @@ the browser, through the API and the relay, to the consumers.
   only when it is next used, so a "closed" lease would have kept the lock in the pool. The relay's connections are not
   pooled, and a test proves a standby takes over the moment the active relay lets go. Killing the active relay's
   process (tried by hand) has the same effect: PostgreSQL ends the session and the standby takes over.
+
+## What the blind review changed
+
+An independent review of the first version found no critical problems and one high one. The relay counted every
+failure against the message, so an outage of about 25 minutes would have set aside the first events of every
+dispute, and their later events would have overtaken them. Outages and message faults are now handled apart, as above,
+with a test that keeps Kafka down for three hours. Medium findings fixed with it: a fatal producer error now restarts
+the worker; the database uses TCP keepalives, so a dead relay's lock is released in about half a minute, not two
+hours; every instance reports the backlog on the database's clock, with an `outbox.active` gauge to alert on when no
+relay is active; and the consumer guide no longer promises arrival order. Smaller ones: only the dispute topic can be
+queued, the relay removes sent messages only through a function that keeps everything else, no system role may inherit
+rights through membership, the documented event names match the wire, and hardship events are marked for the bank's
+own systems only.
 
 ## Consequences
 

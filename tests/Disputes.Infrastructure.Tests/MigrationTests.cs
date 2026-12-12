@@ -137,6 +137,10 @@ public sealed class MigrationTests(PostgresDatabase database)
     public void The_outbox_payload_migration_cannot_be_rolled_back() =>
         Should.Throw<NotSupportedException>(() => new Persistence.Migrations.OutboxPayloadAsWritten().DownOperations);
 
+    [Fact]
+    public void The_outbox_hardening_migration_cannot_be_rolled_back() =>
+        Should.Throw<NotSupportedException>(() => new Persistence.Migrations.OutboxHardening().DownOperations);
+
     private async Task<List<string>> TimelinePartitionsAsync()
     {
         await using var connection = new NpgsqlConnection(database.OwnerConnectionString);

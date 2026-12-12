@@ -23,6 +23,14 @@ public sealed class WorkerHostTests(PostgresDatabase database, KafkaBroker kafka
     }
 
     [Fact]
+    public void The_worker_refuses_to_start_with_a_kafka_setting_that_could_change_delivery()
+    {
+        using var worker = new WorkerFactory(database.RelayConnectionString, kafka.BootstrapServers, ("Kafka:Settings:acks", "0"));
+
+        Should.Throw<Exception>(() => worker.CreateClient()).ToString().ShouldContain("Kafka:Settings:acks");
+    }
+
+    [Fact]
     public void The_worker_refuses_to_start_without_its_database()
     {
         using var worker = new WorkerFactory(connectionString: null, kafka.BootstrapServers);
@@ -41,7 +49,8 @@ public sealed class WorkerHostTests(PostgresDatabase database, KafkaBroker kafka
         ready.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    private sealed class WorkerFactory(string? connectionString, string? kafkaBootstrap) : WebApplicationFactory<Program>
+    private sealed class WorkerFactory(string? connectionString, string? kafkaBootstrap, params (string Key, string Value)[] settings)
+        : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -54,6 +63,11 @@ public sealed class WorkerHostTests(PostgresDatabase database, KafkaBroker kafka
             if (kafkaBootstrap is not null)
             {
                 builder.UseSetting("Kafka:BootstrapServers", kafkaBootstrap);
+            }
+
+            foreach (var (key, value) in settings)
+            {
+                builder.UseSetting(key, value);
             }
         }
     }

@@ -189,6 +189,9 @@ jobs:
             test "$(query "SELECT rolsuper FROM pg_roles WHERE rolname = '"'"'disputes_worker'"'"'")" = "f"
             test "$(query "SELECT count(*) FROM pg_stat_activity WHERE usename = '"'"'disputes_worker'"'"' AND application_name = '"'"'disputes-outbox-relay'"'"'")" -ge 1
             test "$(query "SELECT count(*) FROM pg_locks WHERE locktype = '"'"'advisory'"'"' AND granted")" = "1"
+            # Keepalives apply to TCP sessions only, so this one is checked over TCP, as the relay connects.
+            test "$(PGPASSWORD="$POSTGRES_PASSWORD" psql --host=127.0.0.1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+              --tuples-only --no-align --command "SHOW tcp_keepalives_idle")" = "10"
           '
           test "$(docker compose ps --quiet worker | wc -l)" = "2"
           test "$(docker compose logs worker | grep -c "now the active outbox relay")" = "1"
