@@ -74,6 +74,12 @@ are waiting, and their priority. It must never reach a third party. A service th
 provider (SMS, push, email) does not send anything for these two events, and never uses `clientTitle` as message text:
 it builds each message from a template for the event type, with the reference and dates only.
 
+## Consumers
+
+| Consumer | Group | What it does | Unreadable messages |
+|---|---|---|---|
+| Notifications ([ADR-0019](../adr/0019-notifications-service.md)) | `notifications` | Records the client's SMS and push message per event, from templates; nothing for hardship | `disputes.dispute-events.v1.notifications-dlq`, kept 28 days |
+
 ## Replaying
 
 There is no replay from the outbox: sent messages are removed after seven days, and what was sent is the topic's to

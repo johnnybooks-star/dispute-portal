@@ -28,6 +28,10 @@ The first release: a client can view their transactions, dispute one, follow it 
   error restarts the worker, database keepalives release a dead relay's lock in about half a minute, every instance
   reports the backlog, only the dispute topic can be queued, sent messages are removed through a guarded function, and
   the consumer guide documents the real event names and applying state by sequence.
+- A notifications service: it reads dispute events and records the client's SMS and push message from templates with
+  the reference and a date only. It commits after handling, sends each event once, never sends an older event after a
+  newer one, sends nothing for hardship, moves unreadable events to a dead-letter topic and retries a database outage
+  without skipping. It has its own schema and login, which cannot read disputes.
 - The worker: an outbox relay that publishes dispute events to Kafka in order per dispute, with an idempotent producer
   that waits for all in-sync replicas, retries with backoff, sets aside a message it cannot send, and keeps one active
   instance with standbys. Kafka 4 in KRaft mode in the compose stack.
