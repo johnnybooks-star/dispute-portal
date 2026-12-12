@@ -679,6 +679,7 @@
         "type": "Project",
         "dependencies": {
           "DisputePortal.BuildingBlocks": "[1.0.0, )",
+          "DisputePortal.Contracts": "[1.0.0, )",
           "DisputePortal.Disputes.Application": "[1.0.0, )",
           "EFCore.NamingConventions": "[10.0.1, )",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.4, )"

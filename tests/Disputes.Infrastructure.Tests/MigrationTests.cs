@@ -22,7 +22,8 @@ public sealed class MigrationTests(PostgresDatabase database)
             .BuildServiceProvider();
         await services.MigrateDisputesDatabaseAsync(TestContext.Current.CancellationToken);
 
-        (await database.ScalarAsync<long>("SELECT count(*) FROM disputes.ef_migrations_history", asOwner: true)).ShouldBe(1);
+        (await database.ScalarAsync<long>("SELECT count(*) FROM disputes.ef_migrations_history", asOwner: true))
+            .ShouldBe(typeof(DisputesDbContext).Assembly.GetTypes().Count(t => t.IsSubclassOf(typeof(Microsoft.EntityFrameworkCore.Migrations.Migration))));
     }
 
     [Fact]
@@ -126,6 +127,11 @@ public sealed class MigrationTests(PostgresDatabase database)
     public void The_initial_migration_cannot_be_rolled_back() =>
         // Rolling it back would delete the audit trail.
         Should.Throw<NotSupportedException>(() => new Persistence.Migrations.InitialSchema().DownOperations);
+
+    [Fact]
+    public void The_outbox_migration_cannot_be_rolled_back() =>
+        // Rolling it back would drop events not yet sent. Migrations only move forward (ADR-0013).
+        Should.Throw<NotSupportedException>(() => new Persistence.Migrations.AddOutbox().DownOperations);
 
     private async Task<List<string>> TimelinePartitionsAsync()
     {
