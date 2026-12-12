@@ -75,23 +75,33 @@ default partition again, in one transaction, then runs the function again.
 ## The outbox relay
 
 The worker publishes dispute events from the outbox to Kafka ([ADR-0005](adr/0005-transactional-outbox-and-kafka.md)).
-Run two or more instances: one holds the leader lock and works, the others take over within five seconds if it stops.
-Each connects with its own login in `disputes_relay`.
+Run two or more instances: one holds the leader lock and works, the others are standbys. When the active one stops,
+a standby takes over within five seconds. When its host dies without closing the connection, the database first has
+to notice, which takes about half a minute with TCP keepalives set (`tcp_keepalives_idle` 10, `interval` 5, `count` 3,
+as in compose; set the same in the production parameter group, or it can take two hours). Each instance connects with
+its own login in `disputes_relay`.
 
 **Metrics to alert on** (meter `DisputePortal.Worker.Outbox`):
 
+Every instance reports these, standbys included, and ages are measured on the database's clock:
+
 | Metric | Alert when | Usually means |
 |---|---|---|
-| `outbox.lag` | Over 60 seconds for 5 minutes | Kafka is down, no relay is running, or a message is being retried |
-| `outbox.failed` | Above 0 | A message was set aside after its last attempt and needs a decision |
-| `outbox.failed_attempts` | A steady rate | Kafka is refusing messages; the relay's log says why |
+| `outbox.lag` | Over 60 seconds for 5 minutes | Kafka is down, no relay is active, or a message is being refused |
+| `outbox.active`, summed over instances | Not 1 for 2 minutes | No relay is active (or the metric is missing: no worker is running at all) |
+| `outbox.failed` | Above 0 | A message was set aside after its last refusal and needs a decision |
+| `outbox.rejected` | A steady rate | Kafka is refusing a message for a reason of its own; the relay's log says which and why |
+| `outbox.kafka_unavailable` | A steady rate | Kafka cannot be reached or is misconfigured (for example, the topic is missing) |
 
 **Kafka is down.** Nothing to do for the disputes themselves: changes keep being saved and their events wait in the
-outbox. When Kafka returns, the relay sends them in order. Watch `outbox.lag` come back down.
+outbox. The relay pauses, waiting longer each round up to five minutes, and records nothing against the messages, so
+an outage of any length sets nothing aside. When Kafka returns, the relay sends them in order. Watch `outbox.lag` come
+back down. A topic that does not exist counts as Kafka being unavailable: create it and the relay carries on.
 
-**A message was set aside.** The relay logs it at error level with its id, dispute and place in order. Everything
-after it for the same dispute has carried on, so its consumers see a gap in `sequence`. Find out why from
-`last_error`, fix the cause (for example the topic's maximum message size), then send it again, as the schema owner:
+**A message was set aside.** Kafka refused it for a reason of its own, for example that it is larger than the topic
+allows, on every attempt. The relay logs it at error level with its id, dispute and place in order. Everything after
+it for the same dispute has carried on, so consumers see a gap in `sequence`. Find out why from `last_error`, fix the
+cause, then send it again, as the schema owner:
 
 ```sql
 SELECT id, message_key, key_sequence, attempts, last_error, failed_at
@@ -102,10 +112,12 @@ SET failed_at = NULL, attempts = 0, next_attempt_at = NULL
 WHERE id = '<id>';
 ```
 
-Consumers handle the late message by its id, the same way as any redelivery.
+It goes out with the status it had when it was queued, older than what consumers have since applied. Consumers apply
+state by `sequence` ([docs/events](events/README.md)), so they record the event without going back in time.
 
-**Clean-up.** The relay deletes sent messages after seven days (`Outbox:Retention`). Waiting and set-aside messages are
-never deleted.
+**Clean-up.** Sent messages are removed after seven days (`Outbox:Retention`, at least one day). The relay cannot
+delete rows itself: it calls `disputes.delete_sent_outbox_messages`, which removes only sent messages and refuses a
+period under a day, so waiting and set-aside messages are never removed.
 
 ## When the image scan fails
 
@@ -118,7 +130,9 @@ CI scans the service images for HIGH and CRITICAL vulnerabilities that have a fi
 
 ## The demo container
 
-It keeps its data and generated secrets inside the container. To start over, remove the container
+It keeps its data and generated secrets inside the container. It runs no outbox relay and no Kafka, so the events of
+every change made in it stay queued in its outbox and are never sent or removed; that is fine for an evaluation
+container, and the compose stack shows the whole path. To start over, remove the container
 (`docker rm -f <name>`) and run it again. It is for local evaluation only: it has no sign-in, so publish it on
 loopback (`-p 127.0.0.1:8080:8080`).
 
