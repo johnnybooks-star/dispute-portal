@@ -87,6 +87,9 @@ services:
       Audit__FingerprintKey: ${AUDIT_FINGERPRINT_KEY:?Set AUDIT_FINGERPRINT_KEY in .env (see .env.example)}
       # This stack is a demo of the production layout with fictional data; a real deployment leaves this unset.
       DemoData__Enabled: "true"
+      # On a new database EF Core's first query finds no migrations history table yet and logs that expected miss as
+      # an error. A real failure still stops the job with its exception and a non-zero exit code.
+      Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command: None
     depends_on:
       postgres:
         condition: service_healthy
