@@ -402,6 +402,10 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int>("KeySequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("key_sequence");
+
                     b.Property<string>("MessageKey")
                         .IsRequired()
                         .HasColumnType("text")
@@ -418,7 +422,7 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Payload")
                         .IsRequired()
-                        .HasColumnType("jsonb")
+                        .HasColumnType("json")
                         .HasColumnName("payload");
 
                     b.Property<string>("Topic")

@@ -14,6 +14,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="DisputePortal.Disputes.Infrastructure.Tests" />
     <InternalsVisibleTo Include="DisputePortal.Disputes.Api.Tests" />
+    <InternalsVisibleTo Include="DisputePortal.Worker.Tests" />
   </ItemGroup>
 
   <ItemGroup>
