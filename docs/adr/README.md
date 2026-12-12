@@ -11,11 +11,12 @@ New records start from [template.md](template.md).
 | [0002](0002-dotnet-10-and-react-19.md) | .NET 10 LTS and React 19 with TypeScript | Accepted |
 | [0003](0003-service-boundaries.md) | Five deployable services plus an all-in-one host | Accepted |
 | [0004](0004-dispute-rules-and-persistence.md) | Dispute rules, storage and the audit trail | Accepted |
+| [0005](0005-transactional-outbox-and-kafka.md) | A transactional outbox, relayed to Kafka by one worker in order | Accepted |
 | [0013](0013-migrations-as-a-one-off-job.md) | Database migrations run as a one-off job, never at start-up | Accepted |
 | [0015](0015-licence-hygiene.md) | Exclude commercially licensed and untrusted packages | Accepted |
 | [0016](0016-health-probes.md) | Health probes check only what decides each probe's outcome | Accepted |
 | [0017](0017-demo-identity-simulated-core-banking-and-demo-image.md) | A demo identity, simulated core banking and a single-container demo | Accepted |
 | [0018](0018-idempotent-lodging.md) | An Idempotency-Key on lodging, kept on the dispute itself | Accepted |
 
-Numbers 0005 to 0012 and 0014 are reserved for the decisions that follow (messaging, sagas, authentication,
-service-to-service calls, realtime, concurrency, caching, ingress and design tokens).
+Numbers 0006 to 0012 and 0014 are reserved for the decisions that follow (sagas, authentication, service-to-service
+calls, realtime, concurrency, caching, ingress and design tokens).

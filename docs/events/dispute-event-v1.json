@@ -1,0 +1,14 @@
+{
+  "eventId": "0193f1a2-5a1e-7000-8000-0000000e0001",
+  "eventType": "ResolutionDateChanged",
+  "disputeId": "0193f1a2-5a1e-7000-8000-00000000a001",
+  "reference": "DSP-2026-000123",
+  "customerId": "0193f1a2-5a1e-7000-8000-00000000d001",
+  "sequence": 3,
+  "status": "InReview",
+  "outcome": null,
+  "resolutionDueAt": "2027-01-20T22:00:00+00:00",
+  "clientTitle": "Resolution date changed",
+  "channel": "Workbench",
+  "occurredAt": "2026-12-11T08:30:00+00:00"
+}

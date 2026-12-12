@@ -1,0 +1,89 @@
+# ADR-0005: A transactional outbox, relayed to Kafka by one worker in order
+
+- **Status:** Accepted
+- **Date:** 2026-12-11
+- **Deciders:** John-Sebastian Mphuthi
+
+## Context
+
+When a dispute changes, other parts of the bank need to know: the client gets an SMS or push message when a date moves
+or a decision is made, and reporting, fraud and complaints teams want the same facts. Kafka is the bank's event
+backbone, so dispute events go there.
+
+The change and the event must not disagree. Writing to PostgreSQL and then publishing to Kafka has two failure modes:
+the database commits and the publish fails (the client is never told), or the publish succeeds and the database rolls
+back (the client is told about something that did not happen). A distributed transaction across both is not available
+and would tie the API's availability to Kafka's.
+
+The client must be told things in the order they happened: "we need more information" must not arrive after "your
+dispute was upheld".
+
+Messages leave the bank's core systems and reach notification providers. The threat model requires that they carry a
+reference, never amounts, merchant names or anything a person typed.
+
+## Options considered
+
+| Option | Pros | Cons |
+|---|---|---|
+| Publish to Kafka in the request, after the commit | Simple | An event is lost whenever the publish fails after the commit; the API slows down or fails when Kafka does |
+| Change data capture (Debezium reading the write-ahead log) | No application code for publishing; nothing missed | Another platform to run, logical replication rights on the database, and the event shape is the table's shape unless transformed |
+| Transactional outbox: the event is a row written in the same transaction, a relay publishes it | The change and the event commit or fail together; the API does not depend on Kafka; the event shape is a contract we own | A relay to run; delivery is at least once, so consumers must ignore repeats |
+
+## Decision
+
+We chose **a transactional outbox with one relay publishing to Kafka**.
+
+**Writing.** Every new timeline event becomes one outbox row, added by `DisputesDbContext` in the same transaction as
+the change and its audit record. Nothing in the request path talks to Kafka.
+
+**The contract.** `DisputeEventV1` in `src/Contracts`, published to the topic `disputes.dispute-events.v1` with the
+dispute id as the message key, so all of one dispute's events go to the same partition, in order. It carries the
+event id, type, sequence, the dispute's id, reference, client id, status and resolution date after the change, the
+outcome if there is one, the channel, the time, and the title the client sees on their timeline (one source of
+wording, ADR-0004). It never carries descriptions, amounts, merchant names, card digits, questions or answers. A
+change that breaks consumers is a new version and a new topic. A test compares the serialised contract with a
+checked-in example, so a change cannot slip through.
+
+**Least privilege.** The API's role may only insert the message fields. It cannot read the outbox, mark a message
+published or delete one. A separate role, `disputes_relay`, may read the outbox and record delivery, and cannot read
+disputes at all.
+
+**Relaying, in order.** Each row stores its place among the messages with the same key (`key_sequence`, the
+dispute's timeline sequence), unique per key. The relay sends a message only when every earlier message for the same
+key has been sent or set aside, and otherwise works in the order rows were written. It does not rely on the write
+order within one save: a test showed EF Core inserts the rows of one save in key order, not in the order they were
+added, so two events from one request could be written "urgent" first and "lodged" second.
+
+Messages go out with an idempotent Kafka producer (`acks=all`) and a row is marked published only after Kafka
+confirms it. If a publish fails, the relay tries the same row again with backoff; nothing for that dispute overtakes
+it. Only one relay works at a time: each instance tries to take a PostgreSQL advisory lock, and the others wait as
+standbys. Throughput is not a concern at this volume, and one active relay keeps the order simple to reason about.
+
+**Two writers, one conflict.** Two people saving the same version of a dispute both add its next event. The version
+check, the audit chain position and the outbox order can each be the first to refuse the second save, depending on
+the order EF Core sends the statements in. All three are reported the same way, as a concurrency conflict, so the
+client always gets 412 and reloads.
+
+**Delivery is at least once.** A relay can publish a message and stop before recording it, so the next one publishes
+it again. Every message has a stable id, the event id, and consumers ignore ids they have processed.
+
+**A message Kafka keeps refusing** (for example, larger than the topic allows) would block everything behind it. After
+a configured number of attempts it is set aside as failed, an alert fires, and the relay moves on. An operator
+republishes or discards it (see the operations guide).
+
+**Trace context** from the request is stored with the row and sent as Kafka headers, so a trace follows a change from
+the browser, through the API and the relay, to the consumers.
+
+## Consequences
+
+- Positive: the API keeps working when Kafka is down; events wait in PostgreSQL and go out in order when it returns.
+- Positive: a change and its event can never disagree, and a compromised API cannot read the queue or hide an event.
+- Negative: events arrive seconds later than the change, not instantly. The relay's lag (age of the oldest unpublished
+  row) is a metric with an alert.
+- Negative: consumers must deduplicate. The notifications service keeps the ids it has handled.
+- Negative: published rows must be removed. The relay deletes them after a retention period.
+
+## What would change our mind
+
+A volume where one relay cannot keep up (thousands of changes a second), or a platform team already running change
+data capture, would move us to Debezium or to several relays each owning a share of disputes.

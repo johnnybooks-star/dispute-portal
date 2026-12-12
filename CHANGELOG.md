@@ -21,6 +21,9 @@ The first release: a client can view their transactions, dispute one, follow it 
   web app.
 - One-command demo container, a Docker Compose stack, and CI with unit, database, API and browser tests, an
   accessibility scan, image and dependency scans and secret scanning.
+- A transactional outbox: every change queues its event, `DisputeEventV1`, in the same transaction, with a published
+  example and a contract test. The API can queue events but not read, mark or delete them; a separate relay role can
+  only read them and record delivery.
 - An `Idempotency-Key` on lodging: a retry after a lost response gets the dispute the first attempt created, even when
   the two arrive at the same moment, and the web app reuses its key when the client presses the button again.
 - Privacy notice, terms and conditions and cookie policy for the product, tested against the rules they state.
