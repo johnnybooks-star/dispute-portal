@@ -34,12 +34,13 @@ module "platform" {
   backup_retention_days = 14
   log_retention_days    = 365
 
-  kubernetes_version   = "1.36"
-  kubernetes_api_cidrs = var.kubernetes_api_cidrs
-  admin_role_arns      = var.admin_role_arns
-  node_instance_types  = ["m7i.large"]
-  node_min             = 3
-  node_max             = 6
+  kubernetes_version       = "1.36"
+  kubernetes_api_cidrs     = var.kubernetes_api_cidrs
+  kubernetes_private_cidrs = var.kubernetes_private_cidrs
+  admin_role_arns          = var.admin_role_arns
+  node_instance_types      = ["m7i.large"]
+  node_min                 = 3
+  node_max                 = 6
 
   # Every type here is offered in Cape Town (checked 13 December 2026): EC2 M7i since February 2026, RDS M8g since
   # July 2026 and MSK M7g brokers since March 2026.

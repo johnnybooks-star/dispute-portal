@@ -1,6 +1,7 @@
 # One private image repository per service. Tags cannot be moved once pushed, and the chart deploys by digest anyway,
-# so what runs is exactly what CI scanned. Images are scanned when pushed and encrypted with the data key; untagged
-# images and all but the most recent releases are removed.
+# so what runs is exactly what CI scanned. Images are scanned when pushed and encrypted with the data key. Untagged
+# images go after a week; a tagged release is never removed automatically, since it may be what is running or the
+# rollback target.
 
 resource "aws_ecr_repository" "this" {
   for_each = toset(["gateway", "api", "worker", "notifications"])
@@ -32,12 +33,7 @@ resource "aws_ecr_lifecycle_policy" "this" {
         selection    = { tagStatus = "untagged", countType = "sinceImagePushed", countUnit = "days", countNumber = 7 }
         action       = { type = "expire" }
       },
-      {
-        rulePriority = 2
-        description  = "Keep the most recent releases"
-        selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = var.keep_images }
-        action       = { type = "expire" }
-      },
+
     ]
   })
 }

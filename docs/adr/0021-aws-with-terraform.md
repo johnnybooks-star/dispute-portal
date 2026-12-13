@@ -67,6 +67,13 @@ Three facts shape the design:
 - tflint found a WAF description that AWS would have refused at apply time. A `terraform test` against mocked
   providers found the registry output dropping the environment's prefix, which would have sent every image pull to the
   wrong path. Checkov passes with each skip explained next to the code it skips.
+- A blind review (13 December) found four High, seven Medium and nine Low issues, all fixed or written down as known
+  limits: a key policy naming a role a new account lacks (node disks now use the AWS-managed EBS key; they hold no
+  data of ours); nodes able to join before the network plugin had its credentials (ordered now); no way to reach the
+  private Kubernetes API (the bank's network ranges are admitted); passwords and query parameters able to reach the
+  database log (the parameter group now logs neither); and the bootstrap pod given its own identity, so no password
+  is ever typed or put in a pod spec. Running the bootstrap order in CI also found that the API's migration job
+  wanted the audit key it is no longer given; a migration that seeds nothing now runs without it.
 - **Not proven until applied:** IAM policies' exact behaviour, the add-ons' defaults, and the bootstrap commands
   against real RDS and MSK. The first apply belongs in a sandbox account, with `terraform plan` reviewed by a second
   person.

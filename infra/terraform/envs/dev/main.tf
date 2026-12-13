@@ -34,12 +34,13 @@ module "platform" {
   backup_retention_days = 7
   log_retention_days    = 365
 
-  kubernetes_version   = "1.36"
-  kubernetes_api_cidrs = var.kubernetes_api_cidrs
-  admin_role_arns      = var.admin_role_arns
-  node_instance_types  = ["m7i.large"]
-  node_min             = 2
-  node_max             = 4
+  kubernetes_version       = "1.36"
+  kubernetes_api_cidrs     = var.kubernetes_api_cidrs
+  kubernetes_private_cidrs = var.kubernetes_private_cidrs
+  admin_role_arns          = var.admin_role_arns
+  node_instance_types      = ["m7i.large"]
+  node_min                 = 2
+  node_max                 = 4
 
   database_instance_class = "db.m6g.large"
   kafka_instance_type     = "kafka.m7g.large"

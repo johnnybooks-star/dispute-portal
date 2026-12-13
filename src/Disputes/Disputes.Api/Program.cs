@@ -30,12 +30,17 @@ builder.Services.AddApiVersioning(options =>
 var disputesDatabase = builder.Configuration.GetConnectionString("Disputes")
     ?? throw new InvalidOperationException("Connection string 'Disputes' is not configured.");
 
+var migrate = args.Contains("--migrate", StringComparer.Ordinal);
+var seedDemo = args.Contains("--seed-demo", StringComparer.Ordinal);
+
 // The key for audit fingerprints is a secret, and every real environment must set it: without the same key, no
-// fingerprint written today could be checked later. Local development may run without one, on a throwaway key.
+// fingerprint written today could be checked later. Local development may run without one, on a throwaway key, and so
+// may a migration job that seeds nothing: migrations are SQL and write no audit records, so the job never needs the
+// key and is not given it (the Helm chart passes it only to a demo seeding job).
 var fingerprintKey = builder.Configuration[AuditFingerprint.ConfigurationKey];
 var fingerprint = fingerprintKey is { Length: > 0 }
     ? AuditFingerprint.FromHex(fingerprintKey)
-    : builder.Environment.IsDevelopment()
+    : builder.Environment.IsDevelopment() || (migrate && !seedDemo)
         ? AuditFingerprint.Ephemeral()
         : throw new InvalidOperationException(
             $"{AuditFingerprint.ConfigurationKey} is not configured. Set it to a secret of 32 bytes or more, as hex.");
@@ -62,8 +67,6 @@ var app = builder.Build();
 //
 // `--seed-demo` adds the fictional demo client's past disputes, once. It runs after migrating, in the same job, and is
 // refused unless the environment is Development or DemoData:Enabled is set (the compose stack and the demo image).
-var migrate = args.Contains("--migrate", StringComparer.Ordinal);
-var seedDemo = args.Contains("--seed-demo", StringComparer.Ordinal);
 if (migrate || seedDemo)
 {
     if (migrate)

@@ -36,6 +36,24 @@ resource "aws_db_parameter_group" "this" {
     value = "1"
   }
 
+  # A failing statement is not copied into the log: a CREATE ROLE or ALTER ROLE that fails would put its password
+  # there, and the log is kept a year. The error itself is still logged.
+  parameter {
+    name  = "log_min_error_statement"
+    value = "panic"
+  }
+
+  # Nor are bind parameters, which hold clients' details, logged with a slow or failing statement.
+  parameter {
+    name  = "log_parameter_max_length"
+    value = "0"
+  }
+
+  parameter {
+    name  = "log_parameter_max_length_on_error"
+    value = "0"
+  }
+
   # Statements slower than a second, and lock waits, in the PostgreSQL log.
   parameter {
     name  = "log_min_duration_statement"
@@ -54,12 +72,19 @@ resource "aws_db_parameter_group" "this" {
   }
 }
 
+data "aws_caller_identity" "current" {}
+
 data "aws_iam_policy_document" "monitoring_assume" {
   statement {
     actions = ["sts:AssumeRole"]
     principals {
       type        = "Service"
       identifiers = ["monitoring.rds.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
     }
   }
 }

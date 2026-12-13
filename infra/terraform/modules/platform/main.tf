@@ -30,21 +30,28 @@ module "secrets" {
 module "eks" {
   source = "../eks"
 
-  name                = var.name
-  region              = var.region
-  kubernetes_version  = var.kubernetes_version
-  subnet_ids          = module.network.app_subnet_ids
-  public_access_cidrs = var.kubernetes_api_cidrs
-  data_key_arn        = module.keys.data_key_arn
-  logs_key_arn        = module.keys.logs_key_arn
-  log_retention_days  = var.log_retention_days
-  node_instance_types = var.node_instance_types
-  node_min            = var.node_min
-  node_max            = var.node_max
-  admin_role_arns     = var.admin_role_arns
+  name                 = var.name
+  region               = var.region
+  kubernetes_version   = var.kubernetes_version
+  subnet_ids           = module.network.app_subnet_ids
+  public_access_cidrs  = var.kubernetes_api_cidrs
+  private_access_cidrs = var.kubernetes_private_cidrs
+  data_key_arn         = module.keys.data_key_arn
+  logs_key_arn         = module.keys.logs_key_arn
+  log_retention_days   = var.log_retention_days
+  node_instance_types  = var.node_instance_types
+  node_min             = var.node_min
+  node_max             = var.node_max
+  admin_role_arns      = var.admin_role_arns
   readable_secret_arns = [
     module.secrets.application_secret_arn,
     module.secrets.owner_secret_arn,
+  ]
+  bootstrap_secret_arns = [
+    module.postgres.admin_secret_arn,
+    module.secrets.owner_secret_arn,
+    module.secrets.application_secret_arn,
+    module.secrets.kafka_admin_secret_arn,
   ]
 }
 
@@ -77,6 +84,9 @@ module "kafka" {
   data_key_arn             = module.keys.data_key_arn
   logs_key_arn             = module.keys.logs_key_arn
   log_retention_days       = var.log_retention_days
+
+  # MSK reads a SCRAM secret's value when the secret is associated, so the values must be written first.
+  depends_on = [module.secrets]
 }
 
 module "registry" {

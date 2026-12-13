@@ -13,12 +13,12 @@ and an environment that exists only to be screenshotted proves less than code th
 |---|---|---|
 | `network` | VPC over three zones (pinned by zone ID): public, app and data subnets | Data subnets have no route out. Flow logs kept a year. S3 gateway endpoint |
 | `keys` | KMS keys: one for data, one for logs | Rotated yearly. Logs readable without data |
-| `eks` | EKS (Kubernetes 1.36), managed nodes, add-ons | Private API by default, secrets encrypted, every control-plane log, IMDSv2 with one hop, Pod Identity, the VPC CNI enforcing NetworkPolicy |
-| `postgres` | RDS for PostgreSQL 18 | Multi-AZ, TLS required, encrypted, 14 days of point-in-time recovery, deletion protection, the admin password managed by RDS |
+| `eks` | EKS (Kubernetes 1.36), managed nodes, add-ons | Private API reached from the bank's network ranges, secrets encrypted, every control-plane log, IMDSv2 with one hop, Pod Identity, the VPC CNI enforcing NetworkPolicy |
+| `postgres` | RDS for PostgreSQL 18 | Multi-AZ, TLS required, encrypted, 14 days of point-in-time recovery, deletion protection, the admin password managed by RDS, no statement text or parameters in the log |
 | `kafka` | MSK, Kafka 4.1 in KRaft mode, a broker per zone | SASL/SCRAM over TLS only, replication 3, `min.insync.replicas` 2, no topics or access on demand |
 | `secrets` | Every credential the services use | Generated ephemerally and written write-only: never in state or a plan |
 | `registry` | ECR, a repository per service | Immutable tags, scan on push, encrypted, lifecycle rules |
-| `edge` | WAF for the gateway's load balancer | AWS managed rules, Log4j inputs, a per-address rate limit, logs without cookies or tokens |
+| `edge` | WAF for the gateway's load balancer | AWS managed rules (common, known bad inputs including Log4j, SQL injection, IP reputation), a per-address rate limit, logs without cookies, authorisation headers or query strings |
 | `platform` | All of the above, wired together | Outputs the chart's values for the environment |
 
 `envs/prod` and `envs/dev` call `platform` with their own sizes: production has a NAT gateway per zone and a database
@@ -31,8 +31,13 @@ standby; development has one NAT gateway, no standby and shorter backups. Every 
   feature that needs it.
 - **What runs inside the cluster:** the AWS Load Balancer Controller, the External Secrets Operator, KEDA, a node
   autoscaler and the OpenTelemetry collector. They are the platform's, installed with their own charts. This code
-  gives them what they need from AWS, for example the Pod Identity role that lets the External Secrets Operator read
-  the two application secrets and nothing else.
+  gives AWS access to two of them only: the External Secrets Operator (the two application secrets and nothing else)
+  and the one-off bootstrap pod. The load balancer controller and the node autoscaler need Pod Identity roles of
+  their own, with the policies their projects publish, before they can work.
+- **The network path to the private Kubernetes API** (a Transit Gateway or VPN from the bank's network). It belongs
+  to the bank's network account; `kubernetes_private_cidrs` admits its ranges.
+- **Egress filtering.** Pods reach the internet through the NAT gateways, and the S3 endpoint has no policy. A
+  firewall or DNS filter, and an endpoint policy for the buckets in use, are the next step (threat model).
 - **Automatic secret rotation.** Rotation is a deliberate step (below). Rotation functions that change the database and
   Kafka passwords and the Kubernetes Secret together are the next step.
 
@@ -68,10 +73,14 @@ terraform apply -var account_id=123456789012 -var 'admin_role_arns=["arn:aws:iam
   -var kafka_require_acls=false
 ```
 
-**2. Bootstrap the database**, once, from a pod inside the VPC. RDS has no superuser, so the schema owner must create
-its own database and the roles, which makes it a member of each (PostgreSQL 16 and later no longer do that on their
-own). `scripts/migrate-without-superuser.sh` runs exactly this order against an empty PostgreSQL in CI, from the real
-images, so a migration that needs more than this fails there first.
+**2. Bootstrap the database**, once, from a pod in namespace `disputes` running as service account
+`dispute-portal-bootstrap`. Its Pod Identity role may read the administrator's, the owner's and the services'
+secrets, so the pod fetches each password itself with the AWS CLI: none is typed, passed on a command line or put in
+a pod spec. RDS has no superuser, so the schema owner must create its own database and the roles, which makes it a
+member of each (PostgreSQL 16 and later no longer do that on their own). `scripts/migrate-without-superuser.sh` runs
+this order in CI from the real images, with the owner and the service logins as here (there, the first step runs as
+PostgreSQL's own superuser instead of the RDS administrator). The parameter group keeps statement text out of the
+log, so a statement that fails does not leave its password there.
 
    1. As `platform_admin` (password in the secret named by the output `database_admin_secret_arn`):
 
@@ -107,7 +116,9 @@ acl --allow-principal "User:$NAME-notifications" --operation IdempotentWrite --c
 
 The relay can then publish events but not read them, and notifications can read them but not publish a forged one.
 
-**4. Enforce the ACLs:** apply again without `-var kafka_require_acls=false`.
+**4. Enforce the ACLs:** apply again without `-var kafka_require_acls=false`. Then take the admin user out of use:
+remove `AmazonMSK_<name>_admin` from the SCRAM association until it is needed again, so no standing identity can do
+everything.
 
 **5. The cluster's platform pieces:** the AWS Load Balancer Controller (with the web ACL from the output
 `web_acl_arn`), the External Secrets Operator (two ExternalSecrets: `dispute-portal` from the application secret and
@@ -122,12 +133,24 @@ helm upgrade --install dispute-portal deploy/helm/dispute-portal --namespace dis
   --values values.prod.yaml --values digests.yaml --wait --timeout 10m
 ```
 
-`digests.yaml` holds the image digest per service, from the release pipeline. The chart refuses to render without
-them.
+`digests.yaml` holds the image digest per service, from the release pipeline, and `route.yaml` the public side, which
+Terraform cannot know: `gateway.allowedHosts`, and `gateway.httpRoute` with the host name and the Gateway it attaches
+to. The chart refuses to render without the digests, and the load balancer (with the WAF) only exists once the route
+does.
 
 ## Rotating credentials
 
 Raise `credential_rotation` by one and apply: every service credential is generated again and written to Secrets
-Manager in the same run, so each Kafka password matches on both sides. Then set the database passwords again with
-`ALTER ROLE ... PASSWORD` as the owner, and restart the services once the External Secrets Operator has refreshed the
-Kubernetes Secrets. The RDS administrator's password is rotated by RDS itself.
+Manager in the same run, so each Kafka password matches on both sides. If that apply fails partway, raise it again
+and re-apply, so every secret is written from the same run. Then set the database passwords again with
+`ALTER ROLE ... PASSWORD` as the owner (from the bootstrap pod), and restart the services once the External Secrets
+Operator has refreshed the Kubernetes Secrets. Until then, a restarted pod cannot log in, so rotate in a quiet hour;
+rotation without that gap (two users per service, switched in turn) is the next step. The RDS administrator's
+password is rotated by RDS itself.
+
+## Known limits
+
+- Cluster administrators have standing access through their IAM roles. The bank's single sign-on should grant those
+  roles for a limited time only, so no one holds it by default.
+- The WAF's common rules block request bodies over 8 KB. The API's requests are small; evidence uploads, when built,
+  need that rule scoped to everything but the upload path.

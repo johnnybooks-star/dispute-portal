@@ -1,5 +1,5 @@
-# Customer-managed KMS keys: one for data at rest (database, Kafka, secrets, disks, Kubernetes secrets, images) and one
-# for logs. Two keys, so access to logs can be given without access to data. Both rotate yearly.
+# Customer-managed KMS keys: one for data at rest (database, Kafka, secrets, Kubernetes secrets, images) and one for
+# logs. Two keys, so access to logs can be given without access to data. Both rotate yearly.
 
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
@@ -22,34 +22,6 @@ data "aws_iam_policy_document" "data" {
     principals {
       type        = "AWS"
       identifiers = [local.account_root]
-    }
-  }
-
-  # Encrypted EBS volumes for the Kubernetes nodes are created by the Auto Scaling service on the node group's behalf.
-  statement {
-    sid = "AutoScalingUsesForNodeVolumes"
-    actions = [
-      "kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:DescribeKey",
-    ]
-    resources = ["*"]
-    principals {
-      type        = "AWS"
-      identifiers = ["arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling"]
-    }
-  }
-
-  statement {
-    sid       = "AutoScalingGrantsForNodeVolumes"
-    actions   = ["kms:CreateGrant"]
-    resources = ["*"]
-    principals {
-      type        = "AWS"
-      identifiers = ["arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling"]
-    }
-    condition {
-      test     = "Bool"
-      variable = "kms:GrantIsForAWSResource"
-      values   = ["true"]
     }
   }
 }

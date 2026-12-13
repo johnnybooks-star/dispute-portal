@@ -20,6 +20,12 @@ variable "kubernetes_api_cidrs" {
   default     = []
 }
 
+variable "kubernetes_private_cidrs" {
+  description = "The bank's network ranges that may reach the private Kubernetes API (over a Transit Gateway or VPN)."
+  type        = list(string)
+  default     = []
+}
+
 variable "kafka_require_acls" {
   description = "Deny Kafka operations no ACL allows. Set false for the first apply only (README, bootstrap)."
   type        = bool

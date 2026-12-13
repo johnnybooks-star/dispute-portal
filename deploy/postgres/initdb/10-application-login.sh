@@ -15,7 +15,8 @@ set -eu
 # line (visible in ps) or in the server log, even if a statement fails.
 psql --quiet -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
 -- Keep the passwords below out of the server log. Only a superuser may change these settings (the compose and kind
--- set-ups run this as one); on RDS the script runs as the schema owner, and the parameter group logs no statements.
+-- set-ups run this as one). On RDS the script runs as the schema owner, and the parameter group does the same job:
+-- no statement is logged, not even one that fails (infra/terraform, postgres module).
 SELECT rolsuper AS is_superuser FROM pg_roles WHERE rolname = current_user \gset
 \if :is_superuser
 SET log_min_error_statement = panic;

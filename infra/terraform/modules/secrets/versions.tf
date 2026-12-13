@@ -7,8 +7,9 @@ terraform {
       version = ">= 6.0"
     }
     random = {
-      source  = "hashicorp/random"
-      version = ">= 3.7"
+      source = "hashicorp/random"
+      # Ephemeral random_bytes first appeared in 3.9.
+      version = ">= 3.9"
     }
   }
 }

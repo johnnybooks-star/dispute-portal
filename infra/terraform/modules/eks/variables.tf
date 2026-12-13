@@ -30,8 +30,19 @@ variable "public_access_cidrs" {
   }
 }
 
+variable "private_access_cidrs" {
+  description = "The bank's network ranges (over a Transit Gateway or VPN) that may reach the private Kubernetes API."
+  type        = list(string)
+  default     = []
+}
+
+variable "bootstrap_secret_arns" {
+  description = "Secrets the one-off bootstrap pod may read: the database administrator's, the owner's and the services'."
+  type        = list(string)
+}
+
 variable "data_key_arn" {
-  description = "KMS key for Kubernetes secrets and the nodes' disks."
+  description = "KMS key for Kubernetes secrets and for reading the application's secrets."
   type        = string
 }
 

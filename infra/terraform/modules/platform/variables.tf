@@ -50,6 +50,12 @@ variable "kubernetes_api_cidrs" {
   default     = []
 }
 
+variable "kubernetes_private_cidrs" {
+  description = "The bank's network ranges that may reach the private Kubernetes API (over a Transit Gateway or VPN)."
+  type        = list(string)
+  default     = []
+}
+
 variable "admin_role_arns" {
   description = "IAM roles given cluster-admin access."
   type        = list(string)
