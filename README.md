@@ -62,12 +62,12 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 | Notifications | A separate service reads the events and records the client's SMS and push message for each change they should hear about, once and only while still true, from templates with the reference and a date only; nothing for hardship; unreadable events to a dead-letter topic ([ADR-0019](docs/adr/0019-notifications-service.md)) | Built (sending simulated) |
 | Notifications | Calling real SMS and push providers, through an outbox with timeouts, retries and a circuit breaker; Valkey cache | Designed |
 | Platform | Helm chart: the four services, migrations as hooks, a daily partition job, autoscaling, disruption budgets, default-deny network policies, non-root read-only pods; installed on a throwaway kind cluster in CI and proven end to end ([chart](deploy/helm/dispute-portal/README.md), [ADR-0020](docs/adr/0020-kubernetes-with-helm.md)) | Built |
-| Platform | Argo Rollouts canaries, ExternalSecrets, Terraform for AWS (EKS, RDS, MSK, ElastiCache, S3 Object Lock) | Designed |
+| Platform | Terraform for AWS in Cape Town: VPC over three zones, EKS, RDS for PostgreSQL 18, MSK (Kafka 4.1, SCRAM over TLS), ECR, WAF, KMS and every credential written to Secrets Manager without entering state; outputs the chart's values; fmt, validate, tflint and Checkov in CI; the RDS bootstrap order proven against an empty PostgreSQL with no superuser ([infra/terraform](infra/terraform/README.md), [ADR-0021](docs/adr/0021-aws-with-terraform.md)) | Configured (validated in CI, not applied) |
+| Platform | Argo Rollouts canaries, ExternalSecret objects, Valkey (ElastiCache), an evidence bucket (S3 Object Lock) | Designed |
 
 **Stack in use:** C# and .NET 10, ASP.NET Core minimal APIs, EF Core 10 with Npgsql, PostgreSQL 18, React 19 with
 TypeScript and Vite, YARP, Apache Kafka 4 (KRaft) with Confluent.Kafka, OpenTelemetry, Docker, Kubernetes with Helm,
-GitHub Actions. Valkey and Terraform are part of the design above, matching the role's stack, and are not in the code
-yet.
+GitHub Actions, Terraform for AWS. Valkey is part of the design above and is not in the code yet.
 
 ## Run the full stack with Docker Compose
 
@@ -112,6 +112,11 @@ management port serves health only and that the network policies hold, and upgra
 rolls. CI runs the same on every pull request. It refuses to touch a kind cluster it did not create. The chart's
 README lists what a real environment must provide first (the Secrets, the logins, the topics and Kafka users), and
 the chart is safe by default: demo mode is off, and it refuses to render an unsafe combination.
+
+**On AWS**, [infra/terraform](infra/terraform/README.md) builds that environment in Cape Town and outputs the chart's
+values for it. CI validates it, lints it and scans it with Checkov; it has not been applied. Its README gives the
+one-off bootstrap in order, and `scripts/migrate-without-superuser.sh` proves the database part of it in CI, because
+RDS, unlike compose and kind, has no superuser to run the migrations as.
 
 ## Test it
 
@@ -276,9 +281,9 @@ storage" promise is checked on every kind of response and in the web app's code.
 - **Notifications.** The service records each message today. Next is sending through real SMS and push providers,
   from an outbox of its own, so a slow provider delays only notifications, never a dispute.
 - **Agents.** The workbench screens on top of the rules and queue index that exist: claim, ask, decide, approve.
-- **Platform.** The Helm chart is proven on kind. Next are Argo Rollouts canaries that roll back on error rate, and
-  Terraform for EKS, RDS, MSK and ElastiCache, validated in CI. Nothing is deployed to a cloud, deliberately: no cloud
-  spend for an assessment.
+- **Platform.** The Helm chart is proven on kind, and the Terraform for AWS is validated in CI. Next are a first apply
+  in a sandbox account, Argo Rollouts canaries that roll back on error rate, and rotation functions for the
+  credentials. Nothing is deployed to a cloud, deliberately: no cloud spend for an assessment.
 - **Open review findings** are tracked, not hidden: the audit table still needs a retention path, which is in the
   [threat model](docs/threat-model.md)'s residual risks with what closes it, and CI has no static code analysis
   (CodeQL or Semgrep) yet. The accepted image vulnerability is in [SECURITY.md](SECURITY.md#accepted-risks).

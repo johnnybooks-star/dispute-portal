@@ -286,6 +286,11 @@ jobs:
             echo "$output" | grep --quiet "executable file not found" || { echo "unexpected: $output" >&2; exit 1; }
           done
 
+      # Compose and kind run the migrations as a superuser; RDS has none. This runs them from the images just built, as
+      # an owner that may only create databases and roles, in the order of the RDS bootstrap (infra/terraform).
+      - name: Migrations need no superuser, as on RDS
+        run: scripts/migrate-without-superuser.sh dispute-portal-api dispute-portal-notifications
+
       - name: Show logs
         if: failure()
         run: docker compose logs --no-color
@@ -356,6 +361,71 @@ jobs:
 
       - name: Install on kind and prove it end to end
         run: scripts/kind-smoke.sh
+
+  # The AWS environment: formatted, valid in both environments, linted with AWS's own rules and scanned by Checkov.
+  # Nothing is applied; there is no AWS account. Terraform is checked against HashiCorp's published checksum, and
+  # tflint and Checkov are pinned to exact versions.
+  terraform:
+    name: Terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: infra/terraform
+    env:
+      TERRAFORM_VERSION: 1.17.3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Terraform, tflint and Checkov
+        run: |
+          cd "$RUNNER_TEMP"
+          base="https://releases.hashicorp.com/terraform/$TERRAFORM_VERSION"
+          curl --fail --silent --show-error --location --remote-name "$base/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+          curl --fail --silent --show-error --location --remote-name "$base/terraform_${TERRAFORM_VERSION}_SHA256SUMS"
+          grep linux_amd64 "terraform_${TERRAFORM_VERSION}_SHA256SUMS" | sha256sum --check
+          unzip -q "terraform_${TERRAFORM_VERSION}_linux_amd64.zip" -d "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/terraform-linters/tflint@v0.66.0
+          pipx install checkov==3.4.14
+
+      - name: Formatted
+        run: terraform fmt -check -recursive -diff
+
+      - name: Valid, in both environments
+        run: |
+          for env in dev prod; do
+            echo "--- $env"
+            (cd "envs/$env" && terraform init -backend=false -input=false -lockfile=readonly && terraform validate)
+          done
+
+      # The chart values the platform hands to Helm, against mocked AWS: what Terraform builds from AWS's answers.
+      - name: terraform test, with mocked providers
+        run: cd modules/platform && terraform init -backend=false -input=false && terraform test
+
+      - name: tflint, with AWS's rules
+        env:
+          # The AWS ruleset is downloaded from its GitHub releases; the token avoids the anonymous rate limit.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tflint --init --config "$PWD/.tflint.hcl"
+          tflint --recursive --config "$PWD/.tflint.hcl"
+
+      - name: Checkov
+        run: checkov --directory . --framework terraform --quiet --compact --skip-download
+
+      # A credential declared as a resource attribute lands in the state file and in every plan. They must be
+      # ephemeral and written through write-only arguments (ADR-0021).
+      - name: No credential can reach Terraform state
+        run: |
+          if grep --recursive --line-number --include='*.tf' -P \
+              'resource "random_(password|string|bytes)"|secret_string\s*=|(^|\s)password\s*=\s*+(?!ephemeral\.)' .; then
+            echo "A credential is declared where Terraform would store it" >&2
+            exit 1
+          fi
+          echo "Only ephemeral values and write-only arguments"
 
   # The recruiter's command: docker build, then docker run, with nothing else. Proves the default target starts the
   # whole portal on its own and serves the client flow.

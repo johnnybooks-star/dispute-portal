@@ -37,6 +37,10 @@ The first release: a client can view their transactions, dispute one, follow it 
   run a program or turn off the broker certificate name check.
 - The migrations refuse a system role that already owns or holds anything outside its own schema, including default
   privileges and the right to create schemas, so a role left behind on a shared server cannot keep old rights.
+- Terraform for AWS in Cape Town (VPC, EKS, RDS for PostgreSQL 18, MSK, ECR, WAF, KMS, Secrets Manager), validated,
+  linted and scanned in CI and not applied. Credentials never enter Terraform state. Writing the RDS bootstrap found
+  that the migrations failed without a superuser, which RDS does not have: the bootstrap now sets the owner up so
+  they work, the compose login script no longer needs a superuser, and CI proves both from the built images.
 - A Helm chart for Kubernetes: the four services, the migrations as pre-install and pre-upgrade jobs, a daily
   partition job, autoscaling, disruption budgets, default-deny network policies and non-root, read-only pods. CI
   installs it on a throwaway kind cluster and proves the dispute flow, the policies, that the management port serves
