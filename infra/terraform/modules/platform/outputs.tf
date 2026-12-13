@@ -1,0 +1,62 @@
+output "cluster_name" {
+  description = "The EKS cluster, for aws eks update-kubeconfig."
+  value       = module.eks.cluster_name
+}
+
+output "database_admin_secret_arn" {
+  description = "Where RDS keeps the administrator's password, for the bootstrap only."
+  value       = module.postgres.admin_secret_arn
+}
+
+output "application_secret_arn" {
+  description = "The services' credentials in Secrets Manager."
+  value       = module.secrets.application_secret_arn
+}
+
+output "owner_secret_arn" {
+  description = "The schema owner's password in Secrets Manager."
+  value       = module.secrets.owner_secret_arn
+}
+
+output "web_acl_arn" {
+  description = "The WAF web ACL for the gateway's load balancer."
+  value       = module.edge.web_acl_arn
+}
+
+# The chart's environment-specific values, ready for `terraform output -raw helm_values > values.<env>.yaml`. Image
+# digests come from the release pipeline, not from here.
+output "helm_values" {
+  description = "Values for deploy/helm/dispute-portal in this environment."
+  value = yamlencode({
+    image = { registry = module.registry.registry }
+    secrets = {
+      existingSecret = "dispute-portal"
+      ownerSecret    = "dispute-portal-owner"
+    }
+    database = {
+      host        = module.postgres.address
+      sslMode     = "VerifyFull"
+      caConfigMap = "rds-ca-bundle"
+    }
+    kafka = {
+      bootstrapServers = module.kafka.bootstrap_brokers
+      ports            = [9096]
+      settings = {
+        "security.protocol" = "SASL_SSL"
+        "sasl.mechanism"    = "SCRAM-SHA-512"
+      }
+      sasl = {
+        enabled = true
+        users = {
+          worker        = module.secrets.kafka_users["worker"]
+          notifications = module.secrets.kafka_users["notifications"]
+        }
+      }
+    }
+    networkPolicy = {
+      gatewayFrom   = [{ ipBlock = { cidr = module.network.public_cidr } }]
+      databasePeers = [{ ipBlock = { cidr = module.network.data_cidr } }]
+      kafkaPeers    = [{ ipBlock = { cidr = module.network.data_cidr } }]
+    }
+  })
+}

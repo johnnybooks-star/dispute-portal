@@ -14,8 +14,13 @@ set -eu
 # The passwords reach psql through its environment and are read inside the script, so they never appear on a command
 # line (visible in ps) or in the server log, even if a statement fails.
 psql --quiet -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+-- Keep the passwords below out of the server log. Only a superuser may change these settings (the compose and kind
+-- set-ups run this as one); on RDS the script runs as the schema owner, and the parameter group logs no statements.
+SELECT rolsuper AS is_superuser FROM pg_roles WHERE rolname = current_user \gset
+\if :is_superuser
 SET log_min_error_statement = panic;
 SET log_statement = none;
+\endif
 \getenv app_password DISPUTES_APP_PASSWORD
 \getenv worker_password DISPUTES_WORKER_PASSWORD
 \getenv notifications_password NOTIFICATIONS_PASSWORD

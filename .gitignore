@@ -28,3 +28,12 @@ appsettings.*.local.json
 *.swp
 .DS_Store
 Thumbs.db
+
+# Terraform working folders and any local state or plan. The environments' provider lock files are committed; the
+# modules' (made by terraform test) are not, as a module's providers are pinned by the environment that uses it.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+infra/terraform/modules/**/.terraform.lock.hcl

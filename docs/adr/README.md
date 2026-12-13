@@ -19,6 +19,7 @@ New records start from [template.md](template.md).
 | [0018](0018-idempotent-lodging.md) | An Idempotency-Key on lodging, kept on the dispute itself | Accepted |
 | [0019](0019-notifications-service.md) | A notifications service that consumes dispute events, commits after handling and sends each event once | Accepted |
 | [0020](0020-kubernetes-with-helm.md) | Kubernetes with a Helm chart, proven on a throwaway kind cluster in CI | Accepted |
+| [0021](0021-aws-with-terraform.md) | AWS with Terraform, validated in CI and not applied | Accepted |
 
 Numbers 0006 to 0012 and 0014 are reserved for the decisions that follow (sagas, authentication, service-to-service
 calls, realtime, concurrency, caching, ingress and design tokens).
