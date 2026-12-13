@@ -1,5 +1,10 @@
 # Values for the throwaway kind cluster used by scripts/kind-smoke.sh and CI. Not for any real environment: the
 # database connection is not encrypted and the images are loaded straight into the cluster.
+# Demo mode, because sign-in is not built: every request is the fictional demo client. The chart allows this only
+# without a public route.
+demo:
+  enabled: true
+
 image:
   registry: ci.local
   tag: ci

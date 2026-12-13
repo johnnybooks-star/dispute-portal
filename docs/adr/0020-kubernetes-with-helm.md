@@ -29,31 +29,44 @@ controller and Prometheus analysis to mean anything. Plain rolling Deployments w
 
 ## Decision
 
-- `deploy/helm/dispute-portal` deploys the four services, the two migration Jobs as hooks, a monthly CronJob that
+- `deploy/helm/dispute-portal` deploys the four services, the two migration Jobs as hooks, a daily CronJob that
   creates timeline partitions as a login that may only do that, Services, autoscalers for the stateless services,
   disruption budgets, one service account per service, and default-deny network policies. A Gateway API route and a
   KEDA scaler for notifications are optional.
 - Pods run non-root with read-only root file systems, no capabilities, the runtime's default seccomp profile and no
   service account token. Probes use the management port.
-- Credentials come from an existing Secret only; the chart refuses to render without it. Connection strings refer to
-  the password through environment substitution, so it never appears in the pod spec.
+- Credentials come from an existing Secret only; the chart refuses to render without it. Each container connects as
+  one login and gets its password as `PGPASSWORD`, so it is never in a connection string, where a `;` could change
+  the rest. The owner's password can sit in a Secret of its own, read only by the migration jobs. With SASL, the
+  relay and notifications are separate Kafka users.
+- Safe by default: demo mode is off, and the chart refuses to render demo mode with a public route, an image without
+  a digest or an unverified database connection outside demo mode, a route without host names, or a gateway Service
+  other than ClusterIP. CI checks each refusal by its message.
 - `values.schema.json` rejects unknown settings, a malformed digest, an unpinned maintenance image and a Kafka setting
   outside the security prefixes before anything is applied.
 - CI lints and renders the chart in a demo and a production shape and checks every object against the Kubernetes
   schemas (kubeconform, with the CRD catalogue for KEDA and Gateway API). It then runs `scripts/kind-smoke.sh`, which
   builds the images, installs the chart on kind next to the same PostgreSQL and Kafka images as compose, and proves:
   the migrations ran; every service is ready, non-root and read-only; a dispute lodged through the gateway becomes
-  the client's SMS and push message; the partition job runs; a pod outside the release cannot reach the API but can
-  reach the gateway; and an upgrade runs the migrations again and stays ready.
+  the client's SMS and push message; the partition job runs; the API's management port serves health only; a pod
+  outside the release cannot reach the API but can reach the gateway (each probe reports what happened, so a broken
+  probe fails the test rather than passing as "refused"); and an upgrade that changes the pods runs both migrations
+  again and rolls every service.
+- A blind review of the chart (13 December) found three High, five Medium and eight Low issues. One High, the API
+  answering on its management port, was not real: the shared service defaults return 404 for anything but health
+  there, judged by the port the connection arrived on; the kind test now checks it. The rest were fixed as above.
 
 ## Consequences
 
 - The deployment is tested, not just written, at no cloud cost. `make kind` runs the same locally.
-- kind is one node, so zone spreading and disruption budgets are rendered and schema-checked but not exercised.
+- kind is one node, so zone spreading and disruption budgets are rendered and schema-checked but not exercised. TLS to
+  the database, SASL to Kafka, the KEDA scaler and the route are rendered and schema-checked, not run: kind has no
+  RDS, MSK or load balancer.
 - PostgreSQL and Kafka are the platform's (RDS, MSK); the chart does not deploy them. The test cluster's stand-ins are
   fixtures, not part of the chart.
 - **Not built yet:** Argo Rollouts canaries, ExternalSecret objects, a ServiceMonitor, and the AWS resources
-  (Terraform for VPC, EKS, RDS, MSK). The chart has the seams for each: digests per service, an existing Secret, the
+  (Terraform for VPC, EKS, RDS, MSK). The partition maintenance image (PostgreSQL's own, for psql) has a shell, unlike
+  the services' chiseled images; it runs as a non-root user with a read-only file system. The chart has the seams for each: digests per service, an existing Secret, the
   management port, and peers for the network policies.
 
 ## What would change our mind

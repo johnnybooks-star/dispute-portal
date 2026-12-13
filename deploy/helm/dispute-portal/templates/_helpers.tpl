@@ -42,8 +42,8 @@ app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 
 {{/*
-A Npgsql connection string for one login. The password is not in it: Kubernetes substitutes $(DATABASE_PASSWORD) from
-the environment variable of that name, which comes from the Secret, so it never appears in the pod spec.
+A Npgsql connection string for one login, without its password: Npgsql reads that from PGPASSWORD (see
+dispute-portal.databasePasswordEnv), so no character in a password can change the rest of the string.
 Pass a dict with "root" and "user".
 */}}
 {{- define "dispute-portal.connectionString" -}}
@@ -53,7 +53,6 @@ Pass a dict with "root" and "user".
   (printf "Port=%v" $db.port)
   (printf "Database=%s" $db.name)
   (printf "Username=%s" .user)
-  "Password=$(DATABASE_PASSWORD)"
   (printf "SSL Mode=%s" $db.sslMode)
   "GSS Encryption Mode=Disable" -}}
 {{- if $db.caConfigMap -}}
@@ -62,12 +61,15 @@ Pass a dict with "root" and "user".
 {{- join ";" $parts -}}
 {{- end -}}
 
-{{/* The password environment variable a connection string refers to. Pass a dict with "root" and "key". */}}
+{{/*
+The database password, as PGPASSWORD, which both Npgsql and psql read. Each container connects as one login only.
+Pass a dict with "root", "key" and optionally "secret" (defaults to secrets.existingSecret).
+*/}}
 {{- define "dispute-portal.databasePasswordEnv" -}}
-- name: DATABASE_PASSWORD
+- name: PGPASSWORD
   valueFrom:
     secretKeyRef:
-      name: {{ include "dispute-portal.secretName" .root }}
+      name: {{ .secret | default (include "dispute-portal.secretName" .root) }}
       key: {{ .key }}
 {{- end -}}
 
@@ -78,22 +80,26 @@ Pass a dict with "root" and "user".
 {{- end }}
 {{- end -}}
 
-{{/* Kafka connection for the worker and notifications. Setting names contain dots, which environment names allow. */}}
+{{/*
+Kafka connection for the worker or notifications, each as its own SASL user. Setting names contain dots, which
+environment names allow. Pass a dict with "root" and "component".
+*/}}
 {{- define "dispute-portal.kafkaEnv" -}}
+{{- $root := .root -}}
 - name: Kafka__BootstrapServers
-  value: {{ required "kafka.bootstrapServers is required" .Values.kafka.bootstrapServers | quote }}
-{{- range $key, $value := .Values.kafka.settings }}
+  value: {{ required "kafka.bootstrapServers is required" $root.Values.kafka.bootstrapServers | quote }}
+{{- range $key, $value := $root.Values.kafka.settings }}
 - name: {{ printf "Kafka__Settings__%s" $key }}
   value: {{ $value | quote }}
 {{- end }}
-{{- if .Values.kafka.sasl.enabled }}
+{{- if $root.Values.kafka.sasl.enabled }}
 - name: Kafka__Settings__sasl.username
-  value: {{ required "kafka.sasl.username is required when SASL is on" .Values.kafka.sasl.username | quote }}
+  value: {{ required (printf "kafka.sasl.users.%s is required when SASL is on" .component) (index $root.Values.kafka.sasl.users .component) | quote }}
 - name: Kafka__Settings__sasl.password
   valueFrom:
     secretKeyRef:
-      name: {{ include "dispute-portal.secretName" . }}
-      key: {{ .Values.secrets.keys.kafkaSaslPassword }}
+      name: {{ include "dispute-portal.secretName" $root }}
+      key: {{ index $root.Values.secrets.keys (printf "kafka%sPassword" (title .component)) }}
 {{- end }}
 {{- end -}}
 
@@ -219,7 +225,8 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         {{- include "dispute-portal.podSecurityContext" $root | nindent 8 }}
-      terminationGracePeriodSeconds: 30
+      # The 5-second drain plus .NET's 30-second shutdown timeout, with room to spare, so nothing is killed mid-request.
+      terminationGracePeriodSeconds: 45
       {{- include "dispute-portal.scheduling" $context | nindent 6 }}
       containers:
         - name: {{ .component }}

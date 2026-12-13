@@ -37,9 +37,12 @@ The first release: a client can view their transactions, dispute one, follow it 
   run a program or turn off the broker certificate name check.
 - The migrations refuse a system role that already owns or holds anything outside its own schema, including default
   privileges and the right to create schemas, so a role left behind on a shared server cannot keep old rights.
-- A Helm chart for Kubernetes: the four services, the migrations as pre-install and pre-upgrade jobs, a monthly
+- A Helm chart for Kubernetes: the four services, the migrations as pre-install and pre-upgrade jobs, a daily
   partition job, autoscaling, disruption budgets, default-deny network policies and non-root, read-only pods. CI
-  installs it on a throwaway kind cluster and proves the dispute flow, the policies and an upgrade (`make kind`).
+  installs it on a throwaway kind cluster and proves the dispute flow, the policies, that the management port serves
+  health only, and an upgrade that rolls every service (`make kind`). After a blind review it is safe by default (no
+  demo mode, images by digest, verified database connections, refused unless combined safely), passes passwords as
+  `PGPASSWORD` only, and gives the relay and notifications separate Kafka users. ShellCheck runs on every script.
 - The worker: an outbox relay that publishes dispute events to Kafka in order per dispute, with an idempotent producer
   that waits for all in-sync replicas, retries with backoff, sets aside a message it cannot send, and keeps one active
   instance with standbys. Kafka 4 in KRaft mode in the compose stack.

@@ -1,7 +1,9 @@
 {{- /*
 The migrations run as Jobs before every install and upgrade, as the schema owner, and the release waits for them: new
 pods never start against an old schema, and the services themselves never hold the owner's password (ADR-0013).
-Migrations only move forward and are written so the previous release keeps working while they run.
+Migrations only move forward and are written so the previous release keeps working while they run. A job is not
+retried: a migration that failed halfway needs a person to look, and a second job started meanwhile waits on the lock
+the migration provider takes on its history table.
 */}}
 {{- $migrations := list
   (dict "name" "disputes-migrate" "image" "api" "weight" "-10" "connection" "ConnectionStrings__Disputes")
@@ -21,7 +23,7 @@ metadata:
     # A failed job is kept until the next attempt, so its logs can be read.
     helm.sh/hook-delete-policy: before-hook-creation
 spec:
-  backoffLimit: 1
+  backoffLimit: 0
   activeDeadlineSeconds: {{ $.Values.migrations.activeDeadlineSeconds }}
   template:
     metadata:
@@ -51,24 +53,22 @@ spec:
             - --seed-demo
             {{- end }}
           env:
-            {{- include "dispute-portal.databasePasswordEnv" (dict "root" $ "key" $.Values.secrets.keys.ownerPassword) | nindent 12 }}
+            {{- include "dispute-portal.databasePasswordEnv" (dict "root" $ "key" $.Values.secrets.keys.ownerPassword "secret" $.Values.secrets.ownerSecret) | nindent 12 }}
             - name: {{ $migration.connection }}
               value: {{ include "dispute-portal.connectionString" (dict "root" $ "user" $.Values.database.users.owner) | quote }}
             # On a new database EF Core logs the missing history table as an error, which it is not. A real failure
             # still fails the job with its exception and exit code.
             - name: Logging__LogLevel__Microsoft.EntityFrameworkCore.Database.Command
               value: None
-            {{- if eq $migration.image "api" }}
-            # The seeded history writes audit records, so the job needs the API's audit key.
+            {{- if and (eq $migration.image "api") $.Values.demo.enabled }}
+            # The seeded demo history writes audit records, so only then does the job need the API's audit key.
             - name: Audit__FingerprintKey
               valueFrom:
                 secretKeyRef:
                   name: {{ include "dispute-portal.secretName" $ }}
                   key: {{ $.Values.secrets.keys.auditFingerprintKey }}
-            {{- if $.Values.demo.enabled }}
             - name: DemoData__Enabled
               value: "true"
-            {{- end }}
             {{- end }}
           resources:
             {{- toYaml $.Values.migrations.resources | nindent 12 }}
