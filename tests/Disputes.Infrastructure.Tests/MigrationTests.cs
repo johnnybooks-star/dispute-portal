@@ -27,12 +27,13 @@ public sealed class MigrationTests(PostgresDatabase database)
     }
 
     [Fact]
-    public async Task Two_migrators_started_together_on_a_new_database_both_finish_and_apply_everything_once()
+    public async Task Several_migrators_started_together_on_a_new_database_all_finish_and_apply_everything_once()
     {
-        // During a deployment an old migration job can still be stopping while the next one starts. The provider locks
-        // the history table, so the second waits for the first and then finds nothing left to do.
+        // During a deployment an old migration job can still be stopping while the next one starts. Each run holds an
+        // advisory lock, so the others wait and then find nothing left to do. (Without it, CI caught two migrators
+        // creating the same table.)
         await using var scratch = await database.CreateScratchDatabaseAsync();
-        var migrators = Enumerable.Range(0, 2).Select(async _ =>
+        var migrators = Enumerable.Range(0, 4).Select(async _ =>
         {
             await using var services = new ServiceCollection()
                 .AddLogging()

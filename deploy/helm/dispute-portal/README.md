@@ -77,8 +77,9 @@ Install or upgrade with a `--timeout` longer than `migrations.activeDeadlineSeco
 
 - **Migrations.** Two Jobs run before every install and upgrade (Helm hooks), as the schema owner, and the release
   waits for them. A job is not retried: a migration that failed halfway needs a person, and its job is kept until the
-  next attempt so its logs can be read. Two migration jobs at once are safe: the second waits on the lock the
-  migration provider takes on its history table, then finds nothing to do (`MigrationTests`). The services never hold
+  next attempt so its logs can be read. Two migration jobs at once are safe: each run holds a PostgreSQL advisory lock, so the second waits and then
+  finds nothing to do (`MigrationTests` runs four at once; the provider's own lock on its history table was not
+  enough, which CI caught). The services never hold
   the owner's password. Migrations are written so the previous release keeps working on the new schema, which is what
   makes `helm rollback` safe: it rolls the pods back, never the schema.
 - **Probes.** All three on the management port (8081), which answers health and nothing else. Liveness never checks a

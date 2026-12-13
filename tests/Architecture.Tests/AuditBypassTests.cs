@@ -60,6 +60,8 @@ public sealed partial class AuditBypassTests
     private static readonly Dictionary<string, string> Allowed = new(StringComparer.Ordinal)
     {
         ["DisputeReferences.cs"] = "Reads the next value of the reference sequence with a fixed query.",
+        ["PersistenceRegistration.cs"] = "Takes and releases the migration advisory lock with fixed statements; no table is read or written.",
+        ["NotificationsPersistence.cs"] = "Takes and releases the migration advisory lock with fixed statements; no table is read or written.",
         ["OutboxStore.cs"] = "The outbox relay. Its database role can read the outbox and record delivery, and has no right to "
             + "read or change disputes, the timeline or the audit trail (DatabasePermissionTests).",
     };

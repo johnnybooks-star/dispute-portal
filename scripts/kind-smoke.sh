@@ -27,7 +27,8 @@ cleanup() {
   [ -n "$forward_pid" ] && kill "$forward_pid" 2>/dev/null || true
   if [ "$status" -ne 0 ]; then
     echo "--- failed; cluster state follows ---" >&2
-    kubectl --namespace "$namespace" get pods,jobs,events --sort-by=.metadata.creationTimestamp >&2 || true
+    kubectl --namespace "$namespace" get pods,jobs >&2 || true
+    kubectl --namespace "$namespace" get events --sort-by=.metadata.creationTimestamp >&2 || true
     for pod in $(kubectl --namespace "$namespace" get pods --output name 2>/dev/null); do
       echo "--- $pod ---" >&2
       kubectl --namespace "$namespace" logs "$pod" --all-containers --tail=80 >&2 || true
@@ -145,15 +146,26 @@ echo "Health on 8081, the API refused there (404)"
 
 step "The network policies are enforced"
 # A pod outside the release, with nothing allowing it in, must not reach the API, while the gateway's public port is
-# open to it. The probe prints what happened, so a pod that never ran, or a name that did not resolve, fails the
-# script instead of passing as "refused". Checking both shows the refusal is the policy, not a broken network.
+# open to it. Checking both shows the refusal is the policy, not a broken network. The probe answers with its exit
+# code (0 connected, 2 refused, 3 name not found), which kubectl passes on; anything else is a probe that never ran,
+# and fails the script rather than passing as "refused". Names are given in full: BusyBox's nslookup ignores the
+# cluster's search domains.
 # The probe's script is single-quoted on purpose: it runs in the pod, with the host and port as $0 and $1.
 # shellcheck disable=SC2016
 reach() {
+  set +e
   kubectl --namespace "$namespace" run "reach-$1-$RANDOM" --rm --attach --quiet --restart=Never \
     --image=postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411 \
-    --command -- sh -c 'nslookup "$0" > /dev/null 2>&1 || { echo dns-failed; exit 0; }
-      if nc -z -w 5 "$0" "$1"; then echo connected; else echo refused; fi' "$2" "$3" 2>/dev/null | tail -n 1
+    --command -- sh -c 'nslookup "$0" > /dev/null 2>&1 || exit 3; nc -z -w 5 "$0" "$1" || exit 2' \
+    "$2.$namespace.svc.cluster.local" "$3" > /dev/null 2>&1
+  result=$?
+  set -e
+  case "$result" in
+    0) echo connected ;;
+    2) echo refused ;;
+    3) echo name-not-found ;;
+    *) echo "probe-failed-$result" ;;
+  esac
 }
 gateway_result=$(reach gateway "$release-gateway" 80)
 api_result=$(reach api "$release-api" 8080)

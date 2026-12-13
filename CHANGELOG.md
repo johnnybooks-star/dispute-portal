@@ -43,6 +43,8 @@ The first release: a client can view their transactions, dispute one, follow it 
   health only, and an upgrade that rolls every service (`make kind`). After a blind review it is safe by default (no
   demo mode, images by digest, verified database connections, refused unless combined safely), passes passwords as
   `PGPASSWORD` only, and gives the relay and notifications separate Kafka users. ShellCheck runs on every script.
+- Migration runs hold a PostgreSQL advisory lock, so two jobs at once (a retried deployment) cannot both apply the
+  same migration. Found by a test that runs four migrators at once.
 - The worker: an outbox relay that publishes dispute events to Kafka in order per dispute, with an idempotent producer
   that waits for all in-sync replicas, retries with backoff, sets aside a message it cannot send, and keeps one active
   instance with standbys. Kafka 4 in KRaft mode in the compose stack.

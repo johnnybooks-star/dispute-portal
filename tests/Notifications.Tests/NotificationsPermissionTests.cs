@@ -1,4 +1,5 @@
 using DisputePortal.Notifications.Persistence;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace DisputePortal.Notifications.Tests;
@@ -72,6 +73,31 @@ public sealed class NotificationsPermissionTests(NotificationsDatabase database)
     [Fact]
     public async Task The_role_script_accepts_the_role_it_built_itself() =>
         await database.ExecuteAsync(NotificationsSql.Roles, asOwner: true);
+
+    [Fact]
+    public async Task Several_migrators_started_together_on_a_new_database_all_finish_and_apply_everything_once()
+    {
+        // A retried deployment can start a migration job while the last one is still running.
+        var (connectionString, drop) = await database.CreateScratchDatabaseAsync();
+        await using var _ = drop;
+
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
+        {
+            await using var services = new ServiceCollection()
+                .AddLogging()
+                .AddNotificationsPersistence(connectionString)
+                .BuildServiceProvider();
+            await services.MigrateNotificationsDatabaseAsync(TestContext.Current.CancellationToken);
+        }));
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var count = new NpgsqlCommand("SELECT count(*) FROM notifications.ef_migrations_history", connection);
+        ((long)(await count.ExecuteScalarAsync(TestContext.Current.CancellationToken))!).ShouldBe(MigrationCount);
+    }
+
+    private static int MigrationCount => typeof(NotificationsDbContext).Assembly.GetTypes()
+        .Count(type => type.IsSubclassOf(typeof(Microsoft.EntityFrameworkCore.Migrations.Migration)));
 
     [Fact]
     public void No_migration_can_be_rolled_back()

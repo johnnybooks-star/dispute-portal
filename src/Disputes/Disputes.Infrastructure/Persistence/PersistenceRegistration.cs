@@ -20,20 +20,45 @@ public static partial class PersistenceRegistration
         return services;
     }
 
+    // pg_advisory_lock key for "only one migrator at a time": the bytes of "disputes" read as a number.
+    private const long MigrationLockKey = 0x6469737075746573;
+
     /// <summary>
     /// Applies pending migrations and exits. Run as a one-off job before a release (the API's --migrate command), never
     /// on application start-up: several instances starting together would race to migrate the same database.
     /// </summary>
+    /// <remarks>
+    /// Two jobs can still overlap, for example when a deployment is retried while the previous job is stopping. The
+    /// provider's own lock on the history table does not stop that (a test caught two migrators creating the same
+    /// table), so the whole run holds a PostgreSQL advisory lock on the connection that migrates: the second job waits,
+    /// then finds nothing left to do. The lock ends with the session, so a job that dies cannot leave it held.
+    /// </remarks>
     public static async Task MigrateDisputesDatabaseAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
     {
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<DisputesDbContext>();
         var logger = scope.ServiceProvider.GetRequiredService<ILogger<DisputesDbContext>>();
 
-        var pending = (await db.Database.GetPendingMigrationsAsync(cancellationToken)).ToList();
-        LogApplying(logger, pending.Count, pending);
-        await db.Database.MigrateAsync(cancellationToken);
-        LogUpToDate(logger);
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_lock({MigrationLockKey})", cancellationToken);
+            try
+            {
+                var pending = (await db.Database.GetPendingMigrationsAsync(cancellationToken)).ToList();
+                LogApplying(logger, pending.Count, pending);
+                await db.Database.MigrateAsync(cancellationToken);
+                LogUpToDate(logger);
+            }
+            finally
+            {
+                await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_unlock({MigrationLockKey})", CancellationToken.None);
+            }
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Applying {Count} pending migration(s): {Migrations}")]

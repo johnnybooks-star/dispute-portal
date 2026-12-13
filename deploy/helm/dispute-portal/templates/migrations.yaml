@@ -2,8 +2,8 @@
 The migrations run as Jobs before every install and upgrade, as the schema owner, and the release waits for them: new
 pods never start against an old schema, and the services themselves never hold the owner's password (ADR-0013).
 Migrations only move forward and are written so the previous release keeps working while they run. A job is not
-retried: a migration that failed halfway needs a person to look, and a second job started meanwhile waits on the lock
-the migration provider takes on its history table.
+retried: a migration that failed halfway needs a person to look. A second job started meanwhile waits on the advisory
+lock each migration run holds, then finds nothing to do.
 */}}
 {{- $migrations := list
   (dict "name" "disputes-migrate" "image" "api" "weight" "-10" "connection" "ConnectionStrings__Disputes")
