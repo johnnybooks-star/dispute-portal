@@ -13,17 +13,20 @@ The chart deploys the application only. PostgreSQL and Kafka are managed service
 nothing secret lives in the chart.
 
 1. **A Secret** named by `secrets.existingSecret`, with these keys (names configurable under `secrets.keys`). In
-   production an ExternalSecret fills it from AWS Secrets Manager. Passwords must not contain `;`.
+   production an ExternalSecret fills it from AWS Secrets Manager. Each password reaches its container as
+   `PGPASSWORD` or a Kafka setting, never inside a connection string. Put the owner's password in a Secret of its own
+   (`secrets.ownerSecret`), so only the migration jobs can read it.
 
    | Key | Used by |
    |---|---|
-   | `owner-password` | The migration jobs only, as the schema owner |
+   | `owner-password` | The migration jobs only, as the schema owner (in `secrets.ownerSecret` when set) |
    | `api-password` | The API, as `disputes_api` |
    | `worker-password` | The outbox relay, as `disputes_worker` |
    | `notifications-password` | Notifications, as `notifications_service` |
    | `maintenance-password` | The partition job, as `disputes_maintainer` |
-   | `audit-fingerprint-key` | The API and the migration job (64 hex characters) |
-   | `kafka-sasl-password` | The relay and notifications, when `kafka.sasl.enabled` |
+   | `audit-fingerprint-key` | The API, and the migration job in demo mode only (64 hex characters) |
+   | `kafka-worker-password` | The relay, as `kafka.sasl.users.worker`, when `kafka.sasl.enabled` |
+   | `kafka-notifications-password` | Notifications and its KEDA scaler, as `kafka.sasl.users.notifications` |
 
 2. **The logins**, each in the role the migrations grant rights to. The migrations create the roles (NOLOGIN) if they
    are missing and refuse to build on one that already holds more than they give it.
@@ -40,6 +43,9 @@ nothing secret lives in the chart.
 
 3. **The Kafka topics** `disputes.dispute-events.v1` (keyed by dispute, three partitions) and
    `disputes.dispute-events.v1.notifications-dlq`, both kept seven days. The broker should not create topics on demand.
+   With SASL on, one user per service and ACLs to match: the relay may write the event topic (and use idempotent
+   writes); notifications may read the event topic in group `notifications` and write its dead-letter topic. Neither
+   can do the other's part, so a compromised consumer cannot publish a forged dispute event.
 
 ## Settings that matter
 
@@ -47,33 +53,52 @@ nothing secret lives in the chart.
 |---|---|---|
 | `database.host`, `kafka.bootstrapServers` | none | Required |
 | `database.sslMode` | `VerifyFull` | With `database.caConfigMap` for the RDS CA bundle. `Disable` only on a test cluster |
-| `<service>.image.digest` | empty | Set per environment, so what runs is exactly what was scanned. Empty uses `image.tag` |
-| `demo.enabled` | `true` | Every request is the fictional demo client until sign-in exists; the migration seeds its history |
+| `<service>.image.digest` | empty | Required outside demo mode, so what runs is exactly what was scanned. Demo mode may use `image.tag` |
+| `demo.enabled` | `false` | Every request is the fictional demo client and the migration seeds its history. For a throwaway cluster only |
 | `gateway.allowedHosts` | `[]` | Public host names. `localhost` is always added for the probes |
 | `networkPolicy.*Peers` | `[]` | Where the database, Kafka and the collector are. Empty allows any destination on their ports only |
+| `networkPolicy.gatewayFrom` | `[]` | Who may reach the gateway. An AWS load balancer with IP targets connects from its subnets: use an `ipBlock` |
+| `serviceAccount.annotations.<service>` | `{}` | Per service account, for example an IAM role for one service only |
 | `notifications.keda.enabled` | `false` | Scale on consumer lag (needs KEDA) |
 | `gateway.httpRoute.enabled` | `false` | Gateway API route (needs the CRDs and a Gateway) |
 
 `ci/production-values.yaml` shows a production shape; CI renders it and checks every object against the Kubernetes
 schemas.
 
+**The chart refuses to render** an unsafe combination, and CI checks each refusal: demo mode with a public route; an
+image without a digest outside demo mode; a database connection that does not verify the server outside demo mode; a
+route without host names; a gateway Service other than ClusterIP (it would sit beside the route and the WAF); SASL
+without a user per service; and no Secret.
+
+Install or upgrade with a `--timeout` longer than `migrations.activeDeadlineSeconds` (five minutes), for example
+`helm upgrade --install ... --wait --timeout 10m`, so Helm never gives up on a migration that is still running.
+
 ## How it behaves
 
 - **Migrations.** Two Jobs run before every install and upgrade (Helm hooks), as the schema owner, and the release
-  waits for them. A failed job stops the release and is kept until the next attempt, so its logs can be read. The
-  services never hold the owner's password.
+  waits for them. A job is not retried: a migration that failed halfway needs a person, and its job is kept until the
+  next attempt so its logs can be read. Two migration jobs at once are safe: each run holds a PostgreSQL advisory lock, so the second waits and then
+  finds nothing to do (`MigrationTests` runs four at once; the provider's own lock on its history table was not
+  enough, which CI caught). The services never hold
+  the owner's password. Migrations are written so the previous release keeps working on the new schema, which is what
+  makes `helm rollback` safe: it rolls the pods back, never the schema.
 - **Probes.** All three on the management port (8081), which answers health and nothing else. Liveness never checks a
   dependency, so a database outage takes pods out of rotation without restarting them (ADR-0016).
 - **Rollouts.** Rolling, with no pod down before its replacement is ready. The gateway and API wait five seconds
   before stopping, so they leave the Service's endpoints before refusing connections.
 - **Scaling.** The gateway and API scale on CPU. The relay does not scale: one instance is active and the others stand
   by on a database lock. Notifications can scale on consumer lag, up to the number of partitions.
-- **Disruption.** Each service with more than one replica keeps at least one through node drains.
+- **Disruption.** A drain takes at most one instance of a service at a time. Pods get 45 seconds to stop: the
+  5-second drain plus .NET's 30-second shutdown, with room to spare.
 - **Security.** Non-root, read-only root file system, no capabilities, the runtime's default seccomp profile, no
   service account token, one service account per service.
 - **Network.** Default deny for every pod of the release. Allowed: the gateway's public port, gateway to API, the
   services to the database, the relay and notifications to Kafka, everything to DNS, and the management port from
-  inside the cluster for probes and metrics.
+  inside the cluster for probes. The management port answers health and nothing else; the API's routes there return
+  404, which the kind test checks. The migration hooks run before the release's policies exist on a first install, so
+  that one run has the namespace's default network access.
+- **Partitions.** The job runs daily, although monthly would do: it skips partitions that exist, so a failed night is
+  tried again the next one, and partitions are created a year ahead.
 
 ## Not in the chart yet
 

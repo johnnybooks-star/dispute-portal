@@ -44,6 +44,8 @@ random() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 if [ ! -s "$secrets" ]; then
     (umask 077 && printf 'OWNER_PASSWORD=%s\nAPP_PASSWORD=%s\n' "$(random 18)" "$(random 18)" > "$secrets")
 fi
+# Written just above by this script, so there is nothing for ShellCheck to follow.
+# shellcheck source=/dev/null
 . "$secrets"
 # The audit fingerprint key: 32 random bytes as hex. Added to a secrets file from an earlier version if it is missing.
 if [ -z "${AUDIT_KEY:-}" ]; then

@@ -8,16 +8,21 @@ image:
   tag: ""
   pullPolicy: IfNotPresent
 
-# Until sign-in exists, every request is the fictional demo client, and the migration job seeds that client's history.
-# This chart deploys a demo of the production layout; a real deployment sets this to false once sign-in is built.
+# Demo mode: every request is the fictional demo client, and the migration job seeds that client's history. Off by
+# default, because it means no sign-in at all. Turn it on only for a throwaway cluster (deploy/kind/values.yaml); the
+# chart refuses to render it together with a public route. Until sign-in is built, the gateway answers 401 without it.
 demo:
-  enabled: true
+  enabled: false
   customerId: 0193f1a2-5a1e-7000-8000-00000000d001
 
-# The Secret holding every credential, created outside this chart (by the platform's secret store, for example an
-# ExternalSecret reading AWS Secrets Manager). The chart refuses to render without it. Passwords must not contain ';'.
+# The Secret holding the services' credentials, created outside this chart (by the platform's secret store, for
+# example an ExternalSecret reading AWS Secrets Manager). The chart refuses to render without it. Each password reaches
+# its container as PGPASSWORD or a Kafka setting, never inside a connection string.
 secrets:
   existingSecret: ""
+  # The schema owner's password, read only by the migration jobs. A Secret of its own keeps it from anyone who may
+  # read the services' Secret; empty uses existingSecret.
+  ownerSecret: ""
   keys:
     ownerPassword: owner-password
     apiPassword: api-password
@@ -25,8 +30,9 @@ secrets:
     notificationsPassword: notifications-password
     maintenancePassword: maintenance-password
     auditFingerprintKey: audit-fingerprint-key
-    # Only read when kafka.sasl.enabled is true.
-    kafkaSaslPassword: kafka-sasl-password
+    # Only read when kafka.sasl.enabled is true: one Kafka user per service, so each can be given only its own ACLs.
+    kafkaWorkerPassword: kafka-worker-password
+    kafkaNotificationsPassword: kafka-notifications-password
 
 database:
   host: ""
@@ -54,7 +60,11 @@ kafka:
   settings: {}
   sasl:
     enabled: false
-    username: ""
+    # SCRAM users, one per service: the relay may only write the event topic, notifications may only read it and
+    # write its dead-letter topic (the ACLs are the platform's, see README.md).
+    users:
+      worker: ""
+      notifications: ""
 
 telemetry:
   # OpenTelemetry collector, for example http://otel-collector.observability:4317. Empty turns export off.
@@ -72,8 +82,8 @@ gateway:
     type: ClusterIP
     port: 80
   resources:
-    requests: { cpu: 100m, memory: 160Mi }
-    limits: { memory: 384Mi }
+    requests: { cpu: 100m, memory: 160Mi, ephemeral-storage: 64Mi }
+    limits: { memory: 384Mi, ephemeral-storage: 128Mi }
   autoscaling:
     enabled: true
     maxReplicas: 6
@@ -90,8 +100,8 @@ api:
     digest: ""
   replicas: 2
   resources:
-    requests: { cpu: 100m, memory: 192Mi }
-    limits: { memory: 512Mi }
+    requests: { cpu: 100m, memory: 192Mi, ephemeral-storage: 64Mi }
+    limits: { memory: 512Mi, ephemeral-storage: 128Mi }
   autoscaling:
     enabled: true
     maxReplicas: 6
@@ -104,8 +114,8 @@ worker:
     digest: ""
   replicas: 2
   resources:
-    requests: { cpu: 50m, memory: 128Mi }
-    limits: { memory: 384Mi }
+    requests: { cpu: 50m, memory: 128Mi, ephemeral-storage: 64Mi }
+    limits: { memory: 384Mi, ephemeral-storage: 128Mi }
 
 notifications:
   image:
@@ -113,9 +123,10 @@ notifications:
     digest: ""
   replicas: 2
   resources:
-    requests: { cpu: 50m, memory: 128Mi }
-    limits: { memory: 384Mi }
-  # Scale on the consumer group's lag with KEDA. More instances than partitions sit idle.
+    requests: { cpu: 50m, memory: 128Mi, ephemeral-storage: 64Mi }
+    limits: { memory: 384Mi, ephemeral-storage: 128Mi }
+  # Scale on the consumer group's lag with KEDA. More instances than partitions sit idle. With SASL on, KEDA reads the
+  # lag as the notifications user, over TLS.
   keda:
     enabled: false
     minReplicas: 2
@@ -123,26 +134,29 @@ notifications:
     lagThreshold: "100"
 
 migrations:
-  # Runs before every install and upgrade, as the schema owner; the release waits for it.
-  activeDeadlineSeconds: 600
+  # Runs before every install and upgrade, as the schema owner; the release waits for it. Run Helm with a --timeout
+  # longer than this (the README uses 10m), so Helm never gives up on a job that is still running and starts another.
+  activeDeadlineSeconds: 300
   resources:
-    requests: { cpu: 100m, memory: 192Mi }
-    limits: { memory: 512Mi }
+    requests: { cpu: 100m, memory: 192Mi, ephemeral-storage: 64Mi }
+    limits: { memory: 512Mi, ephemeral-storage: 128Mi }
 
-# Creates the timeline's monthly partitions ahead of time, as a login that may only run that function.
+# Creates the timeline's monthly partitions ahead of time, as a login that may only run that function. Daily, although
+# monthly would do: the function skips partitions that exist, so a failed night is simply tried again the next one.
 partitionMaintenance:
   enabled: true
-  schedule: "17 2 1 * *"
+  schedule: "17 2 * * *"
   monthsAhead: 12
   image: postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
   resources:
-    requests: { cpu: 10m, memory: 32Mi }
-    limits: { memory: 64Mi }
+    requests: { cpu: 10m, memory: 32Mi, ephemeral-storage: 16Mi }
+    limits: { memory: 64Mi, ephemeral-storage: 64Mi }
 
 networkPolicy:
   enabled: true
-  # Who may reach the gateway's public port, as NetworkPolicy peers (for example the ingress controller's namespace).
-  # Empty allows any source: the load balancer is then the boundary.
+  # Who may reach the gateway's public port, as NetworkPolicy peers. Match what really sends the traffic: an AWS load
+  # balancer with IP targets connects from its own subnets (an ipBlock), an in-cluster proxy from its pods. Empty allows
+  # any source: the load balancer is then the boundary.
   gatewayFrom: []
   # Where the database, Kafka and the collector are, as NetworkPolicy peers (an ipBlock for RDS or MSK, or a pod
   # selector in a test cluster). Empty allows any destination, on those ports only.
@@ -151,7 +165,8 @@ networkPolicy:
   otlpPeers: []
 
 serviceAccount:
-  # For example eks.amazonaws.com/role-arn per service, when a service needs AWS access. None does yet.
+  # Annotations per service account, for example an IAM role for one service only: annotations.api: {...}. Keys are
+  # gateway, api, worker, notifications, migrate and maintenance. None needs AWS access yet.
   annotations: {}
 
 podAnnotations: {}

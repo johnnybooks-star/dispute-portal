@@ -9,6 +9,7 @@ demo:
 
 secrets:
   existingSecret: dispute-portal
+  ownerSecret: dispute-portal-owner
 
 database:
   host: disputes.cluster-abc123.af-south-1.rds.amazonaws.com
@@ -23,7 +24,9 @@ kafka:
     sasl.mechanism: SCRAM-SHA-512
   sasl:
     enabled: true
-    username: dispute-portal
+    users:
+      worker: dispute-portal-worker
+      notifications: dispute-portal-notifications
 
 telemetry:
   otlpEndpoint: http://otel-collector.observability:4317
@@ -55,22 +58,24 @@ notifications:
   keda:
     enabled: true
 
+# The CIDRs are the Terraform network module's subnets (infra/terraform): the load balancer connects from the public
+# subnets, with IP targets, and RDS and MSK live in the data subnets only.
 networkPolicy:
   gatewayFrom:
-    - namespaceSelector:
-        matchLabels:
-          kubernetes.io/metadata.name: gateway-system
+    - ipBlock: { cidr: 10.20.0.0/22 }
   databasePeers:
-    - ipBlock: { cidr: 10.20.0.0/16 }
+    - ipBlock: { cidr: 10.20.240.0/22 }
   kafkaPeers:
-    - ipBlock: { cidr: 10.20.0.0/16 }
+    - ipBlock: { cidr: 10.20.240.0/22 }
   otlpPeers:
     - namespaceSelector:
         matchLabels:
           kubernetes.io/metadata.name: observability
 
 serviceAccount:
-  annotations: {}
+  annotations:
+    api:
+      example.com/owner: disputes
 
 nodeSelector:
   kubernetes.io/os: linux

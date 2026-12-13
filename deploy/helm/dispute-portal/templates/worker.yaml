@@ -6,5 +6,5 @@
 {{ include "dispute-portal.databasePasswordEnv" (dict "root" . "key" .Values.secrets.keys.workerPassword) }}
 - name: ConnectionStrings__Outbox
   value: {{ include "dispute-portal.connectionString" (dict "root" . "user" .Values.database.users.worker) | quote }}
-{{ include "dispute-portal.kafkaEnv" . }}
+{{ include "dispute-portal.kafkaEnv" (dict "root" . "component" "worker") }}
 {{- end -}}

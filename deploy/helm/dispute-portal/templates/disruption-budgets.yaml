@@ -1,4 +1,4 @@
-{{- /* Draining a node never takes the last instance of a service with it. */}}
+{{- /* A drain takes at most one instance of a service at a time, however many there are. */}}
 {{- range $component := list "gateway" "api" "worker" "notifications" }}
 {{- $values := index $.Values $component }}
 {{- if gt (int $values.replicas) 1 }}
@@ -10,7 +10,7 @@ metadata:
   labels:
     {{- include "dispute-portal.labels" (dict "root" $ "component" $component) | nindent 4 }}
 spec:
-  minAvailable: 1
+  maxUnavailable: 1
   selector:
     matchLabels:
       {{- include "dispute-portal.selectorLabels" (dict "root" $ "component" $component) | nindent 6 }}

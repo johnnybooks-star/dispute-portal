@@ -46,4 +46,39 @@ spec:
         consumerGroup: notifications
         topic: disputes.dispute-events.v1
         lagThreshold: {{ .Values.notifications.keda.lagThreshold | quote }}
+        {{- if .Values.kafka.sasl.enabled }}
+        # MSK takes SCRAM over TLS only; KEDA reads the lag as the notifications user.
+        sasl: scram_sha512
+        tls: enable
+      authenticationRef:
+        name: {{ include "dispute-portal.fullname" . }}-notifications-kafka
+        {{- end }}
+{{- if .Values.kafka.sasl.enabled }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: {{ include "dispute-portal.fullname" . }}-notifications-kafka
+  labels:
+    {{- include "dispute-portal.labels" (dict "root" . "component" "notifications") | nindent 4 }}
+spec:
+  secretTargetRef:
+    - parameter: username
+      name: {{ include "dispute-portal.fullname" . }}-notifications-kafka
+      key: username
+    - parameter: password
+      name: {{ include "dispute-portal.secretName" . }}
+      key: {{ .Values.secrets.keys.kafkaNotificationsPassword }}
+---
+# The user name is not secret, but KEDA reads every parameter from a Secret.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "dispute-portal.fullname" . }}-notifications-kafka
+  labels:
+    {{- include "dispute-portal.labels" (dict "root" . "component" "notifications") | nindent 4 }}
+type: Opaque
+stringData:
+  username: {{ required "kafka.sasl.users.notifications is required when SASL is on" .Values.kafka.sasl.users.notifications | quote }}
+{{- end }}
 {{- end }}

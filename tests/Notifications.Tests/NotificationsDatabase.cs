@@ -86,6 +86,24 @@ public sealed class NotificationsDatabase : IAsyncLifetime
     }
 
     /// <summary>Runs SQL as the service's login, or as the owner. Throws <see cref="PostgresException"/> when refused.</summary>
+    /// <summary>An empty database of its own, as the owner, dropped when disposed.</summary>
+    public async Task<(string ConnectionString, IAsyncDisposable Drop)> CreateScratchDatabaseAsync()
+    {
+        var name = $"notifications_scratch_{Guid.NewGuid().ToString("N")[..12]}";
+        await ExecuteAsync(_adminConnectionString, $"CREATE DATABASE {name}");
+        var connectionString = new NpgsqlConnectionStringBuilder(_adminConnectionString) { Database = name }.ConnectionString;
+        return (connectionString, new Dropper(async () =>
+        {
+            NpgsqlConnection.ClearAllPools();
+            await ExecuteAsync(_adminConnectionString, $"DROP DATABASE IF EXISTS {name} WITH (FORCE)");
+        }));
+    }
+
+    private sealed class Dropper(Func<Task> drop) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync() => await drop();
+    }
+
     public Task ExecuteAsync(string sql, bool asOwner = false) => ExecuteAsync(asOwner ? OwnerConnectionString : AppConnectionString, sql);
 
     [SuppressMessage("Security", "CA2100:Review SQL queries for security vulnerabilities",

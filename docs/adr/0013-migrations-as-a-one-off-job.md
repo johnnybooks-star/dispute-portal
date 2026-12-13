@@ -36,6 +36,10 @@ trail. And a failed migration would stop every instance from starting.
 
 ## Consequences
 
+- Two jobs can still overlap (a retried deployment while the last job is stopping). Each run therefore holds a
+  PostgreSQL advisory lock for its whole length, on the connection that migrates, so another waits and then finds
+  nothing to do. EF Core's own lock on the history table was not enough: a test running migrators at once failed in
+  CI with a table created twice. The lock ends with the session, so a job that dies cannot leave it held.
 - Positive: no race between instances; the API cannot change the schema; a failed migration stops the release before
   any instance runs new code against an old schema. CI proves the API is connected as the least-privilege login.
 - Negative: one more step per deployment, and the local database volume must be recreated (`make nuke`) when the

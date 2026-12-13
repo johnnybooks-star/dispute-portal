@@ -107,6 +107,22 @@ public sealed class PostgresDatabase : IAsyncLifetime
     /// <summary>The audit fingerprint the test contexts use, so tests can work out the expected fingerprints.</summary>
     public static AuditFingerprint Fingerprint { get; } = AuditFingerprint.FromHex(FingerprintKeyHex);
 
+    /// <summary>
+    /// An empty database of its own, for a test that must start from nothing, dropped when the result is disposed.
+    /// Its connection string connects as the same owner as the shared database.
+    /// </summary>
+    public async Task<ScratchDatabase> CreateScratchDatabaseAsync()
+    {
+        var name = $"disputes_scratch_{Guid.NewGuid().ToString("N")[..12]}";
+        await ExecuteAsync(_adminConnectionString, $"CREATE DATABASE {name}");
+        var connectionString = new NpgsqlConnectionStringBuilder(_adminConnectionString) { Database = name }.ConnectionString;
+        return new ScratchDatabase(connectionString, async () =>
+        {
+            NpgsqlConnection.ClearAllPools();
+            await ExecuteAsync(_adminConnectionString, $"DROP DATABASE IF EXISTS {name} WITH (FORCE)");
+        });
+    }
+
     /// <summary>A new context, connected as the application (the default) or as the schema owner.</summary>
     public DisputesDbContext CreateContext(bool asOwner = false)
     {
@@ -164,4 +180,12 @@ public sealed class PostgresDatabase : IAsyncLifetime
         await _container.StartAsync();
         return _container.GetConnectionString();
     }
+}
+
+/// <summary>An empty database created for one test.</summary>
+public sealed class ScratchDatabase(string connectionString, Func<Task> drop) : IAsyncDisposable
+{
+    public string ConnectionString { get; } = connectionString;
+
+    public async ValueTask DisposeAsync() => await drop();
 }

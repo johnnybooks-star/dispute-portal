@@ -61,7 +61,7 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 | Agents | Work queue, decisions, approvals; the rules and the queue index exist, the workbench screens do not | Designed |
 | Notifications | A separate service reads the events and records the client's SMS and push message for each change they should hear about, once and only while still true, from templates with the reference and a date only; nothing for hardship; unreadable events to a dead-letter topic ([ADR-0019](docs/adr/0019-notifications-service.md)) | Built (sending simulated) |
 | Notifications | Calling real SMS and push providers, through an outbox with timeouts, retries and a circuit breaker; Valkey cache | Designed |
-| Platform | Helm chart: the four services, migrations as hooks, a monthly partition job, autoscaling, disruption budgets, default-deny network policies, non-root read-only pods; installed on a throwaway kind cluster in CI and proven end to end ([chart](deploy/helm/dispute-portal/README.md), [ADR-0020](docs/adr/0020-kubernetes-with-helm.md)) | Built |
+| Platform | Helm chart: the four services, migrations as hooks, a daily partition job, autoscaling, disruption budgets, default-deny network policies, non-root read-only pods; installed on a throwaway kind cluster in CI and proven end to end ([chart](deploy/helm/dispute-portal/README.md), [ADR-0020](docs/adr/0020-kubernetes-with-helm.md)) | Built |
 | Platform | Argo Rollouts canaries, ExternalSecrets, Terraform for AWS (EKS, RDS, MSK, ElastiCache, S3 Object Lock) | Designed |
 
 **Stack in use:** C# and .NET 10, ASP.NET Core minimal APIs, EF Core 10 with Npgsql, PostgreSQL 18, React 19 with
@@ -107,9 +107,11 @@ make kind                     # or scripts/kind-smoke.sh --keep, to leave the cl
 ```
 
 It builds the images, creates a throwaway kind cluster with the same PostgreSQL and Kafka images as compose, installs
-the chart, lodges a dispute through the gateway, waits for the client's SMS, runs the partition job, checks the
-network policies and upgrades the release. CI runs the same on every pull request. The chart's README lists what a
-real environment must provide first (the Secret, the logins, the topics).
+the chart, lodges a dispute through the gateway, waits for the client's SMS, runs the partition job, checks that the
+management port serves health only and that the network policies hold, and upgrades the release so every service
+rolls. CI runs the same on every pull request. It refuses to touch a kind cluster it did not create. The chart's
+README lists what a real environment must provide first (the Secrets, the logins, the topics and Kafka users), and
+the chart is safe by default: demo mode is off, and it refuses to render an unsafe combination.
 
 ## Test it
 

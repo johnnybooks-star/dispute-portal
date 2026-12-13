@@ -306,6 +306,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # Every shell script in the repository, including the one this job runs next, at warning level and above. (The
+      # demo start script sets each process's secrets inside its own subshell on purpose, which ShellCheck notes as
+      # information only.) ShellCheck comes with the runner.
+      - name: ShellCheck
+        run: |
+          shellcheck --version
+          find scripts deploy -name '*.sh' -print0 | xargs -0 shellcheck --severity=warning
+
       - name: Tool versions
         run: |
           kind version
@@ -327,11 +335,24 @@ jobs:
                   -schema-location default \
                   -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
           done
-          # The chart refuses to render without its Secret, rather than starting services with no credentials.
-          if helm template dispute-portal "$chart" --set database.host=db --set kafka.bootstrapServers=kafka:9092 > /dev/null 2>&1; then
-            echo "The chart rendered without secrets.existingSecret" >&2
-            exit 1
-          fi
+          # The chart refuses unsafe combinations. Each case must fail with its own message, so a case cannot pass
+          # because something else failed first.
+          refuses() {
+            expected="$1"; shift
+            if output=$(helm template dispute-portal "$chart" --values "$chart/ci/production-values.yaml" "$@" 2>&1); then
+              echo "The chart rendered with $*" >&2
+              exit 1
+            fi
+            echo "$output" | grep --quiet --fixed-strings "$expected" || { echo "Wrong refusal for $*: $output" >&2; exit 1; }
+            echo "Refused $*"
+          }
+          refuses "secrets.existingSecret is required" --set secrets.existingSecret=
+          refuses "cannot be combined with gateway.httpRoute.enabled" --set demo.enabled=true
+          refuses "api.image.digest is required outside demo mode" --set api.image.digest=
+          refuses "database.sslMode must be VerifyFull or VerifyCA" --set database.sslMode=Require
+          refuses "gateway.httpRoute.hostnames is required" --set gateway.httpRoute.hostnames=null
+          refuses "kafka.sasl.users.worker is required" --set kafka.sasl.users.worker=
+          refuses "don't meet the specifications of the schema" --set gateway.service.type=LoadBalancer
 
       - name: Install on kind and prove it end to end
         run: scripts/kind-smoke.sh

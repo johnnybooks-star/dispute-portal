@@ -1,0 +1,23 @@
+{{- /*
+Refuses combinations that would be unsafe to deploy. Renders nothing.
+- Demo mode makes every request the fictional demo client: never on a public route.
+- Outside demo mode, every image is pinned by digest (what runs is what was scanned and signed), and the database
+  connection checks the server's certificate.
+- A public route names its host names, so it cannot match every host on the listener.
+*/}}
+{{- if and .Values.demo.enabled .Values.gateway.httpRoute.enabled }}
+{{- fail "demo.enabled makes every request the fictional demo client; it cannot be combined with gateway.httpRoute.enabled" }}
+{{- end }}
+{{- if not .Values.demo.enabled }}
+{{- range $component := list "gateway" "api" "worker" "notifications" }}
+{{- if not (dig "image" "digest" "" (index $.Values $component)) }}
+{{- fail (printf "%s.image.digest is required outside demo mode: production runs images by digest only" $component) }}
+{{- end }}
+{{- end }}
+{{- if not (has .Values.database.sslMode (list "VerifyFull" "VerifyCA")) }}
+{{- fail "database.sslMode must be VerifyFull or VerifyCA outside demo mode" }}
+{{- end }}
+{{- end }}
+{{- if and .Values.gateway.httpRoute.enabled (not .Values.gateway.httpRoute.hostnames) }}
+{{- fail "gateway.httpRoute.hostnames is required: a route without host names matches every host on the listener" }}
+{{- end }}

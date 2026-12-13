@@ -22,11 +22,32 @@ internal static partial class NotificationsPersistence
         var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
         var logger = scope.ServiceProvider.GetRequiredService<ILogger<NotificationsDbContext>>();
 
-        var pending = (await db.Database.GetPendingMigrationsAsync(cancellationToken)).ToList();
-        LogApplying(logger, pending.Count, pending);
-        await db.Database.MigrateAsync(cancellationToken);
-        LogUpToDate(logger);
+        // One migrator at a time, for the whole run, on the connection that migrates; see the disputes migrations
+        // (PersistenceRegistration.MigrateDisputesDatabaseAsync) for why the provider's own lock is not enough.
+        await db.Database.OpenConnectionAsync(cancellationToken);
+        try
+        {
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_lock({MigrationLockKey})", cancellationToken);
+            try
+            {
+                var pending = (await db.Database.GetPendingMigrationsAsync(cancellationToken)).ToList();
+                LogApplying(logger, pending.Count, pending);
+                await db.Database.MigrateAsync(cancellationToken);
+                LogUpToDate(logger);
+            }
+            finally
+            {
+                await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_unlock({MigrationLockKey})", CancellationToken.None);
+            }
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
     }
+
+    // pg_advisory_lock key for "only one notifications migrator at a time": the bytes of "notifies" as a number.
+    private const long MigrationLockKey = 0x6E6F746966696573;
 
     public static void Configure(DbContextOptionsBuilder options, string connectionString) =>
         options

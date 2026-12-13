@@ -51,6 +51,9 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "ownerSecret": {
+          "type": "string"
         }
       },
       "additionalProperties": false
@@ -120,8 +123,17 @@
             "enabled": {
               "type": "boolean"
             },
-            "username": {
-              "type": "string"
+            "users": {
+              "type": "object",
+              "properties": {
+                "worker": {
+                  "type": "string"
+                },
+                "notifications": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
             }
           },
           "additionalProperties": false
@@ -169,10 +181,9 @@
           "properties": {
             "type": {
               "enum": [
-                "ClusterIP",
-                "NodePort",
-                "LoadBalancer"
-              ]
+                "ClusterIP"
+              ],
+              "description": "Only ClusterIP: the gateway is published through the HTTP route, behind the load balancer and its WAF."
             },
             "port": {
               "type": "integer"
@@ -407,7 +418,23 @@
       "type": "object",
       "properties": {
         "annotations": {
-          "type": "object"
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "gateway",
+              "api",
+              "worker",
+              "notifications",
+              "migrate",
+              "maintenance"
+            ]
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
         }
       },
       "additionalProperties": false

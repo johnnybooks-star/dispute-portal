@@ -27,6 +27,31 @@ public sealed class MigrationTests(PostgresDatabase database)
     }
 
     [Fact]
+    public async Task Several_migrators_started_together_on_a_new_database_all_finish_and_apply_everything_once()
+    {
+        // During a deployment an old migration job can still be stopping while the next one starts. Each run holds an
+        // advisory lock, so the others wait and then find nothing left to do. (Without it, CI caught two migrators
+        // creating the same table.)
+        await using var scratch = await database.CreateScratchDatabaseAsync();
+        var migrators = Enumerable.Range(0, 4).Select(async _ =>
+        {
+            await using var services = new ServiceCollection()
+                .AddLogging()
+                .AddDisputesPersistence(scratch.ConnectionString, PostgresDatabase.Fingerprint)
+                .BuildServiceProvider();
+            await services.MigrateDisputesDatabaseAsync(TestContext.Current.CancellationToken);
+        });
+
+        await Task.WhenAll(migrators);
+
+        await using var connection = new NpgsqlConnection(scratch.ConnectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var count = new NpgsqlCommand("SELECT count(*) FROM disputes.ef_migrations_history", connection);
+        ((long)(await count.ExecuteScalarAsync(TestContext.Current.CancellationToken))!)
+            .ShouldBe(typeof(DisputesDbContext).Assembly.GetTypes().Count(t => t.IsSubclassOf(typeof(Microsoft.EntityFrameworkCore.Migrations.Migration))));
+    }
+
+    [Fact]
     public async Task The_migrations_match_the_model()
     {
         // Fails if someone changes an entity or mapping without adding a migration.
