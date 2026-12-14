@@ -109,7 +109,7 @@ Accepted for now, each with its owner and what would close it.
 | The notifications service's record of handled events has no retention path | It is small per event and must outlive the topic's retention | A scheduled delete of records older than the topic keeps events, run through a guarded function as for the outbox |
 | A compromised pod can send data anywhere on the internet (AWS design) | Pods reach the internet through NAT, and the S3 endpoint has no policy; egress filtering is network-account work | AWS Network Firewall or Route 53 DNS Firewall with an allow-list, and an S3 endpoint policy for the buckets in use |
 | Cluster administrators have standing access (AWS design) | Access entries name IAM roles, which may be held all the time | The bank's single sign-on granting those roles for a limited time, with approval |
-| No static code analysis in CI | Lint rules, banned-pattern tests and two blind reviews cover the code today, but nothing scans every change for injection or unsafe data flow | CodeQL for C# and TypeScript on every pull request and weekly, failing on high-severity results |
+| No data-flow analysis in CI | Semgrep checks every change against the project's rules and the public packs, but matches patterns within a file; it does not follow a value from an HTTP request to a query across methods | CodeQL for C# and TypeScript on every pull request and weekly, once the repository is public (free there), failing on high-severity results |
 
 ## Threats for parts not built yet
 

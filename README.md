@@ -263,6 +263,7 @@ Each control links to where it is implemented and how it is proven.
 | Packages come only from nuget.org; npm install scripts are disabled | [`nuget.config`](nuget.config), [`web/.npmrc`](web/.npmrc) | Restore in [CI](.github/workflows/ci.yml); `npm run verify:npm-settings` installs [a package with an install script](web/npm-fixtures/runs-install-script/package.json) and fails if it runs, and checks it does run without `.npmrc` |
 | Reproducible builds | SDK, analyser rules and Node.js pinned; container images pinned by version and digest; central package versions; committed lock files | Locked-mode restore in [CI](.github/workflows/ci.yml); [`ImagePinTests`](tests/Architecture.Tests/ImagePinTests.cs) fails if an image or CI action loses its digest |
 | No secrets in the repository | `.gitignore`, `.env.example` | gitleaks over full history in [CI](.github/workflows/ci.yml), binary verified by a pinned hash |
+| The project's standards hold in every change: time from `TimeProvider`, UUIDv7 IDs, money in whole cents, no SQL built from strings, no weak hashes or predictable randomness; plus the public rule packs for C#, TypeScript, React, Dockerfiles, workflows, Kubernetes (the chart as rendered) and Terraform | [`.semgrep/dispute-portal.yaml`](.semgrep/dispute-portal.yaml) | Semgrep in [CI](.github/workflows/ci.yml), failing on any finding; each project rule has examples that must and must not match, tested first ([`.semgrep/dispute-portal.cs`](.semgrep/dispute-portal.cs)) |
 
 ## Privacy, terms and cookies
 
@@ -285,8 +286,9 @@ storage" promise is checked on every kind of response and in the web app's code.
   in a sandbox account, Argo Rollouts canaries that roll back on error rate, and rotation functions for the
   credentials. Nothing is deployed to a cloud, deliberately: no cloud spend for an assessment.
 - **Open review findings** are tracked, not hidden: the audit table still needs a retention path, which is in the
-  [threat model](docs/threat-model.md)'s residual risks with what closes it, and CI has no static code analysis
-  (CodeQL or Semgrep) yet. The accepted image vulnerability is in [SECURITY.md](SECURITY.md#accepted-risks).
+  [threat model](docs/threat-model.md)'s residual risks with what closes it. CI runs Semgrep, with the project's own
+  rules; CodeQL's data-flow analysis waits on the repository's visibility (GitHub offers it free for public
+  repositories). The accepted image vulnerability is in [SECURITY.md](SECURITY.md#accepted-risks).
 
 ## Decisions and further reading
 

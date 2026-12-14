@@ -1,0 +1,94 @@
+# This project's own rules: the standards in CLAUDE.md and docs/threat-model.md that a reviewer would otherwise have to
+# remember. The public rule packs run beside them in CI; these exist because, tried on planted examples, those packs
+# missed SQL built from strings and a weak hash in C#. Each rule has examples in dispute-portal.cs that must and must
+# not match; `semgrep --test .semgrep` checks them.
+rules:
+  - id: time-from-timeprovider
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Read the time from the injected TimeProvider, not the system clock. Deadlines, SLA dates and audit times must be
+      testable and come from one source (CLAUDE.md: "Time comes from TimeProvider").
+    paths:
+      include: ["/src/"]
+    pattern-either:
+      - pattern: DateTime.Now
+      - pattern: DateTime.UtcNow
+      - pattern: DateTime.Today
+      - pattern: DateTimeOffset.Now
+      - pattern: DateTimeOffset.UtcNow
+
+  - id: ids-are-uuidv7
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Create IDs with Guid.CreateVersion7(). Version 7 IDs are ordered by time, so new rows land at the end of an index
+      instead of at random places in it (CLAUDE.md: "IDs are UUIDv7").
+    paths:
+      include: ["/src/"]
+    pattern: Guid.NewGuid()
+
+  - id: money-is-whole-cents
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Money is a whole number of cents (long, or the Money type). Floating-point and decimal amounts invite rounding
+      that does not match the ledger (CLAUDE.md: "Money is long minor units").
+    paths:
+      include: ["/src/"]
+    patterns:
+      - pattern-either:
+          - pattern: $TYPE $NAME { ... }
+          - pattern: $TYPE $NAME;
+          - pattern: $TYPE $NAME = $VALUE;
+      - metavariable-regex:
+          metavariable: $TYPE
+          regex: ^(double|decimal|float|Double|Decimal|Single)$
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?i).*(amount|cents|balance|price|fee|total|money).*
+
+  - id: sql-from-strings
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      Do not build SQL from strings. Use EF Core's ExecuteSql/FromSql (which take an interpolated string and turn every
+      value into a parameter) or an NpgsqlCommand with parameters. The *Raw methods accept any string, and one
+      concatenated value is an injection.
+    pattern-either:
+      - pattern: $X.ExecuteSqlRaw(...)
+      - pattern: $X.ExecuteSqlRawAsync(...)
+      - pattern: $X.FromSqlRaw(...)
+      - pattern: $X.SqlQueryRaw<$T>(...)
+      - pattern: new NpgsqlCommand($A + $B, ...)
+      - pattern: new NpgsqlCommand($"...", ...)
+      - pattern: '$CMD.CommandText = $A + $B'
+      - pattern: '$CMD.CommandText = $"..."'
+
+  - id: no-weak-hash
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      MD5 and SHA-1 are broken for integrity. Use SHA-256 or HMAC-SHA-256 (the audit fingerprints use HMAC-SHA-256 with
+      a secret key).
+    pattern-either:
+      - pattern: MD5.$METHOD(...)
+      - pattern: SHA1.$METHOD(...)
+      - pattern: System.Security.Cryptography.MD5.$METHOD(...)
+      - pattern: System.Security.Cryptography.SHA1.$METHOD(...)
+      - pattern: new MD5CryptoServiceProvider(...)
+      - pattern: new SHA1Managed(...)
+      - pattern: new HMACMD5(...)
+      - pattern: new HMACSHA1(...)
+
+  - id: no-predictable-random
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      System.Random is predictable. For anything a client or an attacker could see (tokens, references, keys) use
+      RandomNumberGenerator.
+    paths:
+      include: ["/src/"]
+    pattern-either:
+      - pattern: new Random(...)
+      - pattern: Random.Shared

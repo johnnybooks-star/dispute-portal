@@ -1,5 +1,7 @@
 # PostgreSQL and Kafka for the throwaway kind cluster, standing in for RDS and MSK. Same images, pinned by digest, and
-# the same database set-up script as docker compose.
+# the same database set-up script as docker compose. Hardened like the chart's own pods: no root, no privilege
+# escalation, no capabilities, the runtime's default seccomp profile, and a read-only root file system wherever the
+# image allows one.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -12,6 +14,13 @@ spec:
     metadata:
       labels: { app: postgres }
     spec:
+      # The image's own postgres user (70 in the Alpine image); the volumes are made writable for its group.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: postgres
           image: postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411
@@ -34,13 +43,24 @@ spec:
           readinessProbe:
             exec: { command: ["pg_isready", "--username=disputes", "--dbname=disputes"] }
             periodSeconds: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
           volumeMounts:
             - { name: initdb, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
             - { name: data, mountPath: /var/lib/postgresql }
+            # The server's socket and lock file, and the scratch space psql and the entrypoint use.
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: tmp, mountPath: /tmp }
       volumes:
         - name: initdb
           configMap: { name: postgres-initdb, defaultMode: 0555 }
         - name: data
+          emptyDir: {}
+        - name: run
+          emptyDir: {}
+        - name: tmp
           emptyDir: {}
 ---
 apiVersion: v1
@@ -66,9 +86,22 @@ spec:
     spec:
       # Without this, Kubernetes adds KAFKA_PORT and friends for the kafka service, which the image reads as settings.
       enableServiceLinks: false
+      # The image's own appuser.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
       containers:
-        - name: kafka
+        # The image writes the configuration it builds from the settings below into its own install folder, so its root
+        # file system stays writable. This stands in for MSK only, on a throwaway test cluster.
+        - name: kafka # nosemgrep: yaml.kubernetes.security.writable-filesystem-container.writable-filesystem-container
           image: apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities: { drop: ["ALL"] }
           env:
             - { name: KAFKA_NODE_ID, value: "1" }
             - { name: KAFKA_PROCESS_ROLES, value: "broker,controller" }
@@ -108,9 +141,21 @@ spec:
   template:
     spec:
       restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: topics
           image: apache/kafka:4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            # The JVM's scratch files.
+            - { name: tmp, mountPath: /tmp }
           command:
             - /bin/sh
             - -ec
@@ -118,3 +163,6 @@ spec:
               topics() { /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --replication-factor 1 "$@"; }
               topics --topic disputes.dispute-events.v1 --partitions 3 --config retention.ms=604800000
               topics --topic disputes.dispute-events.v1.notifications-dlq --partitions 1 --config retention.ms=604800000
+      volumes:
+        - name: tmp
+          emptyDir: {}

@@ -427,6 +427,44 @@ jobs:
           fi
           echo "Only ephemeral values and write-only arguments"
 
+  # Static analysis with Semgrep: this project's own rules (.semgrep, tested first, so a rule that stops matching fails
+  # the build) and the public rule packs for every language and format in the repository. The Helm chart is scanned
+  # as Kubernetes renders it, in both shapes, since its templates are not YAML until then. Any finding fails the job.
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Semgrep
+        run: pipx install semgrep==1.189.0
+
+      - name: The project's rules still catch what they should
+        run: semgrep --test --metrics=off --config .semgrep/dispute-portal.yaml .semgrep/dispute-portal.cs
+
+      - name: Code, containers, workflows, Kubernetes and Terraform
+        run: |
+          semgrep scan --metrics=off --error \
+            --config .semgrep/dispute-portal.yaml \
+            --config p/csharp --config p/typescript --config p/react --config p/dockerfile --config p/secrets \
+            --config p/github-actions --config p/kubernetes --config p/terraform \
+            --exclude .semgrep --exclude web/node_modules --exclude bin --exclude obj --exclude .terraform \
+            --exclude deploy/helm/dispute-portal/templates \
+            .
+
+      - name: The Helm chart, as rendered
+        run: |
+          mkdir -p "$RUNNER_TEMP/rendered"
+          chart=deploy/helm/dispute-portal
+          helm template dispute-portal "$chart" --namespace disputes --values "$chart/ci/production-values.yaml" \
+            > "$RUNNER_TEMP/rendered/production.yaml"
+          helm template dispute-portal "$chart" --namespace disputes --values deploy/kind/values.yaml \
+            > "$RUNNER_TEMP/rendered/kind.yaml"
+          semgrep scan --metrics=off --error --config p/kubernetes "$RUNNER_TEMP/rendered"
+
   # The recruiter's command: docker build, then docker run, with nothing else. Proves the default target starts the
   # whole portal on its own and serves the client flow.
   demo:
@@ -438,8 +476,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # Workflow values reach the shell through the environment, never pasted into the script.
       - name: docker build
-        run: docker build --build-arg SOURCE_REVISION="${{ github.sha }}" -t dispute-portal .
+        env:
+          SOURCE_REVISION: ${{ github.sha }}
+        run: docker build --build-arg SOURCE_REVISION="$SOURCE_REVISION" -t dispute-portal .
 
       - name: docker run
         run: docker run --detach --name demo -p 127.0.0.1:8080:8080 dispute-portal
