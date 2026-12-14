@@ -285,6 +285,11 @@ jobs:
           ' || { docker compose logs notifications >&2; exit 1; }
           test "$(docker compose ps --quiet notifications | wc -l)" = "2"
 
+      # The client's journey under load, against the service level objectives (docs/slo.md): p95 reads under 300 ms,
+      # lodging under 500 ms, no 5xx, every retried lodging answered with the original dispute. The same as make load.
+      - name: The stack meets its service level objectives under load
+        run: make load
+
       # The .NET console logger marks errors "fail:" and "crit:"; the runtime prints "Error:" when it cannot load a
       # native library. None should appear after a normal start and the checks above.
       - name: No service logged an error

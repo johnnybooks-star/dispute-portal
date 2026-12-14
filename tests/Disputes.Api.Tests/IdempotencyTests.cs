@@ -178,6 +178,25 @@ public sealed class IdempotencyTests(PostgresDatabase database) : IAsyncLifetime
         (await OpenDisputesOnTheTransactionAsync(_api.ClientFor(DemoClient))).ShouldBe(0);
     }
 
+    [Fact]
+    public async Task A_retry_gets_exactly_what_the_first_attempt_returned_and_what_a_later_read_returns()
+    {
+        // A client may compare or cache what it was given. The first answer is built from the new dispute in memory and
+        // a retry or a read from what was saved, so every time must be written the same way: in UTC, to the
+        // microsecond the database keeps. (The load test found the first answer at +02:00 with a tenth of a
+        // microsecond more than the retry.)
+        var client = _api.ClientFor(DemoClient);
+        var key = NewKey();
+
+        var first = await LodgeAsync(client, key, "The ATM gave me no cash.");
+        var retry = await LodgeAsync(client, key, "The ATM gave me no cash.");
+        var read = await client.GetFromJsonAsync<JsonElement>(new Uri($"/api/v1/disputes/{first.Id}", UriKind.Relative), Token);
+
+        retry.Json.GetRawText().ShouldBe(first.Json.GetRawText());
+        read.GetProperty("summary").GetRawText().ShouldBe(first.Json.GetProperty("summary").GetRawText());
+        first.Json.GetProperty("summary").GetProperty("createdAt").GetString().ShouldEndWith("+00:00");
+    }
+
     private static string NewKey() => Guid.NewGuid().ToString();
 
     /// <summary>Wraps the registered dispute store so every save waits at <paramref name="gate"/> first.</summary>
