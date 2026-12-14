@@ -37,6 +37,7 @@ The first release: a client can view their transactions, dispute one, follow it 
   run a program or turn off the broker certificate name check.
 - The migrations refuse a system role that already owns or holds anything outside its own schema, including default
   privileges and the right to create schemas, so a role left behind on a shared server cannot keep old rights.
+- A CycloneDX bill of materials for every image, kept with each CI run, and checked to list what its service uses.
 - Semgrep in CI: the project's own rules (time from TimeProvider, UUIDv7 IDs, money in cents, no SQL from strings,
   no weak hashes or predictable randomness), each tested against examples, and the public packs for every language
   and format here, including the Helm chart as rendered. Tried on planted examples, the public C# packs alone missed
