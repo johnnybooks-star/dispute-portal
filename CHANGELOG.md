@@ -37,6 +37,11 @@ The first release: a client can view their transactions, dispute one, follow it 
   run a program or turn off the broker certificate name check.
 - The migrations refuse a system role that already owns or holds anything outside its own schema, including default
   privileges and the right to create schemas, so a role left behind on a shared server cannot keep old rights.
+- Semgrep in CI: the project's own rules (time from TimeProvider, UUIDv7 IDs, money in cents, no SQL from strings,
+  no weak hashes or predictable randomness), each tested against examples, and the public packs for every language
+  and format here, including the Helm chart as rendered. Tried on planted examples, the public C# packs alone missed
+  SQL built from strings and MD5, which is why the project's rules exist. The kind test's PostgreSQL, Kafka and topic
+  job now run without root, as the chart's pods do.
 - Terraform for AWS in Cape Town (VPC, EKS, RDS for PostgreSQL 18, MSK, ECR, WAF, KMS, Secrets Manager), validated,
   linted and scanned in CI and not applied. Credentials never enter Terraform state. Writing the RDS bootstrap found
   that the migrations failed without a superuser, which RDS does not have: the bootstrap now sets the owner up so
