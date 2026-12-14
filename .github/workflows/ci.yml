@@ -136,6 +136,35 @@ jobs:
               image --ignorefile /trivyignore.yaml --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 --no-progress "$image"
           done
 
+      # What is inside each image, as a CycloneDX software bill of materials, kept with the build: when a vulnerability
+      # is announced later, what shipped can be checked without rebuilding anything. Each must list a package its
+      # service really uses, so an empty or partial bill fails here rather than passing unread.
+      - name: Software bill of materials for each image
+        run: |
+          mkdir -p sbom
+          for image in dispute-portal-api dispute-portal-gateway dispute-portal-worker dispute-portal-notifications; do
+            docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock --volume "$PWD/sbom:/sbom" \
+              aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+              image --format cyclonedx --output "/sbom/$image.cdx.json" --no-progress "$image"
+          done
+          lists() {
+            jq --exit-status --arg name "$2" 'any(.components[]?; .name == $name)' "sbom/$1.cdx.json" > /dev/null \
+              || { echo "The bill for $1 does not list $2" >&2; exit 1; }
+            echo "$1 lists $2 ($(jq '.components | length' "sbom/$1.cdx.json") components)"
+          }
+          lists dispute-portal-api Npgsql
+          lists dispute-portal-gateway Yarp.ReverseProxy
+          lists dispute-portal-worker Confluent.Kafka
+          lists dispute-portal-notifications Confluent.Kafka
+
+      - name: Keep the bills of materials with the build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ github.sha }}
+          path: sbom/
+          retention-days: 90
+          if-no-files-found: error
+
       # A setuid or setgid program is how a local flaw becomes a privilege escalation. The accepted glibc risk in
       # SECURITY.md relies on there being none, so the images are checked file by file.
       - name: Images contain no setuid or setgid files
