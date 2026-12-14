@@ -17,6 +17,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults("disputes-api");
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new UtcMicrosecondTimes()));
 
 // The version is part of the URL (/api/v1/...), so clients can see which contract they call and move between versions
 // on their own schedule.

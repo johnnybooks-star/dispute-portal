@@ -53,6 +53,8 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 | Front end | React 19 and TypeScript, mobile first, design tokens, accessible forms, security and privacy lint rules, browser tests with an accessibility scan | Built |
 | Gateway | YARP routing, security headers, trace boundary, the client's identity set by the gateway only, forwarding headers from callers removed, health on an unpublished management port | Built |
 | Observability | OpenTelemetry traces, metrics and logs to Grafana in the compose stack | Built |
+| Observability | Service level objectives for the client's requests, event freshness and messages ([docs/slo.md](docs/slo.md)), with a k6 load test of the client's journey that fails when the latency or error objectives are missed (`make load`, in CI) | Built |
+| Observability | Burn-rate alerts on the objectives, and provisioned Grafana dashboards | Designed |
 | Delivery | Production images per service (chiseled, non-root), compose stack, the one-command demo image, CI with tests, image scans and secret scanning, rerun weekly | Built and configured |
 | Sign-in | OIDC with a backend-for-frontend in the gateway; the demo signs everyone in as one fictional client ([ADR-0017](docs/adr/0017-demo-identity-simulated-core-banking-and-demo-image.md)) | Designed |
 | Abuse controls | Rate limits per client on the gateway: 30 changes and 300 reads a minute; an Idempotency-Key on lodging, so a retry after a lost response gets the same dispute ([ADR-0018](docs/adr/0018-idempotent-lodging.md)) | Built |
@@ -136,6 +138,11 @@ python3 tests/BuildingBlocks.Tests/Auditing/verify-audit-vectors.py   # the audi
 (Playwright, at phone size, with an axe accessibility scan of every screen against WCAG 2.2 A and AA). Without Docker,
 the database tests can use an existing PostgreSQL: set `TEST_POSTGRES_CONNECTION` to an administrator connection string. Each run creates its own database and login, and
 removes both afterwards.
+
+`make load`, with the stack running (`make up`), drives it with a client's journey for a minute and fails if the
+[service level objectives](docs/slo.md) are missed: reads under 300 ms and lodging under 500 ms at the 95th
+percentile, no server errors, and every retried lodging answered with the original dispute. CI runs it on every
+change.
 
 | Tests | What they prove |
 |---|---|

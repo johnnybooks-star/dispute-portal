@@ -37,6 +37,10 @@ The first release: a client can view their transactions, dispute one, follow it 
   run a program or turn off the broker certificate name check.
 - The migrations refuse a system role that already owns or holds anything outside its own schema, including default
   privileges and the right to create schemas, so a role left behind on a shared server cannot keep old rights.
+- Service level objectives (docs/slo.md) and a k6 load test of the client's journey against them (`make load`, run in
+  CI). Its first run found that a retried lodging returned the same dispute with its times written differently (the
+  first answer at +02:00 and a tenth of a microsecond finer); every time in a response is now UTC to the microsecond,
+  so a retry and a later read return exactly what the first answer did.
 - A CycloneDX bill of materials for every image, kept with each CI run, and checked to list what its service uses.
 - Semgrep in CI: the project's own rules (time from TimeProvider, UUIDv7 IDs, money in cents, no SQL from strings,
   no weak hashes or predictable randomness), each tested against examples, and the public packs for every language

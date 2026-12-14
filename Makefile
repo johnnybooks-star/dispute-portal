@@ -3,6 +3,9 @@
 .DEFAULT_GOAL := help
 .PHONY: help up down nuke logs test e2e kind
 
+# k6 for the load test, pinned by digest like every other image.
+K6_IMAGE := grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
+
 help: ## List the available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-6s %s\n", $$1, $$2}'
 
@@ -37,6 +40,12 @@ e2e: ## Run the browser tests against a fresh single-container demo on port 8081
 	npm --prefix web ci --ignore-scripts
 	npx --prefix web playwright install chromium
 	E2E_BASE_URL=http://localhost:8081 npm --prefix web run e2e; status=$$?; docker rm --force dispute-portal-e2e > /dev/null; exit $$status
+
+load: .env ## Drive the running stack with the client's journey and check it against the SLOs (docs/slo.md)
+	GATEWAY_READS_PER_MINUTE=1000000 GATEWAY_CHANGES_PER_MINUTE=1000000 docker compose up --detach --wait gateway
+	docker run --rm --network host --volume "$(CURDIR)/ops/load:/load:ro" --env BASE_URL=http://localhost:8080 \
+		$(K6_IMAGE) run --quiet /load/client-journey.js; status=$$?; \
+		docker compose up --detach --wait gateway; exit $$status
 
 kind: ## Install the Helm chart on a throwaway kind cluster and prove it end to end
 	scripts/kind-smoke.sh

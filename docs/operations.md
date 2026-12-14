@@ -4,6 +4,8 @@ How to release, roll back, back up, restore and look after the Dispute Portal. C
 stack; the same steps apply to a managed PostgreSQL and a container platform. Nothing is deployed for the
 assessment, so the production parts (scheduling, alerting, a secrets manager) are named, not configured.
 
+The targets these runbooks protect, and how they are measured, are in [SLOs](slo.md).
+
 ## Releasing
 
 1. CI builds and tests every pull request; `main` is released only when CI is green.

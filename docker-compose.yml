@@ -42,6 +42,10 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
       # Until sign-in exists, everyone is the fictional demo client. See src/Gateway/DemoIdentity.cs.
       DemoIdentity__CustomerId: 0193f1a2-5a1e-7000-8000-00000000d001
+      # Each client's allowance. Only the load test raises them (make load), because all its requests come from the one
+      # demo client; see docs/slo.md.
+      RateLimits__ReadsPerMinute: ${GATEWAY_READS_PER_MINUTE:-300}
+      RateLimits__ChangesPerMinute: ${GATEWAY_CHANGES_PER_MINUTE:-30}
     # The gateway only needs the API process to be running. It keeps serving the web app even while the API is down.
     depends_on:
       api:
