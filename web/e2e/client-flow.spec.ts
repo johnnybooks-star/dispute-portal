@@ -155,3 +155,40 @@ test('words that fit another reason better get a kind suggestion, and the client
   await expect(page.getByLabel("I cancelled, but I'm still being charged")).toBeChecked()
   await expect(page.getByText('Does this reason fit?')).toBeHidden()
 })
+
+test('a declined dispute offers the appeal date instead of a resolution promise', async ({ page }) => {
+  await page.goto('/#/disputes/active')
+  await page.getByRole('link', { name: /Coastal Airlines/ }).click()
+  await expect(page.getByText('If you\'d like us to look again, you can appeal until', { exact: false })).toBeVisible()
+  await expect(page.getByText("We'll resolve this by")).toBeHidden()
+  await expect(page.getByRole('heading', { name: 'Ask us to look again' })).toBeVisible()
+  await expectNoAccessibilityViolations(page)
+})
+
+test('an answer being typed survives the dispute changing underneath it', async ({ page }) => {
+  await page.goto('/#/disputes/active')
+  await page.getByRole('link', { name: /Kasi Gym/ }).click()
+  await expect(page.getByText('Could you tell us the date you cancelled', { exact: false }).first()).toBeVisible()
+
+  const answer = 'I cancelled on 3 October by email to the branch manager.'
+  await page.getByLabel('Your answer').fill(answer)
+
+  // The first send finds the dispute changed (as if a consultant updated it at that moment); the page reloads the
+  // latest version and the client's text must still be there.
+  let refused = false
+  await page.route('**/answer', async (route) => {
+    if (refused) return route.continue()
+    refused = true
+    return route.fulfill({
+      status: 412,
+      contentType: 'application/problem+json',
+      body: JSON.stringify({ title: 'Your dispute was updated', detail: 'Please check it and try again.', status: 412 }),
+    })
+  })
+  await page.getByRole('button', { name: 'Send answer' }).click()
+  await expect(page.getByText('Please check it and try again.')).toBeVisible()
+  await expect(page.getByLabel('Your answer')).toHaveValue(answer)
+
+  await page.getByRole('button', { name: 'Send answer' }).click()
+  await expect(page.getByText('Thank you for your answer')).toBeVisible()
+})

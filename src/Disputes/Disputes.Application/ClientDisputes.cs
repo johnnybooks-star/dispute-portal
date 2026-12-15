@@ -71,10 +71,12 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
     public async Task<ReasonSuggestion?> CheckReasonAsync(
         Guid customerId, string transactionId, DisputeReason reason, string? description, CancellationToken cancellationToken)
     {
-        var transaction = await coreBanking.FindTransactionAsync(customerId, transactionId, cancellationToken)
+        var transaction = (IsPlausibleTransactionId(transactionId)
+                ? await coreBanking.FindTransactionAsync(customerId, transactionId, cancellationToken)
+                : null)
             ?? throw new NotFoundException("We couldn't find that transaction on your accounts.");
 
-        return ReasonCheck.Suggest(reason, description, policy.ReasonsFor(transaction.Channel));
+        return ReasonCheck.Suggest(reason, description, policy, transaction.Channel);
     }
 
     /// <summary>The client's transactions, each with whether it can be disputed and, if not, why.</summary>
@@ -162,7 +164,9 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
     {
         var now = clock.GetUtcNow();
 
-        var transaction = await coreBanking.FindTransactionAsync(customerId, command.TransactionId, cancellationToken)
+        var transaction = (IsPlausibleTransactionId(command.TransactionId)
+                ? await coreBanking.FindTransactionAsync(customerId, command.TransactionId, cancellationToken)
+                : null)
             ?? throw new NotFoundException("We couldn't find that transaction on your accounts.");
 
         var open = (await store.ListOpenAsync(customerId, cancellationToken))
@@ -285,6 +289,13 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
             .Where(d => d.Status == DisputeStatus.Closed || d.DeclinedAt is not null)
             .GroupBy(d => d.TransactionId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+
+    /// <summary>
+    /// Core banking ids are short codes. Anything longer, or with characters an id never has, can't be one of the
+    /// client's transactions, so it is treated as not found without being sent on to core banking.
+    /// </summary>
+    private static bool IsPlausibleTransactionId(string? transactionId) =>
+        transactionId is { Length: > 0 and <= 64 } && transactionId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     private RuleViolation AlreadyDecided(Dispute earlier) => earlier.Outcome is DisputeOutcome.Refunded or DisputeOutcome.Reversed
         ? new(AlreadyDecidedCode, $"This transaction was already resolved in your favour ({earlier.Reference}).")

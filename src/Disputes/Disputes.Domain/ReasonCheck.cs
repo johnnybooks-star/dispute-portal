@@ -12,55 +12,70 @@ public sealed record ReasonSuggestion(DisputeReason Reason, string Message);
 /// point elsewhere: "I cancelled this subscription" under "I didn't make or authorise this payment", for example.
 /// </summary>
 /// <remarks>
-/// It works from a short list of plain phrases per reason, so every suggestion can be explained and tested, and the
-/// client's words never leave the bank. It only suggests: it never blocks a dispute, the client can keep their
-/// choice, and the consultant still decides. It stays quiet when the words also fit the chosen reason, when two
-/// reasons are equally likely, and when the better reason doesn't apply to the transaction.
+/// <para>
+/// It works from a short list of plain phrases per reason, matched as whole words, so every suggestion can be
+/// explained and tested, and the client's words never leave the bank. A phrase straight after "not", "never",
+/// "didn't" and similar is ignored, so "I didn't cancel" is not read as a cancellation.
+/// </para>
+/// <para>
+/// It only suggests: it never blocks a dispute, the client can keep their choice, and the consultant still decides.
+/// It stays quiet when the words also fit the chosen reason, when two reasons are equally likely, when the better
+/// reason doesn't apply to the transaction, and when it would return less money than the client's choice: nudging
+/// a fraud victim to "tricked into paying" would cost them the provisional credit, and that call is the consultant's.
+/// </para>
 /// </remarks>
 public static partial class ReasonCheck
 {
-    // Phrases are matched against the description in lower case, with apostrophes removed and spaces collapsed, so
-    // "Don't", "don’t" and "dont" all read the same.
+    // Each phrase is a run of whole words; a word ending in * also matches longer words that start with it.
+    // Phrases are written in lower case without apostrophes, the way the description is normalised.
     private static readonly (DisputeReason Reason, string[] Phrases)[] Signals =
     [
         (DisputeReason.CancelledRecurringStillCharged,
-            ["cancel", "unsubscrib", "stopped my subscription", "ended my subscription", "still being charged", "still charging"]),
+            ["i cancel*", "ive cancel*", "i have cancel*", "i had cancel*", "i already cancel*", "unsubscrib*",
+                "cancelled my subscription", "cancelled my membership", "cancelled the subscription", "still being charged",
+                "still charging", "still charged"]),
         (DisputeReason.DuplicateCharge,
-            ["twice", "double", "duplicate", "two times", "charged two", "went through two", "same payment again"]),
+            ["twice", "double charged", "charged double", "duplicate*", "two times", "charged two", "debited twice"]),
         (DisputeReason.GoodsOrServicesNotReceived,
             ["never arrived", "not arrived", "didnt arrive", "did not arrive", "never received", "not delivered",
-                "never delivered", "didnt receive", "did not receive", "never got my order", "service was never"]),
+                "never delivered", "didnt receive", "did not receive", "never got my order", "never came", "nothing arrived"]),
         (DisputeReason.IncorrectAmount,
-            ["wrong amount", "overcharged", "over charged", "charged more", "too much", "instead of"]),
+            ["wrong amount", "overcharged", "over charged", "charged more than", "charged me more", "instead of"]),
         (DisputeReason.CashNotDispensed,
             ["no cash", "no money came out", "cash didnt", "cash did not", "didnt dispense", "did not dispense",
                 "not dispensed", "didnt give me my cash", "did not give me my cash"]),
         (DisputeReason.AuthorisedPaymentScam,
-            ["scam", "tricked", "pretend", "impersonat", "fake bank", "fake account", "conned"]),
+            ["scam*", "tricked", "pretend*", "impersonat*", "fake bank", "fake account", "conned"]),
         (DisputeReason.UnauthorisedOrFraud,
             ["dont recognise", "do not recognise", "dont recognize", "do not recognize", "didnt make", "did not make",
-                "not me", "stolen", "lost my card", "someone used", "never made", "wasnt me", "was not me"]),
+                "wasnt me", "was not me", "stolen", "lost my card", "someone used", "never made", "never authorised",
+                "didnt authorise", "did not authorise", "not authorised"]),
     ];
+
+    // Words that turn the phrase after them around: "didn't cancel", "never unsubscribed".
+    private static readonly HashSet<string> Negations =
+        new(StringComparer.Ordinal) { "not", "never", "no", "didnt", "dont", "doesnt", "havent", "hasnt", "wasnt", "werent" };
 
     /// <summary>
     /// A better-fitting reason for the client's words, or null when their choice fits, nothing clearly points
-    /// elsewhere, or the better reason doesn't apply to this transaction.
+    /// elsewhere, or the better reason doesn't apply or would return less money.
     /// </summary>
     /// <param name="chosen">The reason the client chose.</param>
     /// <param name="description">What the client wrote.</param>
-    /// <param name="allowed">The reasons that apply to the transaction, from <see cref="DisputePolicy.ReasonsFor"/>.</param>
-    public static ReasonSuggestion? Suggest(DisputeReason chosen, string? description, IReadOnlyCollection<DisputeReason> allowed)
+    /// <param name="policy">The rules: which reasons apply to the channel, and how much each returns meanwhile.</param>
+    /// <param name="channel">How the disputed money moved.</param>
+    public static ReasonSuggestion? Suggest(DisputeReason chosen, string? description, DisputePolicy policy, TransactionChannel channel)
     {
-        ArgumentNullException.ThrowIfNull(allowed);
-        // Text longer than a dispute allows can never be lodged, so it isn't read: the check can't be made to spend
-        // time on an oversized body.
+        ArgumentNullException.ThrowIfNull(policy);
+
+        // Text longer than a dispute allows can never be lodged, so it isn't read.
         if (string.IsNullOrWhiteSpace(description) || description.Length > Dispute.MaxDescriptionLength)
         {
             return null;
         }
 
-        var text = Normalise(description);
-        var scores = Signals.ToDictionary(s => s.Reason, s => s.Phrases.Count(p => text.Contains(p, StringComparison.Ordinal)));
+        var words = Words(description);
+        var scores = Signals.ToDictionary(s => s.Reason, s => s.Phrases.Count(p => Mentions(words, p)));
 
         // The client's own choice wins whenever their words fit it at all.
         if (scores[chosen] > 0)
@@ -68,7 +83,12 @@ public static partial class ReasonCheck
             return null;
         }
 
-        var best = scores.Where(s => s.Value > 0 && allowed.Contains(s.Key)).OrderByDescending(s => s.Value).ToList();
+        var allowed = policy.ReasonsFor(channel);
+        var credit = policy.RuleFor(chosen).ProvisionalCredit;
+        var best = scores
+            .Where(s => s.Value > 0 && allowed.Contains(s.Key) && policy.RuleFor(s.Key).ProvisionalCredit >= credit)
+            .OrderByDescending(s => s.Value)
+            .ToList();
         if (best.Count == 0 || (best.Count > 1 && best[0].Value == best[1].Value))
         {
             return null;
@@ -80,10 +100,37 @@ public static partial class ReasonCheck
             + "closest reason helps us check the right records. If your choice is right, you can keep it.");
     }
 
-    private static string Normalise(string description) =>
-        Spaces().Replace(description.ToLowerInvariant().Replace("'", string.Empty, StringComparison.Ordinal)
-            .Replace("’", string.Empty, StringComparison.Ordinal), " ").Trim();
+    /// <summary>Whether the words contain the phrase, not straight after a negation.</summary>
+    private static bool Mentions(string[] words, string phrase)
+    {
+        var parts = phrase.Split(' ');
+        for (var start = 0; start + parts.Length <= words.Length; start++)
+        {
+            var matches = true;
+            for (var k = 0; k < parts.Length && matches; k++)
+            {
+                var part = parts[k];
+                var word = words[start + k];
+                matches = part.EndsWith('*') ? word.StartsWith(part[..^1], StringComparison.Ordinal) : word == part;
+            }
 
-    [GeneratedRegex(@"\s+")]
-    private static partial Regex Spaces();
+            var negated = start > 0 && Negations.Contains(words[start - 1]);
+            if (matches && !negated)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Lower-case words, with apostrophes removed so "don't", "don’t" and "dont" read the same.</summary>
+    private static string[] Words(string description) =>
+        NotWordCharacters().Split(description.ToLowerInvariant().Replace("'", string.Empty, StringComparison.Ordinal)
+                .Replace("’", string.Empty, StringComparison.Ordinal))
+            .Where(w => w.Length > 0)
+            .ToArray();
+
+    [GeneratedRegex(@"[^\p{L}\p{N}]+")]
+    private static partial Regex NotWordCharacters();
 }

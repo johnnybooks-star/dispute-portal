@@ -21,7 +21,7 @@ internal static class CustomerEndpoints
         var v1 = app.NewVersionedApi("Customer")
             .MapGroup("/api/v{version:apiVersion}")
             .HasApiVersion(1.0)
-            .AddEndpointFilter<CustomerIdentity>();
+            .RequireCustomerIdentity();
 
         v1.MapGet("/me", GetProfileAsync).WithName("GetProfile");
         v1.MapGet("/transactions", ListTransactionsAsync).WithName("ListTransactions");
@@ -195,6 +195,20 @@ internal static class CustomerEndpoints
             "Send the dispute's ETag in an If-Match header, so a change is never made to a version you haven't seen.",
             StatusCodes.Status428PreconditionRequired);
     }
+}
+
+/// <summary>
+/// Marks an endpoint as protected by <see cref="CustomerIdentity"/>. Added together with the filter by
+/// <see cref="CustomerIdentityExtensions.RequireCustomerIdentity"/>, so a test can prove every API endpoint is either
+/// protected or marked public on purpose.
+/// </summary>
+public sealed class CustomerIdentityRequired;
+
+internal static class CustomerIdentityExtensions
+{
+    /// <summary>Requires the signed-in client on every endpoint in the group, and says so in the endpoint metadata.</summary>
+    public static RouteGroupBuilder RequireCustomerIdentity(this RouteGroupBuilder group) =>
+        group.AddEndpointFilter<CustomerIdentity>().WithMetadata(new CustomerIdentityRequired());
 }
 
 /// <summary>

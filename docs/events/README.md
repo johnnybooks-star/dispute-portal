@@ -23,6 +23,7 @@ Every change to a dispute is published as an event, for notifications, reporting
 | `clientTitle` | The wording the client sees for this event on their own timeline in the app |
 | `channel` | How the client was in touch: `Online`, `Chat`, `CallCentre`, `Branch`, or `Workbench` and `Automated` for staff and system steps |
 | `occurredAt` | When it happened, in UTC |
+| `answerDueAt` | While the bank waits for the client's answer, when it is due, in UTC; otherwise null. Optional: added after the first release, so older messages leave it out |
 
 ## Event types
 
