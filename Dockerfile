@@ -66,7 +66,7 @@ RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages \
         -p:SourceRevisionId="${SOURCE_REVISION}" -o /out/notifications
 
 # ---------- Runtime ----------
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled@sha256:9e059a0402d856ee78236d1bd450013898c0f41f6dd4337dd3eb9d03ba1279d7 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled@sha256:b0d2fb5222beaf8dd6501192a8cafbef42a04fcfcc72602ecd4c4e756aacc2fb AS runtime
 ARG SOURCE_REVISION=""
 LABEL org.opencontainers.image.source="https://github.com/johnnybooks-star/dispute-portal" \
       org.opencontainers.image.revision="${SOURCE_REVISION}"
