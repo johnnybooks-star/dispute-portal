@@ -180,6 +180,24 @@ public sealed class ClientCommitmentTests
         dispute.Events[^1].Data["nextSteps"].ShouldContain(Policy.Options.Ombud.Website);
     }
 
+    [Fact]
+    public void Closing_after_a_final_decision_does_not_repeat_the_decision_s_apology()
+    {
+        // The closure follows the decline on the same timeline. Repeating the apology word for word reads as copied
+        // text, so the closure says the case is closed and keeps the ombud's details.
+        var dispute = InStatus(DisputeStatus.Appealed);
+        dispute.Claim(AgentSipho, Later);
+        dispute.Decline(AgentSipho, Explanation, Policy, Later.AddHours(1));
+        dispute.CloseAfterAppealWindow(Policy, Later.AddHours(2));
+
+        var decision = dispute.Events[^2].Data["nextSteps"];
+        var closure = dispute.Events[^1].Data["nextSteps"];
+        closure.ShouldNotBe(decision);
+        closure.ShouldNotContain("sorry", Case.Insensitive);
+        closure.ShouldContain(Policy.Options.Ombud.Name);
+        closure.ShouldContain(Policy.Options.Ombud.Phone);
+    }
+
     // One case across every channel.
 
     [Fact]
