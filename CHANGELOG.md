@@ -74,7 +74,9 @@ The first release: a client can view their transactions, dispute one, follow it 
 - Client wording is kinder throughout: timeline headings, status labels, decisions and their next steps, rule and
   error messages, the demo case texts and the SMS and push templates. Bad news opens with an apology and ends with the
   client's options, answers are thanked, and no SMS says "declined". Field names in length errors are now plain words
-  ("your answer") instead of names from the code.
+  ("your answer") instead of names from the code. Closing a dispute after a final decision no longer repeats the decision's
+  apology word for word; it says the case is closed and keeps the ombud's details. The README screenshots show the
+  new wording.
 
 ### Security
 
