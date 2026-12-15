@@ -54,9 +54,10 @@ public sealed class AuditTrailTests(PostgresDatabase database)
     [Fact]
     public async Task Every_kind_of_free_text_is_fingerprinted_in_the_audit_trail()
     {
-        // A question, an answer, the reason a date moved, a decline explanation and what was considered, and appeal
-        // grounds: every key the domain marks as free text.
+        // What the automatic checks found, a question, an answer, the reason a date moved, a decline explanation and
+        // what was considered, and appeal grounds: every key the domain marks as free text.
         var dispute = await LodgeAsync();
+        await ChangeAsync(dispute.Id, d => d.RecordAutomaticChecks("We found another payment to Ubuntu Coffee Co.", Now));
         await ChangeAsync(dispute.Id, d => d.Claim(AgentLerato, Now));
         await ChangeAsync(dispute.Id, d => d.RequestInformation(AgentLerato, "Do you have the till slip?", Policy, Now));
         await ChangeAsync(dispute.Id, d => d.ProvideInformation("Yes, attached.", Now));

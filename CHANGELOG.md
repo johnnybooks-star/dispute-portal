@@ -71,6 +71,11 @@ The first release: a client can view their transactions, dispute one, follow it 
 
 ### Changed
 
+- Before a consultant picks a dispute up, the system now helps: the form suggests, kindly, a reason that fits the
+  client's words better (the client decides), and lodging checks the client's own transactions, recording the
+  matching payment for a duplicate charge or the earlier payments for a cancelled subscription on the timeline
+  ([ADR-0022](docs/adr/0022-helping-before-a-consultant.md)).
+
 - The runtime images move to the rebuilt .NET 10.0.16 chiseled image, which fixes CVE-2026-136270 (glibc). Its
   acceptance is removed, so the image scan in CI now has no exceptions.
 - Client wording is kinder throughout: timeline headings, status labels, decisions and their next steps, rule and

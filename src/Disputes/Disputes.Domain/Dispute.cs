@@ -139,7 +139,8 @@ public sealed class Dispute
         var violations = policy.CheckEligibility(transaction, now, requestedAmount: amount).ToList();
         if (!policy.RuleFor(reason).Channels.Contains(transaction.Channel))
         {
-            violations.Add(new(DisputePolicy.ReasonNotAllowed, "This reason doesn't apply to this kind of transaction."));
+            violations.Add(new(DisputePolicy.ReasonNotAllowed,
+                "That reason doesn't apply to this kind of payment. Please choose one of the reasons listed."));
         }
 
         if (violations.Count > 0)
@@ -465,6 +466,25 @@ public sealed class Dispute
             new() { ["priority"] = nameof(DisputePriority.High) }, contact.Channel);
         HardshipDeclaredAt = now;
         Priority = DisputePriority.High;
+    }
+
+    /// <summary>
+    /// Records what the system's checks of the client's transactions found (see <see cref="AutomaticChecks"/>), once,
+    /// at lodging, before anyone has picked the dispute up. It is evidence for the consultant and an update for the
+    /// client; it changes nothing else about the dispute.
+    /// </summary>
+    public void RecordAutomaticChecks(string findings, DateTimeOffset now)
+    {
+        EnsureActionAllowed(Status == DisputeStatus.Submitted, "Recording the automatic checks");
+        ArgumentException.ThrowIfNullOrWhiteSpace(findings);
+
+        if (_events.Any(e => e.Type == DisputeEventTypes.AutomaticChecksCompleted))
+        {
+            throw new InvalidOperationException("The automatic checks have already been recorded for this dispute.");
+        }
+
+        RecordChange(DisputeEventTypes.AutomaticChecksCompleted, Actor.System("automatic-checks"), now,
+            new() { ["checks"] = findings });
     }
 
     /// <summary>

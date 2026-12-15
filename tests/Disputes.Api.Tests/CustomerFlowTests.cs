@@ -85,10 +85,20 @@ public sealed class CustomerFlowTests(PostgresDatabase database) : IAsyncLifetim
         summary.GetProperty("reference").GetString().ShouldStartWith("DSP-");
         summary.GetProperty("statusLabel").GetString().ShouldBe("Received");
         summary.GetProperty("resolutionDueAt").GetDateTimeOffset().ShouldBeGreaterThan(DateTimeOffset.UtcNow.AddDays(29));
-        var lodged = created.Json.GetProperty("timeline").EnumerateArray().ShouldHaveSingleItem();
+        var timeline = created.Json.GetProperty("timeline").EnumerateArray().ToList();
+        timeline.Count.ShouldBe(2);
+        var lodged = timeline[0];
         lodged.GetProperty("title").GetString().ShouldBe("We received your dispute");
         lodged.GetProperty("by").GetString().ShouldBe("You");
         lodged.GetProperty("resolutionDate").GetDateTimeOffset().ShouldBe(summary.GetProperty("resolutionDueAt").GetDateTimeOffset());
+
+        // The system has already looked for the second payment, before anyone picks the dispute up.
+        var checks = timeline[1];
+        checks.GetProperty("title").GetString().ShouldBe("We checked your transactions");
+        checks.GetProperty("by").GetString().ShouldBe("Automatic");
+        var found = checks.GetProperty("details").EnumerateArray().ShouldHaveSingleItem();
+        found.GetProperty("label").GetString().ShouldBe("What we found");
+        found.GetProperty("text").GetString()!.ShouldStartWith("We found another payment for the same amount to Mzansi Online Store on ");
 
         // The transaction now points at the open dispute, and a second attempt is refused with its reference.
         var transaction = (await GetJsonAsync(client, "/api/v1/transactions")).EnumerateArray()
@@ -249,6 +259,35 @@ public sealed class CustomerFlowTests(PostgresDatabase database) : IAsyncLifetim
     public async Task An_unknown_view_is_a_bad_request() =>
         (await _api.ClientFor(DemoClient).GetAsync(new Uri("/api/v1/disputes?view=everything", UriKind.Relative), Token))
             .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+    [Fact]
+    public async Task A_description_that_fits_another_reason_better_gets_a_kind_suggestion_and_never_a_refusal()
+    {
+        var client = _api.ClientFor(DemoClient);
+
+        var suggested = await CheckReasonAsync(client, "TXN-D001-0104", "UnauthorisedOrFraud", "i cancelled this subscription");
+        suggested.Status.ShouldBe(HttpStatusCode.OK);
+        var suggestion = suggested.Json.GetProperty("suggestion");
+        suggestion.GetProperty("code").GetString().ShouldBe("CancelledRecurringStillCharged");
+        suggestion.GetProperty("label").GetString().ShouldBe("I cancelled, but I'm still being charged");
+        suggestion.GetProperty("message").GetString()!.ShouldContain("If your choice is right, you can keep it.");
+
+        var fits = await CheckReasonAsync(client, "TXN-D001-0104", "CancelledRecurringStillCharged", "i cancelled this subscription");
+        fits.Json.GetProperty("suggestion").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Checking_a_reason_for_a_transaction_that_is_not_the_client_s_is_a_404() =>
+        (await CheckReasonAsync(_api.ClientFor(DemoClient), "TXN-SOMEONE-ELSE", "DuplicateCharge", "twice")).Status
+            .ShouldBe(HttpStatusCode.NotFound);
+
+    private static async Task<(HttpStatusCode Status, JsonElement Json)> CheckReasonAsync(
+        HttpClient client, string transactionId, string reason, string description)
+    {
+        var response = await client.PostAsJsonAsync(
+            new Uri("/api/v1/disputes/reason-check", UriKind.Relative), new { transactionId, reason, description }, Token);
+        return (response.StatusCode, await response.Content.ReadFromJsonAsync<JsonElement>(Token));
+    }
 
     private static async Task<JsonElement> GetJsonAsync(HttpClient client, string path)
     {

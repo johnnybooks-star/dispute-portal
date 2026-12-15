@@ -89,6 +89,7 @@ public static class ClientWording
         DisputeEventTypes.ResolutionDateChanged => "We need a little more time",
         DisputeEventTypes.HardshipDeclared => "Marked as urgent, so we'll deal with it first",
         DisputeEventTypes.HardshipRemoved => "No longer marked as urgent",
+        DisputeEventTypes.AutomaticChecksCompleted => "We checked your transactions",
         _ => "Update",
     };
 

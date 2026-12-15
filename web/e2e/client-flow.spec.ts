@@ -128,10 +128,30 @@ test('a lodging whose response was lost can be sent again without lodging twice'
   await page.getByRole('button', { name: 'Lodge dispute' }).click()
   await expect(page.getByText("We'll resolve this by")).toBeVisible()
 
+  // The system has already found the matching payment, before a consultant looks at the dispute.
+  await expect(page.getByText('We checked your transactions')).toBeVisible()
+  await expect(page.getByText('We found another payment for the same amount to Mzansi Online Store', { exact: false })).toBeVisible()
+
   expect(keys).toHaveLength(2)
   expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/)
   expect(keys[1]).toBe(keys[0])
 
   const active = await (await page.request.get('/api/v1/disputes?view=active')).json()
   expect(active.filter((d: { transactionId: string }) => d.transactionId === 'TXN-D001-0103')).toHaveLength(1)
+})
+
+test('words that fit another reason better get a kind suggestion, and the client decides', async ({ page }) => {
+  await page.goto('/#/dispute-form/TXN-D001-0111')
+  await page.getByLabel("I didn't make or authorise this payment").check()
+  await page.getByLabel('Tell us what happened').fill('I cancelled this but they still charge me every month.')
+  await page.getByRole('button', { name: 'Lodge dispute' }).click()
+
+  // Nothing is lodged yet: the client is asked, kindly, whether another reason fits better.
+  await expect(page.getByText('Does this reason fit?')).toBeVisible()
+  await expect(page.getByText('If your choice is right, you can keep it.', { exact: false })).toBeVisible()
+  await expectNoAccessibilityViolations(page)
+
+  await page.getByRole('button', { name: `Use "I cancelled, but I'm still being charged"` }).click()
+  await expect(page.getByLabel("I cancelled, but I'm still being charged")).toBeChecked()
+  await expect(page.getByText('Does this reason fit?')).toBeHidden()
 })

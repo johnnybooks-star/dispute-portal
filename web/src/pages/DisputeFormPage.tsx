@@ -1,5 +1,5 @@
-import { type FormEvent, useRef, useState } from 'react'
-import { ApiError, api, type SubmitRequest, type Transaction } from '../api.ts'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { ApiError, api, type ReasonSuggestion, type SubmitRequest, type Transaction } from '../api.ts'
 import { Alert, Loading, Problems } from '../components/Common.tsx'
 import styles from '../components/ui.module.css'
 import { centsFrom, day, longDay, money } from '../format.ts'
@@ -48,6 +48,13 @@ function DisputeForm({ transaction: t }: { transaction: Transaction }) {
   // the form makes it a different request, which gets a new key.
   const attempt = useRef<{ request: string; key: string } | null>(null)
 
+  // Before lodging, the API reads what the client wrote and may suggest a reason that fits it better. The client sees
+  // the suggestion once for each reason and description; whatever they decide, pressing Lodge again lodges.
+  const [suggestion, setSuggestion] = useState<ReasonSuggestion | null>(null)
+  const checked = useRef<string | null>(null)
+  const suggestionRef = useRef<HTMLDivElement>(null)
+  useEffect(() => suggestionRef.current?.focus(), [suggestion])
+
   const cents = centsFrom(amount)
   const amountInvalid = cents === null || cents <= 0 || cents > t.amountMinor
 
@@ -56,6 +63,34 @@ function DisputeForm({ transaction: t }: { transaction: Transaction }) {
     if (!reason || amountInvalid) return
     setBusy(true)
     setProblem(null)
+
+    const words = `${reason}\n${description}`
+    if (checked.current !== words) {
+      checked.current = words
+      // The check only helps. If it fails, the dispute is lodged as the client chose.
+      const found = await api.checkReason(t.id, reason, description).then((r) => r.data.suggestion, () => null)
+      if (found && found.code !== reason) {
+        setSuggestion(found)
+        setBusy(false)
+        return
+      }
+    }
+
+    await lodge()
+  }
+
+  function chooseSuggestedReason() {
+    if (suggestion) setReason(suggestion.code)
+    setSuggestion(null)
+  }
+
+  async function keepMyChoice() {
+    setSuggestion(null)
+    setBusy(true)
+    await lodge()
+  }
+
+  async function lodge() {
     const request: SubmitRequest = {
       transactionId: t.id,
       reason,
@@ -105,7 +140,7 @@ function DisputeForm({ transaction: t }: { transaction: Transaction }) {
         <legend className={styles.sectionTitle}>What went wrong?</legend>
         {t.reasons.map((r) => (
           <label key={r.code} className={styles.choice}>
-            <input type="radio" name="reason" value={r.code} checked={reason === r.code} onChange={() => setReason(r.code)} required />
+            <input type="radio" name="reason" value={r.code} checked={reason === r.code} onChange={() => { setReason(r.code); setSuggestion(null) }} required />
             <span>{r.label}</span>
           </label>
         ))}
@@ -170,6 +205,21 @@ function DisputeForm({ transaction: t }: { transaction: Transaction }) {
           <span className={styles.muted}> We'll deal with your dispute first. We only record that you told us, not your circumstances.</span>
         </span>
       </label>
+
+      {suggestion && (
+        <div ref={suggestionRef} tabIndex={-1} className={`${styles.alert} ${styles.info} ${styles.stack}`} role="status">
+          <strong>Does this reason fit?</strong>
+          <p style={{ margin: 0 }}>{suggestion.message}</p>
+          <div className={styles.row}>
+            <button type="button" className={styles.button} onClick={chooseSuggestedReason}>
+              Use "{suggestion.label}"
+            </button>
+            <button type="button" className={styles.secondary} disabled={busy} onClick={keepMyChoice}>
+              Keep my choice and lodge
+            </button>
+          </div>
+        </div>
+      )}
 
       <button type="submit" className={styles.button} disabled={busy || !reason || amountInvalid}>
         {busy ? 'Sending...' : 'Lodge dispute'}

@@ -109,6 +109,9 @@ export type SubmitRequest = {
   hardship: boolean
 }
 
+/** A reason that seems to fit the client's words better than the one they chose, with the message to show. */
+export type ReasonSuggestion = { code: string; label: string; message: string }
+
 async function send<T>(path: string, init: RequestInit = {}): Promise<Versioned<T>> {
   const response = await fetch(path, {
     ...init,
@@ -135,6 +138,13 @@ export const api = {
   // retry gets the dispute it created instead of an error. See DisputeForm for when a key is reused.
   submit: (request: SubmitRequest, idempotencyKey: string) =>
     send<Dispute>('/api/v1/disputes', { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: json(request) }),
+
+  // Reads the form before lodging and may suggest a reason that fits the client's words better. Nothing is stored.
+  checkReason: (transactionId: string, reason: string, description: string) =>
+    send<{ suggestion: ReasonSuggestion | null }>('/api/v1/disputes/reason-check', {
+      method: 'POST',
+      body: json({ transactionId, reason, description }),
+    }),
 
   // Every change sends the ETag it was based on. The API refuses it if the dispute has changed since.
   withdraw: (id: string, etag: string) =>
