@@ -18,6 +18,9 @@ docker build -t dispute-portal .
 docker run -p 127.0.0.1:8080:8080 dispute-portal
 ```
 
+On Windows you can double-click [`scripts/run-demo.cmd`](scripts/run-demo.cmd) instead: it starts Docker Desktop if
+needed, runs the same two commands, stops an earlier demo that holds the port, and opens the browser.
+
 Open http://localhost:8080 once the log says `open http://localhost:8080` (a few seconds after it starts). You are
 signed in as Thandiwe, a fictional client. Things to try:
 
