@@ -126,7 +126,7 @@ public sealed class DisputePolicy(DisputePolicyOptions options)
         if (transaction.Status == TransactionStatus.Pending)
         {
             violations.Add(new(TransactionPending,
-                "This transaction hasn't cleared yet. You can dispute it once it shows as posted."));
+                "This transaction hasn't cleared yet. You'll be able to dispute it once it shows as posted."));
         }
 
         var isDisputableDebit = transaction.Direction == TransactionDirection.Debit
@@ -134,7 +134,9 @@ public sealed class DisputePolicy(DisputePolicyOptions options)
 
         if (!isDisputableDebit)
         {
-            violations.Add(new(NotADisputableDebit, "Money you moved between your own accounts or received can't be disputed."));
+            violations.Add(new(NotADisputableDebit,
+                "Money you received, or moved between your own accounts, can't be disputed. If something looks wrong, "
+                + "please call us and we'll help."));
         }
         else if (SouthAfricanCalendar.DateOf(now) > DisputeDeadline(transaction))
         {
@@ -143,24 +145,24 @@ public sealed class DisputePolicy(DisputePolicyOptions options)
 
         if (transaction.Amount.Currency != Options.Currency)
         {
-            violations.Add(new(CurrencyNotSupported, "Only transactions in rand can be disputed online. Please call us."));
+            violations.Add(new(CurrencyNotSupported, "We can only take disputes online for payments in rand. Please call us and we'll gladly help."));
         }
 
         if (openDisputeReference is not null)
         {
             violations.Add(new(OpenDisputeExists,
-                $"You already have an open dispute for this transaction ({openDisputeReference})."));
+                $"You've already disputed this transaction ({openDisputeReference}), and we're working on it."));
         }
 
         if (requestedAmount is { } amount)
         {
             if (!amount.IsPositive)
             {
-                violations.Add(new(AmountNotPositive, "The amount must be more than zero."));
+                violations.Add(new(AmountNotPositive, "Please enter an amount of more than R0."));
             }
             else if (amount.Currency != transaction.Amount.Currency || amount > transaction.Amount)
             {
-                violations.Add(new(AmountExceedsTransaction, "The amount can't be more than the transaction amount."));
+                violations.Add(new(AmountExceedsTransaction, "Please enter an amount that isn't more than the payment itself."));
             }
         }
 
@@ -244,13 +246,13 @@ public sealed class DisputePolicy(DisputePolicyOptions options)
 
         if (!Options.DisputeWindowDays.TryGetValue(channel, out var days))
         {
-            return "Transactions like this can't be disputed online. Please call us.";
+            return "This kind of payment can't be disputed online, but we'd be glad to help if you call us.";
         }
 
         return channel == TransactionChannel.DebitOrder
             ? string.Create(CultureInfo.InvariantCulture,
-                $"Debit orders can only be disputed online within {days} days. {OlderDebitOrders}")
+                $"Debit orders can be disputed online for up to {days} days. {OlderDebitOrders}")
             : string.Create(CultureInfo.InvariantCulture,
-                $"Transactions older than {days} days can't be disputed online. Please call us.");
+                $"This payment is more than {days} days old, so it can't be disputed online. Please call us and we'll help.");
     }
 }

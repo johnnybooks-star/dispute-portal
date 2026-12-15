@@ -91,6 +91,7 @@ public sealed class ClientCommitmentTests
         var declined = dispute.Events[^1];
         declined.Data["explanation"].ShouldBe(Explanation.Reasons);
         declined.Data["considered"].ShouldBe(Explanation.Considered);
+        declined.Data["nextSteps"].ShouldStartWith("We're sorry this isn't the outcome you hoped for.");
         declined.Data["nextSteps"].ShouldContain("appeal by 9 January 2027");
         declined.Data["nextSteps"].ShouldNotContain(Policy.Options.Ombud.Website);
     }
@@ -110,6 +111,7 @@ public sealed class ClientCommitmentTests
         dispute.Decline(AgentSipho, Explanation, Policy, Later.AddHours(1));
 
         var nextSteps = dispute.Events[^1].Data["nextSteps"];
+        nextSteps.ShouldStartWith("We're sorry we couldn't help more with this.");
         nextSteps.ShouldContain("final decision");
         nextSteps.ShouldContain(Policy.Options.Ombud.Name);
         nextSteps.ShouldContain(Policy.Options.Ombud.Website);
@@ -133,7 +135,7 @@ public sealed class ClientCommitmentTests
         dispute.ExpireInformationRequest(Policy, Now.AddDays(30));
 
         var expired = dispute.Events[^1];
-        expired.Data["explanation"].ShouldContain("didn't receive");
+        expired.Data["explanation"].ShouldContain("hadn't heard back");
         expired.Data["considered"].ShouldNotBeNullOrWhiteSpace();
         expired.Data["nextSteps"].ShouldContain("appeal by");
     }

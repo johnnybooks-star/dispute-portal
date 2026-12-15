@@ -19,7 +19,7 @@ namespace DisputePortal.Contracts.Disputes;
 /// <param name="Status">The dispute's status once the change that recorded this event was saved.</param>
 /// <param name="Outcome">How the dispute ended, once it has: <c>Refunded</c>, <c>Reversed</c>, <c>Declined</c> or <c>Withdrawn</c>.</param>
 /// <param name="ResolutionDueAt">The date the client was promised, once the change was saved.</param>
-/// <param name="ClientTitle">The title the client sees for this event on their timeline, for example "Dispute lodged".</param>
+/// <param name="ClientTitle">The title the client sees for this event on their timeline, for example "We received your dispute".</param>
 /// <param name="Channel">How the client was in touch when it happened, for example <c>Online</c> or <c>CallCentre</c>.</param>
 /// <param name="OccurredAt">When it happened, in UTC.</param>
 public sealed record DisputeEventV1(

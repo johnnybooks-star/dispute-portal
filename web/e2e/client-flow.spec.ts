@@ -9,7 +9,7 @@ test('transactions say what can be disputed, until when, and why not', async ({ 
   await expect(page.getByRole('heading', { name: 'Transactions' })).toBeVisible()
   await expect(page.getByText('Signed in as Thandiwe (demo client)')).toBeVisible()
   await expect(page.getByText("This transaction hasn't cleared yet.")).toBeVisible()
-  await expect(page.getByText('Debit orders can only be disputed online within 60 days.', { exact: false })).toBeVisible()
+  await expect(page.getByText('Debit orders can be disputed online for up to 60 days.', { exact: false })).toBeVisible()
   await expect(page.getByText("We've already made a decision on this transaction", { exact: false }).first()).toBeVisible()
   await expect(page.getByRole('link', { name: /^Dispute Mzansi Online Store/ }).first()).toBeVisible()
 
@@ -29,8 +29,8 @@ test('a client lodges a dispute, marks it urgent and sees the date it will be re
   await page.getByRole('button', { name: 'Lodge dispute' }).click()
 
   await expect(page.getByText("We'll resolve this by")).toBeVisible()
-  await expect(page.getByText('Urgent: essentials')).toBeVisible()
-  await expect(page.getByText('Dispute lodged')).toBeVisible()
+  await expect(page.getByText('Urgent', { exact: true })).toBeVisible()
+  await expect(page.getByText('We received your dispute')).toBeVisible()
   await expect(page.getByText('DSP-', { exact: false }).first()).toBeVisible()
   await expectNoAccessibilityViolations(page)
 
@@ -46,7 +46,7 @@ test('rules the client breaks are explained before anything is sent', async ({ p
 
   // More than the transaction amount is refused in the form itself.
   await page.getByLabel("Amount you're disputing (R)").fill('5000')
-  await expect(page.getByText('Enter an amount from R0.01 to', { exact: false })).toBeVisible()
+  await expect(page.getByText('Please enter an amount from R0.01 to', { exact: false })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Lodge dispute' })).toBeDisabled()
 })
 
@@ -66,7 +66,7 @@ test('withdrawing takes a second, deliberate step', async ({ page }) => {
   await expect(page.getByText("We'll resolve this by")).toBeVisible()
 
   await page.getByRole('button', { name: 'Withdraw this dispute' }).click()
-  await expect(page.getByText('Withdraw this dispute?')).toBeVisible()
+  await expect(page.getByText("Are you sure you'd like to withdraw this dispute?", { exact: false })).toBeVisible()
   await page.getByRole('button', { name: 'Yes, withdraw' }).click()
 
   await expect(page.getByText('You withdrew the dispute')).toBeVisible()
@@ -79,8 +79,8 @@ test('the history shows a final decision with the reasons and the ombud', async 
   await expectNoAccessibilityViolations(page)
 
   await page.getByRole('link', { name: /Petrol Express/ }).click()
-  await expect(page.getByRole('heading', { name: 'What has happened' })).toBeVisible()
-  await expect(page.getByText('What we considered').first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Your dispute so far' })).toBeVisible()
+  await expect(page.getByText('What we looked at').first()).toBeVisible()
   await expect(page.getByText('National Financial Ombud Scheme', { exact: false }).first()).toBeVisible()
   await expectNoAccessibilityViolations(page)
 })

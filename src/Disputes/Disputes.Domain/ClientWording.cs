@@ -21,19 +21,26 @@ public sealed record OmbudContact(string Name, string Website, string Phone);
 /// agent workbench and notifications all show the text recorded on the timeline, so they can never contradict each
 /// other, and the bank can later prove exactly what the client was told.
 /// </summary>
+/// <remarks>
+/// The tone is warm and plain: someone disputing a payment is often worried about money. Bad news starts with an
+/// apology and always ends with what the client can still do. We thank the client for their time, and we never word a
+/// step as the client's fault.
+/// </remarks>
 public static class ClientWording
 {
-    public const string Refunded = "The money is back in your account. There is nothing more you need to do.";
+    public const string Refunded = "Good news: the money is back in your account. There's nothing more you need to do.";
 
     public const string Withdrawn =
-        "You withdrew this dispute. You can lodge it again while the transaction is still within the time limit.";
+        "You withdrew this dispute. If you change your mind, you can lodge it again while the transaction is still within "
+        + "the time limit.";
 
     /// <summary>Why a dispute is declined when the client did not answer a question in time.</summary>
     public const string UnansweredReasons =
-        "We asked you for more information and didn't receive it by the date we gave, so we couldn't confirm your claim.";
+        "We asked you a question to help us look into your claim, and we hadn't heard back by the date we gave. Without "
+        + "your answer, we didn't have enough to confirm it.";
 
     /// <summary>What was considered when a dispute is declined because a question went unanswered.</summary>
-    public const string UnansweredConsidered = "What you told us when you lodged the dispute, and the transaction details.";
+    public const string UnansweredConsidered = "Everything you told us when you lodged the dispute, and the transaction details.";
 
     /// <summary>How each reason is offered to the client, in the app and in the terms.</summary>
     public static string ReasonLabel(DisputeReason reason) => reason switch
@@ -52,11 +59,11 @@ public static class ClientWording
     public static string StatusLabel(DisputeStatus status) => status switch
     {
         DisputeStatus.Submitted => "Received",
-        DisputeStatus.InReview or DisputeStatus.PendingApproval => "Being reviewed",
-        DisputeStatus.AwaitingClientInfo => "Waiting for your answer",
+        DisputeStatus.InReview or DisputeStatus.PendingApproval => "We're looking into it",
+        DisputeStatus.AwaitingClientInfo => "Waiting to hear from you",
         DisputeStatus.Upheld => "Resolved in your favour",
-        DisputeStatus.Declined => "Declined",
-        DisputeStatus.Appealed => "Appeal received",
+        DisputeStatus.Declined => "Not in your favour",
+        DisputeStatus.Appealed => "Reviewing your appeal",
         DisputeStatus.Withdrawn => "Withdrawn",
         DisputeStatus.Closed => "Closed",
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, null),
@@ -68,32 +75,35 @@ public static class ClientWording
     /// </summary>
     public static string EventTitle(string eventType) => eventType switch
     {
-        DisputeEventTypes.Submitted => "Dispute lodged",
-        DisputeEventTypes.CaseClaimed => "A consultant is reviewing your dispute",
-        DisputeEventTypes.InformationRequested => "We asked you a question",
-        DisputeEventTypes.InformationProvided => "You answered our question",
-        DisputeEventTypes.InformationRequestExpired => "Declined: we didn't receive your answer in time",
+        DisputeEventTypes.Submitted => "We received your dispute",
+        DisputeEventTypes.CaseClaimed => "A consultant is looking into your dispute",
+        DisputeEventTypes.InformationRequested => "We asked for a little more information",
+        DisputeEventTypes.InformationProvided => "Thank you for your answer",
+        DisputeEventTypes.InformationRequestExpired => "We didn't hear back in time",
         DisputeEventTypes.Withdrawn => "You withdrew the dispute",
         DisputeEventTypes.Upheld or DisputeEventTypes.CreditApproved => "Resolved in your favour",
-        DisputeEventTypes.CreditApprovalRequested => "A second person is checking the refund",
-        DisputeEventTypes.CreditRejected or DisputeEventTypes.Declined => "Dispute declined",
-        DisputeEventTypes.Appealed => "Appeal received",
+        DisputeEventTypes.CreditApprovalRequested => "We're doing a final check on your refund",
+        DisputeEventTypes.CreditRejected or DisputeEventTypes.Declined => "We couldn't resolve this in your favour",
+        DisputeEventTypes.Appealed => "We received your appeal",
         DisputeEventTypes.Closed => "Dispute closed",
-        DisputeEventTypes.ResolutionDateChanged => "Resolution date changed",
-        DisputeEventTypes.HardshipDeclared => "Marked as urgent: you can't cover essentials",
+        DisputeEventTypes.ResolutionDateChanged => "We need a little more time",
+        DisputeEventTypes.HardshipDeclared => "Marked as urgent, so we'll deal with it first",
         DisputeEventTypes.HardshipRemoved => "No longer marked as urgent",
         _ => "Update",
     };
 
-    /// <summary>After a first decline: how to appeal, and by when.</summary>
+    /// <summary>After a first decline: an apology, then how to appeal, and by when.</summary>
     public static string AppealPossible(DateOnly lastDayToAppeal) => string.Create(CultureInfo.InvariantCulture,
-        $"If you disagree, you can appeal by {lastDayToAppeal:d MMMM yyyy}. Someone who was not involved in this decision will review it.");
+        $"We're sorry this isn't the outcome you hoped for. If you'd like us to look again, you can appeal by "
+        + $"{lastDayToAppeal:d MMMM yyyy}, and someone who wasn't involved in this decision will review it.");
 
-    /// <summary>A final decision: the bank has nothing more to add, so the client is pointed to the independent ombud.</summary>
+    /// <summary>
+    /// A final decision: the bank has nothing more to add, so the client is pointed, kindly, to the independent ombud.
+    /// </summary>
     public static string FinalDecision(OmbudContact ombud)
     {
         ArgumentNullException.ThrowIfNull(ombud);
-        return $"This is our final decision. If you disagree, you can ask the {ombud.Name} to review it free of charge: "
-            + $"{ombud.Website} or {ombud.Phone}.";
+        return "We're sorry we couldn't help more with this. This is our final decision, but you don't have to leave it "
+            + $"there: the {ombud.Name} can review it independently and free of charge, at {ombud.Website} or {ombud.Phone}.";
     }
 }

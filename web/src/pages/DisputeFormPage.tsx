@@ -143,7 +143,7 @@ function DisputeForm({ transaction: t }: { transaction: Transaction }) {
           required
         />
         <span id="description-hint" className={styles.muted}>
-          {description.length} of {maxDescription} characters. Please don't include card numbers, PINs or passwords.
+          {description.length} of {maxDescription} characters. For your safety, please don't include card numbers, PINs or passwords.
         </span>
       </div>
 
@@ -159,7 +159,7 @@ function DisputeForm({ transaction: t }: { transaction: Transaction }) {
           aria-describedby="amount-hint"
         />
         <span id="amount-hint" className={styles.muted}>
-          {amountInvalid ? `Enter an amount from R0.01 to ${money(t.amountMinor)}.` : 'Change this if only part of the payment is wrong.'}
+          {amountInvalid ? `Please enter an amount from R0.01 to ${money(t.amountMinor)}.` : 'Change this if only part of the payment is wrong.'}
         </span>
       </div>
 

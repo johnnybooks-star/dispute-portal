@@ -61,16 +61,20 @@ public static class DemoHistory
             "I was at home in Soweto when this card payment was made in Midrand.", null, lodged);
         final.Claim(AgentLerato, lodged.AddHours(1));
         final.RequestInformation(AgentLerato,
-            "Was your card with you that day, and does anyone else ever use it?", policy, lodged.AddHours(2));
+            "To help us look into this, could you tell us whether your card was with you that day, and whether anyone "
+            + "else ever uses it?", policy, lodged.AddHours(2));
         final.ProvideInformation("Yes, it was in my wallet. Nobody else uses it.", lodged.AddDays(1));
         final.Decline(AgentLerato, new DeclineExplanation(
-                "The payment was made with your physical card and your PIN, and your card was with you that day.",
-                "The card scheme's record of the payment, the PIN check result and your answer to our question."),
+                "Thank you for answering our question. The card scheme's records show the payment was made with your "
+                + "card and your PIN, and your card was with you that day, so we couldn't find a sign that someone else made it.",
+                "The card scheme's record of the payment, the PIN check and your answer to our question."),
             policy, lodged.AddDays(3));
         final.Appeal("Someone may have seen my PIN when I paid at a shop the day before.", policy, lodged.AddDays(5));
         final.Claim(AgentSipho, lodged.AddDays(6));
         final.Decline(AgentSipho, new DeclineExplanation(
-                "We found no sign that your card was copied, and the payment matches your usual fuel purchases.",
+                "Thank you for telling us more. We looked at everything again carefully, but we found no sign that your "
+                + "card was copied, and the payment matches the fuel purchases you usually make. If you think someone may "
+                + "have seen your PIN, we'd suggest changing it as soon as you can.",
                 "Your appeal, the card scheme's records and your card payments over the last six months."),
             policy, lodged.AddDays(10));
         final.CloseAfterAppealWindow(policy, lodged.AddDays(10).AddHours(1));
@@ -87,7 +91,8 @@ public static class DemoHistory
             "The sign at the entrance says R30 for the day, but I was charged R60.", 3_000, lodged);
         open.Claim(AgentLerato, lodged.AddHours(2));
         open.ChangeResolutionDate(AgentLerato, open.SlaDueAt.AddDays(10),
-            "We're waiting for the parking operator's records, which they have 10 more days to send.", policy, lodged.AddDays(3));
+            "We're sorry for the wait. We're still waiting for the parking operator's records, and they have 10 more "
+            + "days to send them.", policy, lodged.AddDays(3));
 
         db.Disputes.AddRange(refunded, final, withdrawn, open);
         await db.SaveChangesAsync(cancellationToken);

@@ -63,9 +63,9 @@ export function DisputePage({ id }: { id: string }) {
 
       {actions.canAnswer && (
         <TextAction
-          title="We need more information"
+          title="We have a question for you"
           intro={actions.question ?? ''}
-          note={actions.answerBy ? `Please answer by ${longDay(actions.answerBy)}.` : undefined}
+          note={actions.answerBy ? `Please reply by ${longDay(actions.answerBy)}, so we can keep your dispute moving.` : undefined}
           label="Your answer"
           submitLabel="Send answer"
           busy={busy}
@@ -75,10 +75,10 @@ export function DisputePage({ id }: { id: string }) {
 
       {actions.canAppeal && (
         <TextAction
-          title="Appeal this decision"
-          intro="Someone who was not involved in the decision will review it. You can appeal once."
+          title="Ask us to look again"
+          intro="If you disagree with our decision, you can appeal. Someone who wasn't involved in the decision will review everything again. You can appeal once."
           note={actions.appealBy ? `You can appeal until ${longDay(actions.appealBy)}.` : undefined}
-          label="Why should we look again?"
+          label="Tell us why you'd like us to look again"
           submitLabel="Send appeal"
           busy={busy}
           onSubmit={(text) => act((tag) => api.appeal(id, tag, text))}
@@ -103,7 +103,7 @@ export function DisputePage({ id }: { id: string }) {
 
       <section className={styles.stack} aria-labelledby="timeline-title">
         <h3 id="timeline-title" className={styles.sectionTitle}>
-          What has happened
+          Your dispute so far
         </h3>
         <div className={styles.card}>
           <p className={styles.muted}>What you told us</p>
@@ -199,13 +199,13 @@ function Withdraw({ busy, onConfirm }: { busy: boolean; onConfirm: () => Promise
 
   return (
     <div className={styles.stack} role="group" aria-label="Confirm withdrawal">
-      <p>Withdraw this dispute? You can lodge it again while the transaction is still within the time limit.</p>
+      <p>Are you sure you'd like to withdraw this dispute? If you change your mind, you can lodge it again while the transaction is still within the time limit.</p>
       <div className={styles.row}>
         <button type="button" className={styles.button} disabled={busy} onClick={onConfirm}>
           Yes, withdraw
         </button>
         <button type="button" className={styles.secondary} onClick={() => setConfirming(false)}>
-          Keep it
+          Keep my dispute
         </button>
       </div>
     </div>

@@ -8,7 +8,7 @@ export function StatusChip({ status, label }: { status: string; label: string })
 }
 
 export function UrgentChip() {
-  return <span className={`${styles.chip} ${styles.urgent}`}>Urgent: essentials</span>
+  return <span className={`${styles.chip} ${styles.urgent}`}>Urgent</span>
 }
 
 /** A message the screen reader announces as soon as it appears. */

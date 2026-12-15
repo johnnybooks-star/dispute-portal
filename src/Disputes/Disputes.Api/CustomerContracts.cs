@@ -149,12 +149,12 @@ internal sealed record DisputeResponse(
     // The detail keys a client may see, in the order they are shown, with their labels. Anything else stays internal.
     private static readonly (string Key, string Label)[] VisibleDetails =
     [
-        ("question", "Our question"),
+        ("question", "What we asked"),
         ("answer", "Your answer"),
-        ("explanation", "Why"),
-        ("considered", "What we considered"),
-        ("grounds", "Your grounds for appeal"),
-        ("changeReason", "Why the date moved"),
+        ("explanation", "Why we reached this decision"),
+        ("considered", "What we looked at"),
+        ("grounds", "Why you asked us to look again"),
+        ("changeReason", "Why we need more time"),
     ];
 
     public static DisputeResponse From(Dispute d, ClientActions actions) => new(

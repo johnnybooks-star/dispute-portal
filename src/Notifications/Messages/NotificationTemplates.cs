@@ -6,7 +6,8 @@ namespace DisputePortal.Notifications.Messages;
 /// <summary>
 /// What the client is told for each event, by SMS and push. Built from the reference and dates only: never the event's
 /// <c>clientTitle</c>, never amounts, merchants or anything a person typed, and never the bank's name, because the demo
-/// is not a real bank's product. Every message fits one SMS segment (160 characters).
+/// is not a real bank's product. Every message fits one SMS segment (160 characters). Bad news is never a one-word
+/// verdict by text: the message says a decision was made, and the app explains it with an apology and the options.
 /// </summary>
 /// <remarks>
 /// Some events send nothing, on purpose: steps inside the bank (a consultant picking up the case, a second person
@@ -38,18 +39,21 @@ internal static class NotificationTemplates
 
         return dispute.EventType switch
         {
-            "DisputeSubmitted" => $"Dispute {reference} received. We will resolve it by {due}. Follow it in the app.",
-            "InformationRequested" => $"Dispute {reference}: we need more information from you. Please answer in the app.",
+            "DisputeSubmitted" =>
+                $"Thank you, we've received dispute {reference}. We'll resolve it by {due} and keep you updated in the app.",
+            "InformationRequested" =>
+                $"Dispute {reference}: we have a question that will help us resolve it. Please reply in the app.",
             "InformationRequestExpired" =>
-                $"Dispute {reference}: we did not receive your answer in time, so it was declined. Details are in the app.",
-            "ResolutionDateChanged" => $"Dispute {reference}: we now expect to resolve it by {due}. The reason is in the app.",
-            "DisputeUpheld" or "CreditApproved" => $"Dispute {reference} was resolved in your favour. Details are in the app.",
+                $"Dispute {reference}: we didn't hear back in time, so we've made a decision. Your options are explained in the app.",
+            "ResolutionDateChanged" =>
+                $"Dispute {reference}: we're sorry, we need a little more time and now expect to resolve it by {due}. The reason is in the app.",
+            "DisputeUpheld" or "CreditApproved" => $"Good news: dispute {reference} was resolved in your favour. Details are in the app.",
             "DisputeDeclined" or "CreditRejected" =>
-                $"Dispute {reference}: we have made a decision. The reasons and what you can do next are in the app.",
-            "DisputeAppealed" => $"We received your appeal for dispute {reference}. We will reply by {due}.",
+                $"Dispute {reference}: we've made a decision. We've explained it, and what you can do next, in the app.",
+            "DisputeAppealed" => $"Thank you, we've received your appeal for dispute {reference}. We'll reply by {due}.",
             "DisputeClosed" when dispute.Outcome is "Refunded" or "Reversed" =>
-                $"Dispute {reference} is closed and your refund has been made.",
-            "DisputeClosed" => $"Dispute {reference} is now closed. Details are in the app.",
+                $"Dispute {reference} is closed and your refund has been made. Thank you for your patience.",
+            "DisputeClosed" => $"Dispute {reference} is now closed. Details are in the app. Thank you for your patience.",
             _ => null,
         };
     }

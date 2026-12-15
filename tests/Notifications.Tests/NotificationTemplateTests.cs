@@ -43,6 +43,20 @@ public sealed partial class NotificationTemplateTests
     public void Hardship_internal_steps_and_the_client_s_own_actions_send_nothing(string eventType) =>
         NotificationTemplates.For(Event(eventType)).ShouldBeNull();
 
+    [Theory]
+    [InlineData("DisputeDeclined")]
+    [InlineData("CreditRejected")]
+    [InlineData("InformationRequestExpired")]
+    public void Bad_news_is_never_a_one_word_verdict_by_text_message(string eventType)
+    {
+        // A decline is explained, with an apology and the client's options, in the app. A text that just says
+        // "declined" arrives without any of that, so it only says a decision was made and where to read it.
+        var message = NotificationTemplates.For(Event(eventType)).ShouldNotBeNull();
+
+        message.ShouldNotContain("declined", Case.Insensitive);
+        message.ShouldContain("in the app");
+    }
+
     [Fact]
     public void Dates_are_the_client_s_calendar_day_in_south_african_time()
     {

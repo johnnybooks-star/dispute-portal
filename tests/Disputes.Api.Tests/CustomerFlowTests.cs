@@ -86,7 +86,7 @@ public sealed class CustomerFlowTests(PostgresDatabase database) : IAsyncLifetim
         summary.GetProperty("statusLabel").GetString().ShouldBe("Received");
         summary.GetProperty("resolutionDueAt").GetDateTimeOffset().ShouldBeGreaterThan(DateTimeOffset.UtcNow.AddDays(29));
         var lodged = created.Json.GetProperty("timeline").EnumerateArray().ShouldHaveSingleItem();
-        lodged.GetProperty("title").GetString().ShouldBe("Dispute lodged");
+        lodged.GetProperty("title").GetString().ShouldBe("We received your dispute");
         lodged.GetProperty("by").GetString().ShouldBe("You");
         lodged.GetProperty("resolutionDate").GetDateTimeOffset().ShouldBe(summary.GetProperty("resolutionDueAt").GetDateTimeOffset());
 
@@ -187,7 +187,7 @@ public sealed class CustomerFlowTests(PostgresDatabase database) : IAsyncLifetim
         final.GetProperty("timeline").EnumerateArray()
             .SelectMany(e => e.GetProperty("details").EnumerateArray())
             .Select(d => d.GetProperty("label").GetString())
-            .ShouldContain("What we considered");
+            .ShouldContain("What we looked at");
 
         // Consultants appear as "Our team", never by their identifiers.
         text.ShouldNotContain("0193f1a2-5a1e-7000-8000-00000000a001");
