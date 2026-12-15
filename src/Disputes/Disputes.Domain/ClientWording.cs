@@ -106,4 +106,15 @@ public static class ClientWording
         return "We're sorry we couldn't help more with this. This is our final decision, but you don't have to leave it "
             + $"there: the {ombud.Name} can review it independently and free of charge, at {ombud.Website} or {ombud.Phone}.";
     }
+
+    /// <summary>
+    /// Closing a dispute whose decline is final. It follows the decision on the same timeline, so it does not repeat
+    /// the apology; it says the case is closed and keeps the ombud's details where the client will look last.
+    /// </summary>
+    public static string ClosedAfterFinalDecision(OmbudContact ombud)
+    {
+        ArgumentNullException.ThrowIfNull(ombud);
+        return $"Your dispute is now closed. If you still disagree with our decision, the {ombud.Name} can review it "
+            + $"independently and free of charge, at {ombud.Website} or {ombud.Phone}.";
+    }
 }

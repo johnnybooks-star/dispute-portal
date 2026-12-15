@@ -402,7 +402,7 @@ public sealed class Dispute
         }
 
         TransitionTo(DisputeStatus.Closed, DisputeEventTypes.Closed, Actor.System("sla-sweeper"), now,
-            new() { ["outcome"] = nameof(DisputeOutcome.Declined), ["nextSteps"] = ClientWording.FinalDecision(policy.Options.Ombud) });
+            new() { ["outcome"] = nameof(DisputeOutcome.Declined), ["nextSteps"] = ClientWording.ClosedAfterFinalDecision(policy.Options.Ombud) });
         End(DisputeOutcome.Declined, now);
     }
 
