@@ -30,8 +30,10 @@ We chose **plain phrases that only suggest, and checks on the client's own trans
 
 - **Reason check** (`ReasonCheck`): before lodging, the form asks `POST /api/v1/disputes/reason-check`. When the
   words clearly point to another reason that applies to the transaction, and don't fit the chosen one at all, the
-  client sees a kind suggestion and decides: use it, or keep their choice and lodge. Ties, weak signals and
-  oversized text give no suggestion. Nothing is stored.
+  client sees a kind suggestion and decides: use it, or keep their choice and lodge. Phrases are matched as whole
+  words and ignored straight after a negation ("I didn't cancel"). Nothing is suggested that would return less money
+  than the client's choice: a fraud victim who writes "this is a scam" must not be nudged to "tricked into paying",
+  which has no provisional credit. Ties, weak signals and oversized text give no suggestion. Nothing is stored.
 - **Automatic checks** (`AutomaticChecks`): at lodging, for a duplicate charge the system looks for a payment of the
   same amount to the same merchant within three days; for a cancelled subscription, for earlier payments to the
   merchant. What it found is recorded on the timeline as `AutomaticChecksCompleted`, written for the client, with

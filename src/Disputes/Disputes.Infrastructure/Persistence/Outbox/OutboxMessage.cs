@@ -67,7 +67,8 @@ internal sealed class OutboxMessage
             ResolutionDueAt: dispute.SlaDueAt.ToUniversalTime(),
             ClientTitle: ClientWording.EventTitle(disputeEvent.Type),
             Channel: disputeEvent.Channel.ToString(),
-            OccurredAt: disputeEvent.OccurredAt.ToUniversalTime());
+            OccurredAt: disputeEvent.OccurredAt.ToUniversalTime(),
+            AnswerDueAt: dispute.ClientInfoDueAt?.ToUniversalTime());
 
         return new OutboxMessage
         {

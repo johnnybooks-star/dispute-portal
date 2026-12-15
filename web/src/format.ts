@@ -36,3 +36,11 @@ export function centsFrom(text: string): number | null {
 function isDateOnly(value: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value)
 }
+
+/**
+ * Whether the bank is still working on a dispute, so the date it promised to resolve it by still applies. A declined
+ * dispute waiting for a possible appeal, or one already resolved, has had its decision: the promise no longer fits.
+ */
+export function beingWorkedOn(status: string) {
+  return ['Submitted', 'InReview', 'PendingApproval', 'AwaitingClientInfo', 'Appealed'].includes(status)
+}

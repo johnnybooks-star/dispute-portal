@@ -71,6 +71,13 @@ The first release: a client can view their transactions, dispute one, follow it 
 
 ### Changed
 
+- Audit fixes: every service refuses a request body over 64 KiB; a test proves every API endpoint requires the
+  client or is marked public on purpose; the reason suggestion matches whole words, ignores negation and never
+  suggests a reason that returns less money; the resolution promise shows only while a dispute is being worked on
+  (a declined one shows its appeal date); an answer or appeal being typed survives a reload; the question SMS says
+  when to reply by (`answerDueAt`, a new optional event property); the Windows script stops only its own container.
+  The demo history adds a dispute waiting for an answer and a declined one that can still be appealed.
+
 - A Windows start script, `scripts/run-demo.cmd`, runs the one-container demo with a double-click.
 
 - Before a consultant picks a dispute up, the system now helps: the form suggests, kindly, a reason that fits the

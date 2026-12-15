@@ -60,10 +60,15 @@ public sealed class DisputeEventV1Tests
         // with one of these names needs a deliberate decision, not a quiet addition.
         string[] forbidden = ["amount", "merchant", "card", "description", "text", "question", "answer", "name", "phone", "email"];
 
+        // Decided on purpose: AnswerDueAt is the date an answer is due, never the answer itself, so a client can be
+        // told by SMS when to reply. Any other name that matches still fails.
+        string[] decided = ["answerdueat"];
+
         var names = typeof(DisputeEventV1).GetProperties().Select(p => p.Name.ToLowerInvariant()).ToList();
 
         names.ShouldNotBeEmpty();
-        names.Where(name => forbidden.Any(name.Contains)).ShouldBeEmpty();
+        names.Where(name => forbidden.Any(name.Contains) && !decided.Contains(name)).ShouldBeEmpty();
+        typeof(DisputeEventV1).GetProperty("AnswerDueAt")!.PropertyType.ShouldBe(typeof(DateTimeOffset?));
     }
 
     private static string ExamplePath => Path.Combine(AppContext.BaseDirectory, "Examples", "dispute-event-v1.json");

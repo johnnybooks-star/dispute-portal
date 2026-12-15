@@ -233,7 +233,7 @@ public sealed class CustomerFlowTests(PostgresDatabase database) : IAsyncLifetim
     public async Task A_version_that_is_not_a_specific_version_is_refused_as_missing(string ifMatch)
     {
         var client = _api.ClientFor(DemoClient);
-        var created = await SubmitAsync(client, "TXN-D001-0109", "UnauthorisedOrFraud", "I never signed up for this gym.");
+        var created = await SubmitAsync(client, "TXN-D001-0118", "UnauthorisedOrFraud", "I never signed up for this.");
         var id = created.Json.GetProperty("summary").GetProperty("id").GetString();
 
         using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/disputes/{id}/withdraw");
@@ -279,6 +279,25 @@ public sealed class CustomerFlowTests(PostgresDatabase database) : IAsyncLifetim
     [Fact]
     public async Task Checking_a_reason_for_a_transaction_that_is_not_the_client_s_is_a_404() =>
         (await CheckReasonAsync(_api.ClientFor(DemoClient), "TXN-SOMEONE-ELSE", "DuplicateCharge", "twice")).Status
+            .ShouldBe(HttpStatusCode.NotFound);
+
+    [Fact]
+    public async Task An_oversized_body_is_refused_with_413_before_it_is_read()
+    {
+        var huge = System.Text.Encoding.UTF8.GetBytes(
+            $"{{\"transactionId\":\"TXN-D001-0104\",\"reason\":\"DuplicateCharge\",\"description\":\"{new string('x', 100 * 1024)}\"}}");
+        using var body = new ByteArrayContent(huge);
+        body.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+
+        var response = await _api.ClientFor(DemoClient).PostAsync(new Uri("/api/v1/disputes/reason-check", UriKind.Relative), body, Token);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
+    }
+
+    [Fact]
+    public async Task A_transaction_id_longer_than_any_real_one_is_treated_as_not_found() =>
+        (await CheckReasonAsync(_api.ClientFor(DemoClient), new string('T', 200), "DuplicateCharge", "twice")).Status
             .ShouldBe(HttpStatusCode.NotFound);
 
     private static async Task<(HttpStatusCode Status, JsonElement Json)> CheckReasonAsync(

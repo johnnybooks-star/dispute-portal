@@ -28,12 +28,25 @@ public static class ServiceDefaults
     /// </summary>
     public const string ReadyTag = "ready";
 
+    /// <summary>
+    /// The largest request body any service accepts. The largest legitimate body is a dispute with a 2,000-character
+    /// description, a few kilobytes, so 64 KiB leaves room without letting a caller make a service hold tens of
+    /// megabytes in memory (Kestrel's default is about 30 MB).
+    /// </summary>
+    public const long MaxRequestBodyBytes = 64 * 1024;
+
     public static WebApplicationBuilder AddServiceDefaults(this WebApplicationBuilder builder, string serviceName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(serviceName);
 
         // Do not advertise the web server in responses.
-        builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
+        builder.WebHost.ConfigureKestrel(options =>
+        {
+            options.AddServerHeader = false;
+
+            // Enforced while the body streams in, so a body without a declared length is cut off too.
+            options.Limits.MaxRequestBodySize = MaxRequestBodyBytes;
+        });
 
         builder.AddTelemetry(serviceName);
 
@@ -59,6 +72,17 @@ public static class ServiceDefaults
     {
         app.UseExceptionHandler();
         app.UseStatusCodePages();
+
+        // A body that declares itself too large is refused before any of it is read, with problem details rather
+        // than Kestrel's bare 413. Kestrel's limit above catches a body that lies about its length or declares none.
+        app.Use((context, next) =>
+            context.Request.ContentLength > MaxRequestBodyBytes
+                ? Results.Problem(
+                        title: "That request is too large",
+                        detail: "Please shorten what you've written and try again.",
+                        statusCode: StatusCodes.Status413PayloadTooLarge)
+                    .ExecuteAsync(context)
+                : next(context));
 
         if (ManagementPort(app.Configuration) is { } managementPort)
         {

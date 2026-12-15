@@ -8,7 +8,8 @@ namespace DisputePortal.Disputes.Infrastructure.CoreBanking;
 
 /// <summary>
 /// Past disputes for the demo client, so the history view has something to show the first time the portal is opened:
-/// one refunded, one declined after an appeal, one withdrawn, and one still open with a moved resolution date.
+/// one refunded, one declined after an appeal, one withdrawn, one still open with a moved resolution date, one waiting
+/// for the client's answer, and one declined that can still be appealed.
 /// </summary>
 /// <remarks>
 /// Every dispute is built through the domain's own methods at times in the past, so each one has gone through the same
@@ -94,7 +95,27 @@ public static class DemoHistory
             "We're sorry for the wait. We're still waiting for the parking operator's records, and they have 10 more "
             + "days to send them.", policy, lodged.AddDays(3));
 
-        db.Disputes.AddRange(refunded, final, withdrawn, open);
+        // Waiting for the client's answer: shows the question and the answer form.
+        lodged = now.AddDays(-6);
+        var question = await LodgeAsync("TXN-D001-0109", DisputeReason.CancelledRecurringStillCharged,
+            "I cancelled my gym membership in October, but they still took the debit order.", null, lodged);
+        question.Claim(AgentSipho, lodged.AddHours(3));
+        question.RequestInformation(AgentSipho,
+            "Thank you for letting us know. Could you tell us the date you cancelled, and how you let the gym know?",
+            policy, now.AddHours(-2));
+
+        // Declined, and the client can still appeal: shows the appeal date and the appeal form.
+        lodged = now.AddDays(-20);
+        var appealable = await LodgeAsync("TXN-D001-0116", DisputeReason.GoodsOrServicesNotReceived,
+            "The airline cancelled my flight and promised a refund that never came.", null, lodged);
+        appealable.Claim(AgentLerato, lodged.AddHours(2));
+        appealable.Decline(AgentLerato, new DeclineExplanation(
+                "Thank you for your patience while we looked into this. The airline's records show the refund for the "
+                + "cancelled flight was paid back to your card, so the money has already been returned to you.",
+                "The airline's refund record and your card statement."),
+            policy, now.AddDays(-3));
+
+        db.Disputes.AddRange(refunded, final, withdrawn, open, question, appealable);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

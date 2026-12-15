@@ -22,6 +22,10 @@ namespace DisputePortal.Contracts.Disputes;
 /// <param name="ClientTitle">The title the client sees for this event on their timeline, for example "We received your dispute".</param>
 /// <param name="Channel">How the client was in touch when it happened, for example <c>Online</c> or <c>CallCentre</c>.</param>
 /// <param name="OccurredAt">When it happened, in UTC.</param>
+/// <param name="AnswerDueAt">
+/// While the bank is waiting for the client's answer, the moment the answer is due, in UTC; otherwise null. Added
+/// after the first release as an optional property, so earlier messages and consumers still work.
+/// </param>
 public sealed record DisputeEventV1(
     Guid EventId,
     string EventType,
@@ -34,4 +38,5 @@ public sealed record DisputeEventV1(
     DateTimeOffset ResolutionDueAt,
     string ClientTitle,
     string Channel,
-    DateTimeOffset OccurredAt);
+    DateTimeOffset OccurredAt,
+    DateTimeOffset? AnswerDueAt = null);

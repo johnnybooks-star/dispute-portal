@@ -1,7 +1,7 @@
 import { api } from '../api.ts'
 import { Alert, Loading, StatusChip, UrgentChip } from '../components/Common.tsx'
 import styles from '../components/ui.module.css'
-import { day, longDay, money } from '../format.ts'
+import { beingWorkedOn, day, longDay, money } from '../format.ts'
 import { href } from '../router.ts'
 import { useLoad } from '../useLoad.ts'
 
@@ -52,7 +52,11 @@ export function DisputesPage({ view }: { view: 'active' | 'history' }) {
                     <StatusChip status={d.status} label={d.statusLabel} /> {d.urgent && <UrgentChip />}
                   </span>
                   <span className={styles.muted}>
-                    {d.closedAt ? `Ended ${day(d.closedAt)}` : `Resolve by ${longDay(d.resolutionDueAt)}`}
+                    {d.closedAt
+                      ? `Ended ${day(d.closedAt)}`
+                      : beingWorkedOn(d.status)
+                        ? `Resolve by ${longDay(d.resolutionDueAt)}`
+                        : 'Decision made'}
                   </span>
                 </div>
               </a>

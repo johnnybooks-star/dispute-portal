@@ -10,5 +10,6 @@
   "resolutionDueAt": "2027-01-20T22:00:00+00:00",
   "clientTitle": "We need a little more time",
   "channel": "Workbench",
-  "occurredAt": "2026-12-11T08:30:00+00:00"
+  "occurredAt": "2026-12-11T08:30:00+00:00",
+  "answerDueAt": null
 }

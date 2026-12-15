@@ -43,8 +43,9 @@ internal static class NotificationTemplates
         {
             "DisputeSubmitted" =>
                 $"Thank you, we've received dispute {reference}. We'll resolve it by {due} and keep you updated in the app.",
-            "InformationRequested" =>
-                $"Dispute {reference}: we have a question that will help us resolve it. Please reply in the app.",
+            "InformationRequested" => dispute.AnswerDueAt is { } answerBy
+                ? $"Dispute {reference}: we have a question that will help us resolve it. Please reply in the app by {Day(answerBy)}."
+                : $"Dispute {reference}: we have a question that will help us resolve it. Please reply in the app.",
             "InformationRequestExpired" =>
                 $"Dispute {reference}: we didn't hear back in time, so we've made a decision. Your options are explained in the app.",
             "ResolutionDateChanged" =>

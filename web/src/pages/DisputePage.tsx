@@ -2,7 +2,7 @@ import { type FormEvent, useState } from 'react'
 import { ApiError, api, type Dispute, type Versioned } from '../api.ts'
 import { Alert, Loading, Problems, StatusChip, UrgentChip } from '../components/Common.tsx'
 import styles from '../components/ui.module.css'
-import { day, longDay, moment, money } from '../format.ts'
+import { beingWorkedOn, day, longDay, moment, money } from '../format.ts'
 import { href } from '../router.ts'
 import { useLoad } from '../useLoad.ts'
 
@@ -12,6 +12,11 @@ export function DisputePage({ id }: { id: string }) {
   const [problem, setProblem] = useState<ApiError | null>(null)
   const [busy, setBusy] = useState(false)
 
+  // What the client is typing for an answer or an appeal. Kept here, not in the form, because the form disappears
+  // while the page reloads after a stale-version refusal, and a long appeal must not be lost with it.
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const draft = (name: string) => ({ value: drafts[name] ?? '', onChange: (text: string) => setDrafts((d) => ({ ...d, [name]: text })) })
+
   if (load.state === 'loading') return <Loading />
   if (load.state === 'failed') return <Alert kind="error" title="We couldn't load this dispute">{load.message}</Alert>
 
@@ -19,16 +24,20 @@ export function DisputePage({ id }: { id: string }) {
   const { summary, actions } = dispute
   const open = summary.status !== 'Withdrawn' && summary.status !== 'Closed'
 
-  /** Runs a change against the version on screen. If the dispute changed meanwhile, shows the latest version instead. */
-  async function act(change: (etag: string) => Promise<Versioned<Dispute>>) {
+  /**
+   * Runs a change against the version on screen. If the dispute changed meanwhile (412), or the step no longer fits
+   * where it is (409), shows the latest version instead; any text being typed is kept.
+   */
+  async function act(change: (etag: string) => Promise<Versioned<Dispute>>, sent?: string) {
     setBusy(true)
     setProblem(null)
     try {
       set(await change(etag))
+      if (sent) setDrafts((d) => ({ ...d, [sent]: '' }))
     } catch (error) {
       const failure = error instanceof ApiError ? error : new ApiError(0, { detail: String(error) })
       setProblem(failure)
-      if (failure.status === 412) reload()
+      if (failure.status === 412 || failure.status === 409) reload()
     } finally {
       setBusy(false)
     }
@@ -53,10 +62,18 @@ export function DisputePage({ id }: { id: string }) {
         </p>
       </header>
 
-      {open && (
+      {beingWorkedOn(summary.status) && (
         <p className={styles.promise}>
           We'll resolve this by <strong>{longDay(summary.resolutionDueAt)}</strong>. If that changes, we'll tell you why.
         </p>
+      )}
+      {summary.status === 'Declined' && actions.appealBy && (
+        <p className={styles.promise}>
+          If you'd like us to look again, you can appeal until <strong>{longDay(actions.appealBy)}</strong>.
+        </p>
+      )}
+      {summary.status === 'Upheld' && (
+        <p className={styles.promise}>This was resolved in your favour. We'll let you know when the money is back in your account.</p>
       )}
 
       {problem && <Problems message={problem.message} violations={problem.violations} />}
@@ -69,7 +86,8 @@ export function DisputePage({ id }: { id: string }) {
           label="Your answer"
           submitLabel="Send answer"
           busy={busy}
-          onSubmit={(text) => act((tag) => api.answer(id, tag, text))}
+          {...draft('answer')}
+          onSubmit={(text) => act((tag) => api.answer(id, tag, text), 'answer')}
         />
       )}
 
@@ -81,7 +99,8 @@ export function DisputePage({ id }: { id: string }) {
           label="Tell us why you'd like us to look again"
           submitLabel="Send appeal"
           busy={busy}
-          onSubmit={(text) => act((tag) => api.appeal(id, tag, text))}
+          {...draft('appeal')}
+          onSubmit={(text) => act((tag) => api.appeal(id, tag, text), 'appeal')}
         />
       )}
 
@@ -159,9 +178,12 @@ function TextAction(props: {
   label: string
   submitLabel: string
   busy: boolean
+  value: string
+  onChange: (text: string) => void
   onSubmit: (text: string) => Promise<void>
 }) {
-  const [text, setText] = useState('')
+  const text = props.value
+  const setText = props.onChange
   const fieldId = props.submitLabel.replace(/\s/g, '-').toLowerCase()
 
   async function submit(event: FormEvent) {

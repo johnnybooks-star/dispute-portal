@@ -59,6 +59,17 @@ public sealed partial class NotificationTemplateTests
     }
 
     [Fact]
+    public void A_question_says_by_when_to_answer_because_no_answer_means_a_decline()
+    {
+        var message = NotificationTemplates.For(Event("InformationRequested") with
+        {
+            AnswerDueAt = new DateTimeOffset(2026, 12, 21, 21, 59, 0, TimeSpan.Zero),
+        });
+
+        message.ShouldBe("Dispute DSP-2026-000123: we have a question that will help us resolve it. Please reply in the app by 21 December 2026.");
+    }
+
+    [Fact]
     public void Dates_are_the_client_s_calendar_day_in_south_african_time()
     {
         // 22:00 UTC is already midnight, the next day, in South Africa.
