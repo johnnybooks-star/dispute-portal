@@ -14,7 +14,7 @@ export function TransactionsPage() {
       <h2 id="transactions-title" className={styles.pageTitle}>
         Transactions
       </h2>
-      <p className={styles.muted}>Something look wrong? Choose Dispute next to the transaction.</p>
+      <p className={styles.muted}>Does something look wrong? Choose Dispute next to the transaction and we'll look into it.</p>
 
       {load.state === 'loading' && <Loading />}
       {load.state === 'failed' && <Alert kind="error" title="We couldn't load your transactions">{load.message}</Alert>}

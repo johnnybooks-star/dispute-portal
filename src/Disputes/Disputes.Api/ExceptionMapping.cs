@@ -26,19 +26,20 @@ internal sealed class ExceptionMapping(IProblemDetailsService problemDetails) : 
         var problem = exception switch
         {
             DisputeRuleViolationException rules => Problem(StatusCodes.Status422UnprocessableEntity,
-                "The dispute can't be accepted", rules.Message,
+                "Please check a few things", rules.Message,
                 ("violations", rules.Violations.Select(v => new { code = v.Code, message = v.Message }).ToArray())),
             InvalidDisputeTransitionException => Problem(StatusCodes.Status409Conflict,
-                "Not possible right now", "That can't be done at this stage of the dispute. Please refresh to see where it is."),
+                "That's not possible right now",
+                "That step isn't available at this stage of your dispute. Please refresh the page to see the latest."),
             DisputeAlreadyOpenException open => Problem(StatusCodes.Status409Conflict,
-                "Already disputed", open.Message,
+                "You've already disputed this", open.Message,
                 ("existing", open.Existing is { } e ? new { id = e.DisputeId, reference = e.Reference } : null)),
             SubmissionKeyReusedException reused => Problem(StatusCodes.Status422UnprocessableEntity,
                 "Idempotency-Key already used", reused.Message),
             DisputeChangedException changed => Problem(StatusCodes.Status412PreconditionFailed,
-                "The dispute has changed", changed.Message),
-            NotFoundException notFound => Problem(StatusCodes.Status404NotFound, "Not found", notFound.Message),
-            BadHttpRequestException bad => Problem(bad.StatusCode, "Bad request", bad.Message),
+                "Your dispute was updated", changed.Message),
+            NotFoundException notFound => Problem(StatusCodes.Status404NotFound, "We couldn't find that", notFound.Message),
+            BadHttpRequestException bad => Problem(bad.StatusCode, "Something went wrong with that request", bad.Message),
             _ => null,
         };
 

@@ -203,7 +203,7 @@ internal sealed class CustomerIdentity : IEndpointFilter
         if (!Guid.TryParse(http.Request.Headers[Header].ToString(), out var customerId) || customerId == Guid.Empty)
         {
             return TypedResults.Problem(
-                title: "Not signed in",
+                title: "Please sign in",
                 detail: "Please sign in to see your transactions and disputes.",
                 statusCode: StatusCodes.Status401Unauthorized);
         }

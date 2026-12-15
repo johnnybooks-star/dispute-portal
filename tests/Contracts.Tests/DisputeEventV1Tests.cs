@@ -21,7 +21,7 @@ public sealed class DisputeEventV1Tests
         Status: "InReview",
         Outcome: null,
         ResolutionDueAt: new DateTimeOffset(2027, 1, 20, 22, 0, 0, TimeSpan.Zero),
-        ClientTitle: "Resolution date changed",
+        ClientTitle: "We need a little more time",
         Channel: "Workbench",
         OccurredAt: new DateTimeOffset(2026, 12, 11, 8, 30, 0, TimeSpan.Zero));
 

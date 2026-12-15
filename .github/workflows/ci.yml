@@ -271,7 +271,7 @@ jobs:
                 bodies=$(query "SELECT DISTINCT body FROM notifications.notifications WHERE body LIKE '"'"'%'"'"' || '"'"'$REFERENCE'"'"' || '"'"'%'"'"'")
                 echo "$bodies"
                 test "$(echo "$bodies" | wc -l)" = "1"
-                echo "$bodies" | grep -q "^Dispute $REFERENCE received\. We will resolve it by "
+                echo "$bodies" | grep -q "^Thank you, we.ve received dispute $REFERENCE\. We.ll resolve it by "
                 if echo "$bodies" | grep -q -i "charged twice" || echo "$bodies" | grep -q -E "R ?[0-9]"; then
                   echo "The message carries what the client typed or an amount" >&2
                   exit 1

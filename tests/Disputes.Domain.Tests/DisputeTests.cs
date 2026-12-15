@@ -69,7 +69,8 @@ public sealed class DisputeTests
         var tooLong = new string('x', Dispute.MaxDescriptionLength + 1);
         Should.Throw<DisputeRuleViolationException>(() => Dispute.Submit(
             Guid.CreateVersion7(), "DSP-2026-000124", CustomerId, CardPurchase(), DisputeReason.DuplicateCharge,
-            tooLong, Money.Zar(25_000), Policy, Now)).Violations[0].Code.ShouldBe("TextTooLong");
+            tooLong, Money.Zar(25_000), Policy, Now)).Violations[0].ShouldBe(new RuleViolation(
+                "TextTooLong", "Please keep your description to 2000 characters or fewer."));
 
         Dispute.Submit(Guid.CreateVersion7(), "DSP-2026-000124", CustomerId, CardPurchase(), DisputeReason.DuplicateCharge,
             "  Charged twice.  ", Money.Zar(25_000), Policy, Now).Description.ShouldBe("Charged twice.");

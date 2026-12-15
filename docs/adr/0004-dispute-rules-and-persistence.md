@@ -35,7 +35,11 @@ for most chargebacks. A portal that accepts a dispute the rules no longer allow 
   decided (or standard wording when the client did not answer in time). Every event that declines, withdraws or closes
   a dispute carries "next steps" from one source of wording (`ClientWording`): the appeal date, or on a final decision
   the ombud's details, which a test checks against the terms. The text is recorded on the timeline, so the app, the
-  workbench and notifications show the same words, and the bank can prove what the client was told.
+  workbench and notifications show the same words, and the bank can prove what the client was told. The tone is
+  warm and plain, because someone disputing a payment is often worried about money: bad news opens with an apology
+  and ends with what the client can still do, an answer is thanked, and no step is worded as the client's fault. A
+  text message never carries a bare "declined"; it says a decision was made and the app explains it (tests check
+  both).
 - **A committed date:** the resolution date is set when the dispute is lodged. The assigned agent can move it, with a
   reason the client sees, at most 30 days (configurable) past the date first promised for that round. An earlier date
   is allowed. Each move is a timeline event, which is what a notification will be sent from.

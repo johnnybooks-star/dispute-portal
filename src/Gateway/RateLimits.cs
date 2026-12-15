@@ -48,8 +48,8 @@ internal static class RateLimits
                     Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
 
                 await Results.Problem(
-                        title: "Too many requests",
-                        detail: "Please wait a moment and try again.",
+                        title: "Just a moment, please",
+                        detail: "We're getting a lot of requests right now. Please wait a moment and try again.",
                         statusCode: StatusCodes.Status429TooManyRequests)
                     .ExecuteAsync(context.HttpContext);
             };

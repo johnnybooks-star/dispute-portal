@@ -150,7 +150,7 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
         var now = clock.GetUtcNow();
 
         var transaction = await coreBanking.FindTransactionAsync(customerId, command.TransactionId, cancellationToken)
-            ?? throw new NotFoundException("That transaction wasn't found on your accounts.");
+            ?? throw new NotFoundException("We couldn't find that transaction on your accounts.");
 
         var open = (await store.ListOpenAsync(customerId, cancellationToken))
             .FirstOrDefault(d => d.TransactionId == transaction.TransactionId);
@@ -267,8 +267,9 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
     private RuleViolation AlreadyDecided(Dispute earlier) => earlier.Outcome is DisputeOutcome.Refunded or DisputeOutcome.Reversed
         ? new(AlreadyDecidedCode, $"This transaction was already resolved in your favour ({earlier.Reference}).")
         : new(AlreadyDecidedCode,
-            $"We've already made a decision on this transaction ({earlier.Reference}). If you disagree, you can ask the "
-            + $"{policy.Options.Ombud.Name} to review it: {policy.Options.Ombud.Website}.");
+            $"We've already made a decision on this transaction ({earlier.Reference}), so it can't be disputed again. "
+            + $"If you still disagree, the {policy.Options.Ombud.Name} can review it independently and free of charge: "
+            + $"{policy.Options.Ombud.Website}.");
 
     /// <summary>
     /// Loads the client's dispute, refuses the change if it is not the version the client was looking at, applies it

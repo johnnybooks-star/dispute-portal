@@ -7,7 +7,7 @@ namespace DisputePortal.Disputes.Application;
 public sealed class NotFoundException : Exception
 {
     public NotFoundException()
-        : base("Not found.")
+        : base("We couldn't find that. Please check the link, or go back to your disputes.")
     {
     }
 
@@ -26,7 +26,7 @@ public sealed class NotFoundException : Exception
 public sealed class DisputeAlreadyOpenException : Exception
 {
     public DisputeAlreadyOpenException(OpenDispute existing)
-        : base($"You already have an open dispute for this transaction ({existing?.Reference}).")
+        : base($"You've already disputed this transaction ({existing?.Reference}), and we're working on it.")
     {
         Existing = existing;
     }
@@ -55,7 +55,8 @@ public sealed class DisputeAlreadyOpenException : Exception
 public sealed class DisputeChangedException : Exception
 {
     public DisputeChangedException()
-        : base("This dispute has changed since you opened it. Please look at the latest version and try again.")
+        : base("Your dispute was updated while you had it open. We've loaded the latest version, so please check it "
+            + "and try again.")
     {
     }
 

@@ -31,7 +31,7 @@ public sealed class DisputePolicyTests
         var violations = _policy.CheckEligibility(TestData.CardPurchase(occurredAt: TestData.Now.AddDays(-121)), TestData.Now);
 
         Codes(violations).ShouldBe([DisputePolicy.OutsideDisputeWindow]);
-        violations[0].Message.ShouldBe("Transactions older than 120 days can't be disputed online. Please call us.");
+        violations[0].Message.ShouldBe("This payment is more than 120 days old, so it can't be disputed online. Please call us and we'll help.");
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public sealed class DisputePolicyTests
         var violations = _policy.CheckEligibility(debit, new DateTimeOffset(2026, 5, 1, 0, 1, 0, SouthAfricanCalendar.Offset));
         Codes(violations).ShouldBe([DisputePolicy.OutsideDisputeWindow]);
         violations[0].Message.ShouldBe(
-            "Debit orders can only be disputed online within 60 days. For an older debit order, please call us, " +
+            "Debit orders can be disputed online for up to 60 days. For an older debit order, please call us, " +
             "or ask the company that collected it for a refund.");
     }
 
@@ -75,7 +75,7 @@ public sealed class DisputePolicyTests
         var violations = _policy.CheckEligibility(dollars, TestData.Now);
 
         Codes(violations).ShouldBe([DisputePolicy.CurrencyNotSupported]);
-        violations[0].Message.ShouldBe("Only transactions in rand can be disputed online. Please call us.");
+        violations[0].Message.ShouldBe("We can only take disputes online for payments in rand. Please call us and we'll gladly help.");
     }
 
     [Theory]
@@ -92,7 +92,7 @@ public sealed class DisputePolicyTests
         var violations = _policy.CheckEligibility(TestData.CardPurchase(), TestData.Now, openDisputeReference: "DSP-2026-000123");
 
         Codes(violations).ShouldBe([DisputePolicy.OpenDisputeExists]);
-        violations[0].Message.ShouldBe("You already have an open dispute for this transaction (DSP-2026-000123).");
+        violations[0].Message.ShouldBe("You've already disputed this transaction (DSP-2026-000123), and we're working on it.");
     }
 
     [Theory]

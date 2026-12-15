@@ -161,7 +161,7 @@ public sealed class Dispute
             TransactionId = transaction.TransactionId,
             Transaction = transaction,
             Reason = reason,
-            Description = RequireText(description, MaxDescriptionLength, nameof(description)),
+            Description = RequireText(description, MaxDescriptionLength, "your description"),
             DisputedAmount = amount,
             Status = DisputeStatus.Submitted,
             SlaDueAt = policy.ResolutionDueAt(reason, now),
@@ -207,7 +207,7 @@ public sealed class Dispute
         ArgumentNullException.ThrowIfNull(policy);
         EnsureAllowedFrom(Status == DisputeStatus.InReview, DisputeStatus.AwaitingClientInfo);
         EnsureAssignedTo(agentId);
-        var text = RequireText(question, MaxNoteLength, nameof(question));
+        var text = RequireText(question, MaxNoteLength, "the question");
         var dueAt = policy.ClientInfoDueAt(now);
 
         TransitionTo(DisputeStatus.AwaitingClientInfo, DisputeEventTypes.InformationRequested, Actor.Agent(agentId), now,
@@ -219,7 +219,7 @@ public sealed class Dispute
     public void ProvideInformation(string answer, DateTimeOffset now, ClientContact? contact = null)
     {
         EnsureAllowedFrom(Status == DisputeStatus.AwaitingClientInfo, DisputeStatus.InReview);
-        var text = RequireText(answer, MaxNoteLength, nameof(answer));
+        var text = RequireText(answer, MaxNoteLength, "your answer");
         contact ??= ClientContact.Online;
         TransitionTo(DisputeStatus.InReview, DisputeEventTypes.InformationProvided, contact.ActorFor(CustomerId), now,
             new() { ["answer"] = text }, contact.Channel);
@@ -256,7 +256,8 @@ public sealed class Dispute
         {
             throw new DisputeRuleViolationException(new RuleViolation(
                 "DecisionAlreadyMade",
-                "This dispute already has a decision, and your appeal will end in a final one. It can't be withdrawn now."));
+                "We've already made a decision on this dispute and we're now reviewing your appeal, so it can't be "
+                + "withdrawn at this stage. We'll let you know the outcome of your appeal."));
         }
 
         contact ??= ClientContact.Online;
@@ -344,18 +345,19 @@ public sealed class Dispute
         {
             throw new DisputeRuleViolationException(new RuleViolation(
                 "NoAppealsLeft",
-                "This dispute has already been appealed, so this decision is final. "
-                + "If you disagree, you can ask the National Financial Ombud to review it."));
+                "You've already appealed this dispute, so this is our final decision. If you still disagree, "
+                + $"the {policy.Options.Ombud.Name} can review it independently and free of charge."));
         }
 
         if (SouthAfricanCalendar.DateOf(now) > policy.LastDayToAppeal(RequireDeclinedAt()))
         {
             throw new DisputeRuleViolationException(new RuleViolation(
                 "AppealWindowClosed", string.Create(CultureInfo.InvariantCulture,
-                    $"Disputes can only be appealed within {policy.Options.AppealWindowDays} days of being declined.")));
+                    $"We're sorry, the time to appeal has passed. An appeal needs to reach us within "
+                    + $"{policy.Options.AppealWindowDays} days of our decision.")));
         }
 
-        var text = RequireText(grounds, MaxNoteLength, nameof(grounds));
+        var text = RequireText(grounds, MaxNoteLength, "your reasons for appealing");
         var dueAt = policy.ResolutionDueAt(Reason, now);
         contact ??= ClientContact.Online;
         TransitionTo(DisputeStatus.Appealed, DisputeEventTypes.Appealed, contact.ActorFor(CustomerId), now,
@@ -414,7 +416,7 @@ public sealed class Dispute
         ArgumentNullException.ThrowIfNull(policy);
         EnsureActionAllowed(Status is DisputeStatus.InReview or DisputeStatus.AwaitingClientInfo, "Moving the resolution date");
         EnsureAssignedTo(agentId);
-        var text = RequireText(reason, MaxNoteLength, nameof(reason));
+        var text = RequireText(reason, MaxNoteLength, "the reason for the new date");
         var dueAt = policy.Calendar.NextBusinessDayIfClosed(newDueAt);
 
         if (dueAt <= now)
@@ -609,18 +611,19 @@ public sealed class Dispute
             RequireText(explanation.Considered, MaxNoteLength, "what was considered"));
     }
 
-    private static string RequireText(string? text, int maxLength, string parameterName)
+    /// <param name="what">The field in plain words, as the person typing it would name it, for example "your answer".</param>
+    private static string RequireText(string? text, int maxLength, string what)
     {
         var trimmed = text?.Trim();
         if (string.IsNullOrEmpty(trimmed))
         {
-            throw new DisputeRuleViolationException(new RuleViolation("TextRequired", "Please add some detail."));
+            throw new DisputeRuleViolationException(new RuleViolation("TextRequired", "Please add a few words so we can understand."));
         }
 
         if (trimmed.Length > maxLength)
         {
             throw new DisputeRuleViolationException(new RuleViolation("TextTooLong", string.Create(
-                CultureInfo.InvariantCulture, $"Please keep {parameterName} to {maxLength} characters or fewer.")));
+                CultureInfo.InvariantCulture, $"Please keep {what} to {maxLength} characters or fewer.")));
         }
 
         if (HasHiddenCharacters(trimmed))

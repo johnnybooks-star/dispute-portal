@@ -69,6 +69,13 @@ The first release: a client can view their transactions, dispute one, follow it 
 - Every timeline event carries a sequence number within its dispute, so events written in the same instant keep
   their order.
 
+### Changed
+
+- Client wording is kinder throughout: timeline headings, status labels, decisions and their next steps, rule and
+  error messages, the demo case texts and the SMS and push templates. Bad news opens with an apology and ends with the
+  client's options, answers are thanked, and no SMS says "declined". Field names in length errors are now plain words
+  ("your answer") instead of names from the code.
+
 ### Security
 
 - Two independent reviews; every Critical, High and Medium finding fixed with a test before release. Open Low items
