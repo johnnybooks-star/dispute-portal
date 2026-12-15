@@ -296,7 +296,8 @@ storage" promise is checked on every kind of response and in the web app's code.
 - **Open review findings** are tracked, not hidden: the audit table still needs a retention path, which is in the
   [threat model](docs/threat-model.md)'s residual risks with what closes it. CI runs Semgrep, with the project's own
   rules; CodeQL's data-flow analysis waits on the repository's visibility (GitHub offers it free for public
-  repositories). The accepted image vulnerability is in [SECURITY.md](SECURITY.md#accepted-risks).
+  repositories). There are no accepted image vulnerabilities; the last one was closed when a patched runtime image
+  was published ([SECURITY.md](SECURITY.md#accepted-risks)).
 
 ## Decisions and further reading
 

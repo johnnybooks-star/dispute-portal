@@ -1,13 +1,6 @@
 # Accepted vulnerabilities, each with a reason and an expiry date. Trivy stops ignoring an entry the day after it
 # expires, so CI fails again and the decision has to be made afresh. See "Accepted risks" in SECURITY.md.
 
-vulnerabilities:
-  - id: CVE-2026-136270
-    # glibc (libc6 2.39-0ubuntu8.12) in mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled. Fixed in
-    # 2.39-0ubuntu8.13, but Microsoft has not yet published a runtime image with it.
-    statement: >-
-      Needs an attacker who can set environment variables in the container and run a setuid program. The runtime
-      images have no shell and no setuid or setgid files (checked in CI), run as a non-root user with
-      no-new-privileges and no capabilities. Accepted by John-Sebastian Mphuthi on 2026-12-11 until a patched image
-      is published.
-    expired_at: 2026-12-25
+# None today. CVE-2026-136270 (glibc) was accepted from 11 to 15 December 2026 and closed by moving to the rebuilt
+# .NET 10.0.16 runtime image, which carries libc6 2.39-0ubuntu8.13.
+vulnerabilities: []

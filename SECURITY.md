@@ -23,8 +23,11 @@ A known vulnerability is accepted only with a reason, an owner and an expiry dat
 listed here and in [`.trivyignore.yaml`](.trivyignore.yaml). The image scan in CI stops ignoring it once it expires,
 so the build fails and the decision has to be made again.
 
-| Vulnerability | Where | Why it is accepted | Owner | Expires |
-|---|---|---|---|---|
-| CVE-2026-136270 (glibc, HIGH) | `libc6` 2.39-0ubuntu8.12 in the .NET 10.0.16 chiseled runtime image | Fixed upstream, but no patched .NET runtime image exists yet. Exploiting it needs an attacker who can set environment variables in the container and run a setuid program. The images have no shell and no setuid or setgid files (checked in CI), and run as a non-root user with no-new-privileges and no capabilities | John-Sebastian Mphuthi | 2026-12-25 |
+There are no accepted risks today.
 
-When a patched image is published, update the digest in the `Dockerfile` and remove the entry from both places.
+| Closed | Vulnerability | How it was handled |
+|---|---|---|
+| 2026-12-15 | CVE-2026-136270 (glibc, HIGH) in the .NET 10.0.16 chiseled runtime image | Accepted on 11 December by John-Sebastian Mphuthi with compensating controls (no shell, no setuid or setgid files, non-root, no capabilities) while no patched image existed. Microsoft then rebuilt the 10.0.16 image with `libc6` 2.39-0ubuntu8.13; the `Dockerfile` pins that build by digest and the exception was removed, so the CI image scan now proves it gone. |
+
+When a patched image is published for an accepted risk, update the digest in the `Dockerfile` and remove the entry
+from both places.

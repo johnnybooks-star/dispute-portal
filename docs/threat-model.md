@@ -103,7 +103,6 @@ Accepted for now, each with its owner and what would close it.
 | Removing the newest audit records is not visible from the chain alone | A chain proves order and content, not that nothing was cut off the end | A signed copy of each chain's head, stored where the database owner cannot write (WORM storage) |
 | A database superuser can disable triggers | Superusers can do anything in PostgreSQL | The hash chain shows edits; production access through break-glass accounts with alerts |
 | One rate-limit counter per gateway instance | No shared store yet | A shared counter in Valkey |
-| CVE-2026-136270 in the .NET runtime image | No patched image published yet | A patched image; the acceptance expires on 25 December 2026 ([SECURITY.md](../SECURITY.md#accepted-risks)) |
 | The demo container has no sign-in | It is for local evaluation | It publishes its port on loopback only; production uses sign-in (below) |
 | The audit table has no retention path | Partitioning it would weaken the unique position per chain | Archive whole chains of closed disputes after retention; destroy the fingerprint key |
 | The notifications service's record of handled events has no retention path | It is small per event and must outlive the topic's retention | A scheduled delete of records older than the topic keeps events, run through a guarded function as for the outbox |
