@@ -71,6 +71,8 @@ The first release: a client can view their transactions, dispute one, follow it 
 
 ### Changed
 
+- A Windows start script, `scripts/run-demo.cmd`, runs the one-container demo with a double-click.
+
 - Before a consultant picks a dispute up, the system now helps: the form suggests, kindly, a reason that fits the
   client's words better (the client decides), and lodging checks the client's own transactions, recording the
   matching payment for a duplicate charge or the earlier payments for a cancelled subscription on the timeline
