@@ -71,6 +71,8 @@ The first release: a client can view their transactions, dispute one, follow it 
 
 ### Changed
 
+- The runtime images move to the rebuilt .NET 10.0.16 chiseled image, which fixes CVE-2026-136270 (glibc). Its
+  acceptance is removed, so the image scan in CI now has no exceptions.
 - Client wording is kinder throughout: timeline headings, status labels, decisions and their next steps, rule and
   error messages, the demo case texts and the SMS and push templates. Bad news opens with an apology and ends with the
   client's options, answers are thanked, and no SMS says "declined". Field names in length errors are now plain words
@@ -82,8 +84,6 @@ The first release: a client can view their transactions, dispute one, follow it 
 
 - Two independent reviews; every Critical, High and Medium finding fixed with a test before release. Open Low items
   are listed in the README.
-- CVE-2026-136270 in the .NET runtime base image is accepted until 25 December 2026 with compensating controls; see
-  SECURITY.md.
 - The gateway removes forwarding and override headers a caller could fake, answers health only on an unpublished
   management port, sends the security headers even when it rejects a host name, and never lets an API response be
   stored.
