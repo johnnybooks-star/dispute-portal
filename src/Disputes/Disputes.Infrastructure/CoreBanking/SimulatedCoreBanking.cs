@@ -45,6 +45,8 @@ public sealed class SimulatedCoreBanking(TimeProvider clock) : ICoreBanking
         (75, "TXN-D001-0115", Everyday, 42_000, TransactionDirection.Debit, TransactionChannel.DebitOrder, TransactionStatus.Posted, "Lifestyle Cover insurance"),
         (130, "TXN-D001-0116", Everyday, 385_000, TransactionDirection.Debit, TransactionChannel.Card, TransactionStatus.Posted, "Coastal Airlines"),
         (32, "TXN-D001-0117", Savings, 50_000, TransactionDirection.Credit, TransactionChannel.InternalTransfer, TransactionStatus.Posted, "Transfer from everyday account"),
+        // Last month's StreamFlix payment, so a "cancelled but still charged" dispute has an earlier payment to find.
+        (36, "TXN-D001-0118", Everyday, 19_900, TransactionDirection.Debit, TransactionChannel.Card, TransactionStatus.Posted, "StreamFlix subscription"),
     ];
 
     public Task<CustomerProfile?> FindCustomerAsync(Guid customerId, CancellationToken cancellationToken) =>

@@ -64,6 +64,19 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
     public Task<CustomerProfile?> FindCustomerAsync(Guid customerId, CancellationToken cancellationToken) =>
         coreBanking.FindCustomerAsync(customerId, cancellationToken);
 
+    /// <summary>
+    /// Whether what the client wrote fits the reason they chose, for the transaction they chose. Returns a better
+    /// reason to suggest, or null. Nothing is stored and nothing is refused: the client can keep their choice.
+    /// </summary>
+    public async Task<ReasonSuggestion?> CheckReasonAsync(
+        Guid customerId, string transactionId, DisputeReason reason, string? description, CancellationToken cancellationToken)
+    {
+        var transaction = await coreBanking.FindTransactionAsync(customerId, transactionId, cancellationToken)
+            ?? throw new NotFoundException("We couldn't find that transaction on your accounts.");
+
+        return ReasonCheck.Suggest(reason, description, policy.ReasonsFor(transaction.Channel));
+    }
+
     /// <summary>The client's transactions, each with whether it can be disputed and, if not, why.</summary>
     public async Task<IReadOnlyList<TransactionView>> ListTransactionsAsync(Guid customerId, CancellationToken cancellationToken)
     {
@@ -176,6 +189,15 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
             policy,
             now,
             submissionKey: key);
+
+        // Gather what the client's own transactions can show before anyone picks the dispute up. It is one more read
+        // of data the client's transactions screen already shows, so it stays on the request path, and the client
+        // sees the result as soon as the dispute is lodged.
+        var history = await coreBanking.ListTransactionsAsync(customerId, cancellationToken);
+        if (AutomaticChecks.For(transaction, command.Reason, history) is { } findings)
+        {
+            dispute.RecordAutomaticChecks(findings, now);
+        }
 
         if (command.Hardship)
         {

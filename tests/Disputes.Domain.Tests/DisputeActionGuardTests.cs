@@ -45,6 +45,9 @@ public sealed class DisputeActionGuardTests
             (d => d.ChangeResolutionDate(AgentLerato, Now.AddDays(40), "Waiting for the merchant's records.", Policy, Soon),
                 [DisputeStatus.InReview, DisputeStatus.AwaitingClientInfo]),
 
+        // The system's checks run once, at lodging, before anyone picks the dispute up.
+        ["RecordAutomaticChecks"] = (d => d.RecordAutomaticChecks("We found another payment.", Soon), [DisputeStatus.Submitted]),
+
         // Hardship can be declared at any point while the dispute is still open, including while an appeal is possible.
         ["DeclareHardship"] = (d => d.DeclareHardship(Soon), OpenStatuses),
         ["RemoveHardship"] = (d => d.RemoveHardship(Soon.AddMinutes(1)), OpenStatuses),

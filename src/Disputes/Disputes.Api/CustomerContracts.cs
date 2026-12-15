@@ -22,6 +22,22 @@ internal sealed record SubmitDisputeRequest(
 /// </summary>
 internal sealed class ReasonNameConverter() : JsonStringEnumConverter<DisputeReason>(namingPolicy: null, allowIntegerValues: false);
 
+/// <summary>Body of <c>POST /api/v1/disputes/reason-check</c>: the choices on the form, before lodging.</summary>
+internal sealed record ReasonCheckRequest(
+    string TransactionId,
+    [property: JsonConverter(typeof(ReasonNameConverter))] DisputeReason Reason,
+    string? Description);
+
+/// <summary>A reason that seems to fit the client's words better, or null when their choice fits.</summary>
+internal sealed record ReasonCheckResponse(ReasonSuggestionResponse? Suggestion);
+
+/// <summary>The suggested reason's code and label, and the message to show the client.</summary>
+internal sealed record ReasonSuggestionResponse(string Code, string Label, string Message)
+{
+    public static ReasonSuggestionResponse From(ReasonSuggestion suggestion) =>
+        new(suggestion.Reason.ToString(), ClientWording.ReasonLabel(suggestion.Reason), suggestion.Message);
+}
+
 /// <summary>Body for an answer to a question or the grounds of an appeal.</summary>
 internal sealed record TextRequest(string Text);
 
@@ -155,6 +171,7 @@ internal sealed record DisputeResponse(
         ("considered", "What we looked at"),
         ("grounds", "Why you asked us to look again"),
         ("changeReason", "Why we need more time"),
+        ("checks", "What we found"),
     ];
 
     public static DisputeResponse From(Dispute d, ClientActions actions) => new(

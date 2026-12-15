@@ -28,6 +28,7 @@ internal static class CustomerEndpoints
         v1.MapGet("/disputes", ListDisputesAsync).WithName("ListDisputes");
         v1.MapGet("/disputes/{id:guid}", GetDisputeAsync).WithName("GetDispute");
         v1.MapPost("/disputes", SubmitAsync).WithName("SubmitDispute");
+        v1.MapPost("/disputes/reason-check", CheckReasonAsync).WithName("CheckReason");
         v1.MapPost("/disputes/{id:guid}/withdraw", WithdrawAsync).WithName("WithdrawDispute");
         v1.MapPost("/disputes/{id:guid}/answer", AnswerAsync).WithName("AnswerQuestion");
         v1.MapPost("/disputes/{id:guid}/appeal", AppealAsync).WithName("AppealDispute");
@@ -103,6 +104,18 @@ internal static class CustomerEndpoints
         }
 
         return TypedResults.Created($"/api/v1/disputes/{dispute.Id}", body);
+    }
+
+    /// <summary>
+    /// Checks, before lodging, whether the client's words fit the reason they chose. It reads and suggests only: nothing
+    /// is stored, so it needs no idempotency key, and the gateway counts it against the client's change budget.
+    /// </summary>
+    private static async Task<Ok<ReasonCheckResponse>> CheckReasonAsync(
+        HttpContext http, ReasonCheckRequest request, ClientDisputes disputes, CancellationToken cancellationToken)
+    {
+        var suggestion = await disputes.CheckReasonAsync(
+            CustomerIdentity.Of(http), request.TransactionId, request.Reason, request.Description, cancellationToken);
+        return TypedResults.Ok(new ReasonCheckResponse(suggestion is null ? null : ReasonSuggestionResponse.From(suggestion)));
     }
 
     private static async Task<Ok<DisputeResponse>> WithdrawAsync(

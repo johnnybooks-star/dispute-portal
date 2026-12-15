@@ -12,7 +12,8 @@ namespace DisputePortal.Notifications.Messages;
 /// <remarks>
 /// Some events send nothing, on purpose: steps inside the bank (a consultant picking up the case, a second person
 /// asked to approve a refund), things the client just did themselves in the app (answering, withdrawing), and
-/// hardship, which says the client cannot cover essentials and must never reach an outside provider (docs/events).
+/// hardship, which says the client cannot cover essentials and must never reach an outside provider (docs/events), and
+/// the automatic checks at lodging, which the client sees on the confirmation screen straight away.
 /// </remarks>
 internal static class NotificationTemplates
 {
@@ -25,6 +26,7 @@ internal static class NotificationTemplates
         "CreditApprovalRequested",
         "HardshipDeclared",
         "HardshipRemoved",
+        "AutomaticChecksCompleted",
     };
 
     // South Africa keeps UTC+2 all year, so the client's calendar date needs no time zone database.
