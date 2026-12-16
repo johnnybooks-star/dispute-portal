@@ -36,7 +36,8 @@ sent, named anything, with any claimed type.
    put, set retention and get, and never delete; no key exists. The record of each document is append-only (grants
    and triggers), and a dispute with documents can't be deleted.
 7. **Only the upload route takes a large body**, at the gateway and in the API (5 MB plus the form). Every other
-   request keeps the 64 KiB limit. At the WAF, the rules that read the body only count on that route.
+   request keeps the 64 KiB limit. At the WAF, the rules that read the body do not block on that route (POST only); each managed group runs once and
+   one rule blocks on their labels for every other request.
 8. **Locally, SeaweedFS stands in for S3.** MinIO's community edition was archived in 2026, its images withdrawn and
    the last one left with an unpatched vulnerability, so it can't be pinned in good conscience. SeaweedFS is Apache
    2.0, has an official image and supports Object Lock in compliance mode. The single-container demo keeps documents
@@ -61,14 +62,23 @@ sent, named anything, with any claimed type.
   The opposite order could record a document that was never kept.
 - ClamAV needs about 1.5 GB of memory and downloads signatures on start. In AWS the bank's security team runs it; the
   chart only needs its address.
-- The PDF check doesn't see inside compressed object streams; the scan does, and documents are only ever downloaded.
+- The PDF check opens compressed object streams (within a 16 MB budget) and refuses a PDF it can't read through,
+  such as one that is password protected; an honest scanned form is sometimes refused too, with a message saying why.
+  A link in a PDF (`/URI`) is allowed, as most real PDFs have them, and documents are only ever downloaded.
+- Pictures must end where the format ends, so no file can follow one. A full decode and re-encode would also remove
+  hidden data, but needs an image library with a commercial licence, so it stays a residual risk.
+- Uploads for one dispute are serialised by a row lock while the file is stored and the record saved, so racing
+  requests can't leave locked files that nothing refers to. Each API instance runs at most eight uploads at once
+  and answers the rest 503 with a retry time. The ownership and document-count checks run before the file is read.
+- Each time staff open a client's document, an event records who opened which document of which dispute. Staff are
+  not limited to assigned cases, as the team covers each other's clients (ADR-0023); the log makes misuse visible.
 
 ## How it is proven
 
 - `EvidenceTests` and `EvidenceInspectionTests` (domain): the rules, the cleaned name, the storage key, the type from
   bytes, PDF active content (the `#xx` decoding was switched off once and its test failed).
-- `EvidenceApiTests`: a round trip byte for byte as an attachment; a renamed program, a scripted PDF and a sixth
-  document turned away with nothing kept; If-Match; nobody else can add or open; staff can; a tampered file is never
+- `EvidenceApiTests`: a round trip byte for byte as an attachment; a renamed program, a scripted PDF, a picture with a
+  file after it and a sixth document turned away with nothing kept; racing uploads keep one file; the upload limit; If-Match; nobody else can add or open; staff can; a tampered file is never
   served; the record can't be changed.
 - `ClamAvScannerTests`: clean, found, scanner error, scanner missing, scanner hanging, against a stand-in clamd.
 - `S3EvidenceStoreTests` (SeaweedFS in CI): exact round trip; compliance-mode retention; not even the administrator
