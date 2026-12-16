@@ -66,6 +66,8 @@ public sealed partial class AuditBypassTests
             + "the domain and the change tracker, so it is audited.",
         ["SlaSweeper.cs"] = "Takes and releases the sweep advisory lock with fixed statements; the sweep's changes go through "
             + "the domain and the change tracker.",
+        ["NotificationSender.cs"] = "Sends the notifications outbox. Its role can update a message's delivery columns only, in "
+            + "its own schema, which has no audit trail, and cannot read or change disputes (NotificationsPermissionTests).",
         ["OutboxStore.cs"] = "The outbox relay. Its database role can read the outbox and record delivery, and has no right to "
             + "read or change disputes, the timeline or the audit trail (DatabasePermissionTests).",
     };

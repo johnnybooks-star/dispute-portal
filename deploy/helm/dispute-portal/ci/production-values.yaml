@@ -31,6 +31,9 @@ kafka:
 coreBanking:
   address: https://core-banking.example.co.za
 
+messaging:
+  address: https://messaging.example.co.za
+
 signIn:
   authority: https://login.example.co.za/realms/disputes
   clientId: dispute-portal-gateway

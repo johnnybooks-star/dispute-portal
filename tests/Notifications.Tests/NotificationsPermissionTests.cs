@@ -12,6 +12,9 @@ public sealed class NotificationsPermissionTests(NotificationsDatabase database)
 {
     [Theory]
     [InlineData("UPDATE notifications.notifications SET body = 'changed'")]
+    [InlineData("UPDATE notifications.notifications SET customer_id = gen_random_uuid()")]
+    [InlineData("UPDATE notifications.notifications SET channel = 'Push'")]
+    [InlineData("UPDATE notifications.notifications SET created_at = now()")]
     [InlineData("DELETE FROM notifications.notifications")]
     [InlineData("UPDATE notifications.processed_messages SET outcome = 'Notified'")]
     [InlineData("DELETE FROM notifications.processed_messages")]
@@ -22,6 +25,26 @@ public sealed class NotificationsPermissionTests(NotificationsDatabase database)
     public async Task The_service_cannot_rewrite_what_it_recorded_or_change_the_schema(string sql) =>
         (await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsync(sql))).SqlState
             .ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
+
+    [Fact]
+    public async Task The_service_can_move_a_message_s_delivery_and_nothing_else() =>
+        await database.ExecuteAsync("""
+            UPDATE notifications.notifications
+            SET status = 'Pending', attempts = attempts, next_attempt_at = now(), last_error = NULL
+            WHERE false
+            """);
+
+    [Fact]
+    public async Task A_message_marked_sent_without_the_provider_s_id_is_refused_by_the_database()
+    {
+        var refused = await Should.ThrowAsync<PostgresException>(() => database.ExecuteAsync(
+            """
+            INSERT INTO notifications.notifications (id, message_id, customer_id, reference, event_type, channel, body, created_at, status)
+            VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'DSP-1', 'DisputeSubmitted', 'Sms', 'Hello', now(), 'Sent')
+            """));
+
+        refused.ConstraintName.ShouldBe("ck_notifications_sent");
+    }
 
     [Fact]
     public async Task A_message_longer_than_one_sms_is_refused_by_the_database()

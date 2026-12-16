@@ -30,6 +30,22 @@ public sealed class NotificationsHostTests(NotificationsDatabase database, Kafka
     }
 
     [Fact]
+    public void The_service_refuses_to_start_without_the_messaging_provider_s_address()
+    {
+        using var service = new ServiceFactory(database.AppConnectionString, kafka.BootstrapServers, ("Sending:ProviderAddress", ""));
+
+        Should.Throw<Exception>(() => service.CreateClient()).ToString().ShouldContain("ProviderAddress");
+    }
+
+    [Fact]
+    public void The_service_refuses_to_start_without_the_messaging_provider_s_key()
+    {
+        using var service = new ServiceFactory(database.AppConnectionString, kafka.BootstrapServers, ("Sending:ApiKey", ""));
+
+        Should.Throw<Exception>(() => service.CreateClient()).ToString().ShouldContain("ApiKey");
+    }
+
+    [Fact]
     public void The_service_refuses_to_start_without_its_database()
     {
         using var service = new ServiceFactory(connectionString: null, kafka.BootstrapServers);
@@ -56,6 +72,10 @@ public sealed class NotificationsHostTests(NotificationsDatabase database, Kafka
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Production");
+
+            // A provider nothing listens on: these tests are about starting up, not sending.
+            builder.UseSetting("Sending:ProviderAddress", "http://127.0.0.1:9");
+            builder.UseSetting("Sending:ApiKey", "host-test-key-0123456789");
             if (connectionString is not null)
             {
                 builder.UseSetting("ConnectionStrings:Notifications", connectionString);

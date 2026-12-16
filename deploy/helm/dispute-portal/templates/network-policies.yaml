@@ -141,6 +141,26 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
 {{- end }}
+---
+# The notifications service reaches the messaging gateway on its port only (ADR-0029).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-notifications-messaging
+  labels:
+    {{- $labels | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "dispute-portal.selectorLabels" (dict "root" . "component" "notifications") | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - { port: {{ .Values.messaging.port }}, protocol: TCP }
+      {{- with .Values.networkPolicy.messagingPeers }}
+      to:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
 {{- if .Values.valkey.address }}
 {{- range $component := list "gateway" "api" }}
 ---

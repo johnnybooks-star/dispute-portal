@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Installs the Helm chart on a throwaway kind cluster and proves it works end to end:
 #   - the migration hooks run and every service becomes ready, as non-root with a read-only file system;
-#   - a dispute lodged through the gateway reaches Kafka and becomes the client's SMS and push message;
+#   - a dispute lodged through the gateway reaches Kafka and becomes the client's SMS and push message, sent through
+#     the messaging gateway (the bank simulator);
 #   - the partition maintenance job runs as its own login;
 #   - the API's management port answers health and nothing else;
 #   - the network policies are enforced: a pod outside the release cannot reach the API, only the gateway;
@@ -45,7 +46,7 @@ trap cleanup EXIT
 step() { echo; echo "==> $*"; }
 
 step "Building the images"
-for component in api gateway worker notifications; do
+for component in api gateway worker notifications bank-simulator; do
   docker build --quiet --target "$component" --tag "ci.local/dispute-portal-$component:ci" . > /dev/null
 done
 
@@ -57,7 +58,7 @@ if kind get clusters 2>/dev/null | grep --quiet --line-regexp "$cluster"; then
 fi
 created=true
 kind create cluster --name "$cluster" --wait 120s
-for component in api gateway worker notifications; do
+for component in api gateway worker notifications bank-simulator; do
   kind load docker-image --name "$cluster" "ci.local/dispute-portal-$component:ci"
 done
 
@@ -71,6 +72,7 @@ kubectl --namespace "$namespace" create secret generic dispute-portal-secrets \
   --from-literal=maintenance-password="$(openssl rand -hex 16)" \
   --from-literal=audit-fingerprint-key="$(openssl rand -hex 32)" \
   --from-literal=identity-signing-key="$(openssl rand -hex 32)" \
+  --from-literal=messaging-provider-key="$(openssl rand -hex 24)" \
   --dry-run=client --output yaml | kubectl apply --filename -
 kubectl --namespace "$namespace" create configmap postgres-initdb \
   --from-file=deploy/postgres/initdb/10-application-login.sh \
@@ -80,6 +82,7 @@ kubectl --namespace "$namespace" apply --filename deploy/kind/dependencies.yaml
 kubectl --namespace "$namespace" rollout status deployment/postgres --timeout=180s
 kubectl --namespace "$namespace" rollout status deployment/kafka --timeout=300s
 kubectl --namespace "$namespace" wait --for=condition=complete job/kafka-topics --timeout=300s
+kubectl --namespace "$namespace" rollout status deployment/bank-simulator --timeout=120s
 
 # The timeout is longer than the migration jobs' deadline, so Helm never gives up on a job that is still running.
 install() {
@@ -119,12 +122,12 @@ query() {
 }
 sent=""
 for _ in $(seq 1 30); do
-  sent=$(query "SELECT string_agg(channel, ',' ORDER BY channel) FROM notifications.notifications WHERE body LIKE '%$reference%'")
+  sent=$(query "SELECT string_agg(channel, ',' ORDER BY channel) FROM notifications.notifications WHERE body LIKE '%$reference%' AND status = 'Sent'")
   [ "$sent" = "Push,Sms" ] && break
   sleep 2
 done
-[ "$sent" = "Push,Sms" ] || { echo "$reference never became a client message" >&2; exit 1; }
-echo "$reference recorded as an SMS and a push message"
+[ "$sent" = "Push,Sms" ] || { echo "$reference was never sent as a client message" >&2; exit 1; }
+echo "$reference sent as an SMS and a push message through the messaging gateway"
 
 step "The partition job runs as its own login"
 kubectl --namespace "$namespace" delete job partitions-now --ignore-not-found

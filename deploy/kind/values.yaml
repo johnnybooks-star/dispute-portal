@@ -20,6 +20,11 @@ database:
 kafka:
   bootstrapServers: kafka:9092
 
+# The bank simulator as the messaging gateway (deploy/kind/dependencies.yaml). Plain HTTP is allowed in demo mode only.
+messaging:
+  address: http://bank-simulator:8082
+  port: 8082
+
 networkPolicy:
   databasePeers:
     - podSelector:
@@ -29,3 +34,7 @@ networkPolicy:
     - podSelector:
         matchLabels:
           app: kafka
+  messagingPeers:
+    - podSelector:
+        matchLabels:
+          app: bank-simulator

@@ -9,6 +9,12 @@ The first release: a client can view their transactions, dispute one, follow it 
 
 ### Added
 
+- The client's SMS and push messages are sent through the bank's messaging gateway, from an outbox in the
+  notifications service: instances share the work with `SKIP LOCKED` and a lease, each call has a timeout and a
+  circuit breaker, retries wait in the database with capped back-off, and the message's id is the idempotency key, so a
+  lost answer never sends twice. A message replaced by a newer one is not sent, and one a day old expires. The bank
+  simulator serves the gateway with switchable faults; CI proves a gateway outage loses nothing. Two new alerts, and
+  `make up` now adds any generated secret an older `.env` lacks.
 - Valkey for state the instances share: one rate-limit budget per client across gateways, falling back to each
   gateway's own count if Valkey is down; session keys every gateway can read, so the chart no longer needs a shared
   volume; and a short cache of core banking reads shared by API instances, never for the transaction a dispute is

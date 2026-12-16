@@ -2,6 +2,7 @@ using System.Text.Json;
 using DisputePortal.Contracts;
 using DisputePortal.Contracts.Disputes;
 using DisputePortal.Notifications.Persistence;
+using DisputePortal.Notifications.Sending;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -33,10 +34,12 @@ internal enum HandleOutcome
 internal sealed record HandleResult(HandleOutcome Outcome, string? Reason = null);
 
 /// <summary>
-/// Handles one dispute event: records it, moves the dispute's progress on, and records the client's messages, all in
-/// one transaction. Delivery from Kafka is at least once; the record of handled events makes a repeat do nothing.
+/// Handles one dispute event: records it, moves the dispute's progress on, and writes the client's messages to the
+/// outbox, all in one transaction. Delivery from Kafka is at least once; the record of handled events makes a repeat
+/// do nothing. The messages are sent afterwards by <see cref="NotificationSender"/>, so a slow provider never holds up
+/// reading events.
 /// </summary>
-internal sealed class DisputeEventHandler(NotificationsDbContext db, TimeProvider clock)
+internal sealed class DisputeEventHandler(NotificationsDbContext db, TimeProvider clock, SendSignal? sendSignal = null)
 {
     public static readonly string[] Channels = ["Sms", "Push"];
 
@@ -131,6 +134,7 @@ internal sealed class DisputeEventHandler(NotificationsDbContext db, TimeProvide
                     Channel = channel,
                     Body = body,
                     CreatedAt = now,
+                    NextAttemptAt = now,
                 });
             }
         }
@@ -147,6 +151,11 @@ internal sealed class DisputeEventHandler(NotificationsDbContext db, TimeProvide
         {
             // Another consumer handled the same event first, as can happen while partitions move between consumers.
             return new HandleResult(HandleOutcome.Duplicate);
+        }
+
+        if (body is not null)
+        {
+            sendSignal?.Notify();
         }
 
         return new HandleResult(outcome);

@@ -70,9 +70,12 @@ for administrators.
 cd envs/prod
 terraform init
 export TF_VAR_sign_in_client_secret='<the client secret the identity team issued>'   # goes to Secrets Manager only
+export TF_VAR_messaging_provider_key='<the key the messaging team issued>'            # likewise
+export TF_VAR_messaging_provider_key='<the key the messaging team issued>'            # likewise
 terraform apply -var account_id=123456789012 -var 'admin_role_arns=["arn:aws:iam::123456789012:role/platform-admin"]' \
   -var sign_in_authority=https://login.bank.example/realms/disputes \
-  -var core_banking_address=https://core-banking.bank.example -var kafka_require_acls=false
+  -var core_banking_address=https://core-banking.bank.example -var messaging_address=https://messaging.bank.example \
+  -var kafka_require_acls=false
 ```
 
 Sign-in needs the bank's identity provider to issue a confidential client for the gateway, with the redirect address

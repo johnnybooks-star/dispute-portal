@@ -119,6 +119,23 @@ variable "sign_in_client_secret" {
   ephemeral   = true
 }
 
+variable "messaging_provider_key" {
+  description = "The notifications service's key at the messaging gateway, written to Secrets Manager only (set TF_VAR_messaging_provider_key)."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "messaging_address" {
+  description = "The bank's messaging gateway for this environment, over TLS, which delivers the client's SMS and push messages. See ADR-0029."
+  type        = string
+
+  validation {
+    condition     = startswith(var.messaging_address, "https://")
+    error_message = "messaging_address must use https: messages carry a client's dispute reference."
+  }
+}
+
 variable "gateway_keys_claim" {
   description = "A ReadWriteMany PersistentVolumeClaim (EFS) in the cluster where gateway pods share the keys for session cookies."
   type        = string

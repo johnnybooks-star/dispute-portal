@@ -12,7 +12,7 @@ the stack with a client's journey and fails if a latency or error target is miss
 | Pages load quickly | Read requests (`GET /api/v1/...`) answered within 300 ms | 95%, and 99% within 1 s | 30 days |
 | Lodging feels instant | `POST /api/v1/disputes` answered within 500 ms | 95% | 30 days |
 | Changes reach the bank's systems | Dispute events published to Kafka within 5 s of the change (`outbox.lag`) | 99% | 30 days |
-| The client is told | A message recorded within 60 s of the change, for events that send one | 99% | 30 days |
+| The client is told | A message accepted by the messaging gateway within 60 s of the change, for events that send one | 99% | 30 days |
 
 The first three are what a client waits for. The last two run behind the response and never slow it: a dispute is
 saved and answered before its event leaves the outbox ([ADR-0005](adr/0005-transactional-outbox-and-kafka.md)).
@@ -30,7 +30,9 @@ changes that are not fixes wait until the service is back within its objective.
   shares one proxy route, so a lodging can't be told apart from other changes.
 - **Event freshness:** `outbox.lag`, the age of the oldest unpublished event on the database's own clock
   ([operations](operations.md)).
-- **Messages:** consumer lag of the `notifications` group, and `notifications.handled` by outcome.
+- **Messages:** consumer lag of the `notifications` group, `notifications.handled` by outcome, and on the sending
+  side `notifications.oldest_pending_age` (how long the oldest unsent message has waited) and
+  `notifications.delivered` by outcome.
 
 ## Alerts and the dashboard
 
@@ -43,7 +45,8 @@ Every objective has two burn-rate alerts (the multi-window method from Google's 
 
 The short window has to agree, so an alert clears within minutes of the problem stopping, and a brief blip never
 pages anyone. The event pipeline has alerts on the thresholds in [operations](operations.md): events waiting over a
-minute, not exactly one active relay, a message set aside, and a notification dead-lettered.
+minute, not exactly one active relay, a message set aside, a notification dead-lettered, client messages waiting over
+five minutes to be sent, and a message failed or expired.
 
 | Where | What |
 |---|---|
@@ -58,7 +61,8 @@ runs the unit tests, and after the load test checks that Grafana loaded the rule
 the rules read exists under the name they use.
 
 Consumer lag of the `notifications` group has no alert yet: it needs a Kafka exporter, which the compose stack
-doesn't run. The dead-letter alert and `notifications.handled` cover the failures that lose a message.
+doesn't run. The dead-letter alert, the waiting-message alert and `notifications.handled` cover the failures that lose or delay a
+message.
 
 ## The load test
 

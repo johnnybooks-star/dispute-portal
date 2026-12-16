@@ -123,8 +123,9 @@ period under a day, so waiting and set-aside messages are never removed.
 
 ## Notifications
 
-The notifications service reads dispute events and records the client's SMS and push messages
-([ADR-0019](adr/0019-notifications-service.md)). Run two or more instances in the consumer group `notifications`; they
+The notifications service reads dispute events, writes the client's SMS and push messages to its outbox, and sends
+them through the bank's messaging gateway ([ADR-0019](adr/0019-notifications-service.md),
+[ADR-0029](adr/0029-sending-notifications-from-an-outbox.md)). Run two or more instances in the consumer group `notifications`; they
 share the topic's partitions. Each connects with its own login in `notifications_app`. Its migrations run as a one-off
 job before a release (`--migrate`, as the schema owner).
 
@@ -136,6 +137,28 @@ job before a release (`--migrate`, as the schema owner).
 | `notifications.retries` | A steady rate | The same message keeps failing; the log says which offset and why. With the database up, it is a fault nobody foresaw: its partition waits until someone fixes the cause |
 | `notifications.dead_lettered` | Above 0 | A message could not be read and was moved to the dead-letter topic |
 | `notifications.handled`, by `outcome` | `Stale` or `Duplicate` rising sharply | Redelivery after a rebalance or a relay change (normal in small numbers) |
+| `notifications.oldest_pending_age` | Over 5 minutes for 5 minutes (alert `NotificationsWaiting`) | The messaging gateway is down, slow or refusing our key |
+| `notifications.delivered`, by `outcome` | `Failed` or `Expired` above 0 (alert `NotificationNotSent`) | A message the gateway refused as invalid, or one that waited a day; the log names the notification |
+
+**Sending settings** (`Sending:*`): `ProviderAddress` and `ApiKey` are required; `AttemptTimeout` (5 s), the breaker
+(`FailureRatio` 0.5, `MinimumThroughput` 10, `SamplingDuration` 30 s, `BreakDuration` 30 s), `RetryDelay` (30 s,
+doubling to `MaxRetryDelay`, 30 minutes), `GiveUpAfter` (24 hours), `BatchSize` (50) and `PollInterval` (2 s).
+
+**The messaging gateway is down.** Messages wait in the outbox with `last_error` set and are sent when it returns:
+nothing to do but watch `notifications.oldest_pending_age` fall. To see what is waiting:
+
+```sql
+SELECT channel, status, attempts, last_error, next_attempt_at, created_at
+FROM notifications.notifications WHERE status = 'Pending' ORDER BY created_at LIMIT 20;
+```
+
+**The gateway refuses our key** (`HTTP 401` or `403` in `last_error`, and "refused our credentials" in the log).
+Messages keep waiting. Put the right key in the secret (`messaging-provider-key`) and restart the service. Rotating the
+key works the same way: the gateway accepts both while the pods restart.
+
+**A message failed or expired.** It will not be sent again by the service. `Failed` with `HTTP 400` or `422` means the
+gateway refused the message itself: compare the template with the gateway's rules. An expired message was older than a
+day; if the client still needs to know, staff contact them.
 
 **The database is down.** The service pauses each partition at the message that failed and tries it again, waiting up
 to a minute between attempts, and commits nothing. It keeps polling meanwhile, so it stays in its group and there is

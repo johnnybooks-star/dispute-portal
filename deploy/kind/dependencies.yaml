@@ -1,4 +1,5 @@
-# PostgreSQL and Kafka for the throwaway kind cluster, standing in for RDS and MSK. Same images, pinned by digest, and
+# PostgreSQL and Kafka for the throwaway kind cluster, standing in for RDS and MSK, and the bank simulator standing in
+# for the bank's messaging gateway. Same images, pinned by digest (the simulator is built from this checkout), and
 # the same database set-up script as docker compose. Hardened like the chart's own pods: no root, no privilege
 # escalation, no capabilities, the runtime's default seccomp profile, and a read-only root file system wherever the
 # image allows one.
@@ -166,3 +167,56 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+---
+# The messaging gateway the notifications service sends SMS and push through (ADR-0029), served by the bank
+# simulator on 8082. Its key comes from the same secret the chart reads.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bank-simulator
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: bank-simulator }
+  template:
+    metadata:
+      labels: { app: bank-simulator }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: bank-simulator
+          image: ci.local/dispute-portal-bank-simulator:ci
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          env:
+            - name: Messaging__ApiKey
+              valueFrom:
+                secretKeyRef: { name: dispute-portal-secrets, key: messaging-provider-key }
+          ports:
+            - { name: messaging, containerPort: 8082 }
+            - { name: management, containerPort: 8081 }
+          readinessProbe:
+            httpGet: { path: /health/ready, port: management }
+            periodSeconds: 5
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: 16Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bank-simulator
+spec:
+  selector: { app: bank-simulator }
+  ports:
+    - { name: messaging, port: 8082, targetPort: messaging }

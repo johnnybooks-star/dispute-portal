@@ -52,6 +52,15 @@ internal static class NotificationsSql
         GRANT UPDATE (last_sequence, updated_at) ON notifications.dispute_progress TO notifications_app;
         """;
 
+    /// <summary>
+    /// The sender moves a notification's delivery columns, and nothing else: who a message is for and what it says are
+    /// fixed when it is written.
+    /// </summary>
+    public const string DeliveryColumns = """
+        GRANT UPDATE (status, attempts, next_attempt_at, sent_at, provider_message_id, last_error)
+            ON notifications.notifications TO notifications_app;
+        """;
+
     /// <summary>The service may also move the two columns that decide whether a late message is still true.</summary>
     public const string ProgressColumns = """
         GRANT UPDATE (latest_status, last_notified_sequence) ON notifications.dispute_progress TO notifications_app;

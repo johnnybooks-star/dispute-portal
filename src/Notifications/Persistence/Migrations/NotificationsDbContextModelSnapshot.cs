@@ -70,6 +70,10 @@ namespace DisputePortal.Notifications.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
                     b.Property<string>("Body")
                         .IsRequired()
                         .HasColumnType("text")
@@ -93,17 +97,48 @@ namespace DisputePortal.Notifications.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("event_type");
 
+                    b.Property<string>("LastError")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("last_error");
+
                     b.Property<Guid>("MessageId")
                         .HasColumnType("uuid")
                         .HasColumnName("message_id");
+
+                    b.Property<DateTimeOffset>("NextAttemptAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("ProviderMessageId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("provider_message_id");
 
                     b.Property<string>("Reference")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("reference");
 
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("Pending")
+                        .HasColumnName("status");
+
                     b.HasKey("Id")
                         .HasName("pk_notifications");
+
+                    b.HasIndex("NextAttemptAt")
+                        .HasDatabaseName("ix_notifications_due")
+                        .HasFilter("status = 'Pending'");
 
                     b.HasIndex("CustomerId", "CreatedAt")
                         .HasDatabaseName("ix_notifications_customer_id_created_at");
@@ -112,11 +147,20 @@ namespace DisputePortal.Notifications.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_notifications_message_id_channel");
 
+                    b.HasIndex("Reference", "Channel", "CreatedAt")
+                        .HasDatabaseName("ix_notifications_reference_channel_created_at");
+
                     b.ToTable("notifications", "notifications", t =>
                         {
+                            t.HasCheckConstraint("ck_notifications_attempts", "attempts >= 0");
+
                             t.HasCheckConstraint("ck_notifications_body_length", "char_length(body) <= 160");
 
                             t.HasCheckConstraint("ck_notifications_channel", "channel IN ('Sms', 'Push')");
+
+                            t.HasCheckConstraint("ck_notifications_sent", "(status = 'Sent') = (sent_at IS NOT NULL AND provider_message_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_notifications_status", "status IN ('Pending', 'Sent', 'Failed', 'Expired', 'Superseded')");
                         });
                 });
 

@@ -83,8 +83,8 @@ A separate service, `src/Notifications`, in its own consumer group `notification
   (`ssl.engine.location`, `ssl.providers`, `sasl.kerberos.kinit.cmd`) are refused, and the broker's certificate name is
   always checked.
 
-"Sending" is simulated: the service records each SMS and push message in `notifications.notifications`. Calling a real
-provider is designed, not built (see consequences).
+Each SMS and push message is recorded in `notifications.notifications`, which is also the outbox they are sent from,
+through the bank's messaging gateway ([ADR-0029](0029-sending-notifications-from-an-outbox.md)).
 
 ## Consequences
 
@@ -98,9 +98,8 @@ provider is designed, not built (see consequences).
 - One unreadable message is moved aside, not lost, and does not hold up others.
 - Each dispute's events are on one partition, so instances split the work without breaking order. More instances than
   partitions (three) leave the extras idle.
-- **Not built yet:** calling real SMS and push providers. That adds an outbox of its own in this service (record the
-  message, then a sender with a timeout, retries for transient errors, a circuit breaker and the provider's
-  idempotency key), so a slow provider delays only notifications.
+- Sending is built as planned here, from an outbox of this service's own, so a slow provider delays only
+  notifications ([ADR-0029](0029-sending-notifications-from-an-outbox.md)).
 - `processed_messages` grows with every event. It is small (an id, a key, a number and a time per event) and needs a
   retention job once the volume calls for it; the record must be kept at least as long as the topic keeps events.
 

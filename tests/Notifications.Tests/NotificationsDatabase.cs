@@ -99,6 +99,50 @@ public sealed class NotificationsDatabase : IAsyncLifetime
         }));
     }
 
+    /// <summary>
+    /// A migrated database of its own with its own login in the service's role, dropped when disposed: for tests that
+    /// count everything in the outbox, which other tests would otherwise add to while they run.
+    /// </summary>
+    public async Task<IsolatedDatabase> CreateMigratedDatabaseAsync()
+    {
+        var suffix = Guid.NewGuid().ToString("N")[..12];
+        var name = $"notifications_own_{suffix}";
+        var login = $"notifications_own_{suffix}";
+        var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+
+        await ExecuteAsync(_adminConnectionString, $"CREATE DATABASE {name}");
+        var owner = new NpgsqlConnectionStringBuilder(_adminConnectionString) { Database = name }.ConnectionString;
+        await using (var services = new ServiceCollection()
+            .AddLogging(logging => logging.SetMinimumLevel(LogLevel.Warning))
+            .AddNotificationsPersistence(owner)
+            .BuildServiceProvider())
+        {
+            await services.MigrateNotificationsDatabaseAsync();
+        }
+
+        await ExecuteAsync(owner, $"CREATE ROLE {login} LOGIN PASSWORD '{password}' IN ROLE {NotificationsDbContext.AppRole}");
+        var app = new NpgsqlConnectionStringBuilder(owner) { Username = login, Password = password }.ConnectionString;
+        return new IsolatedDatabase(owner, app, async () =>
+        {
+            NpgsqlConnection.ClearAllPools();
+            await ExecuteAsync(_adminConnectionString, $"DROP DATABASE IF EXISTS {name} WITH (FORCE)");
+            await ExecuteAsync(_adminConnectionString, $"DROP ROLE IF EXISTS {login}");
+        });
+    }
+
+    /// <summary>A database from <see cref="CreateMigratedDatabaseAsync"/>.</summary>
+    public sealed class IsolatedDatabase(string ownerConnectionString, string appConnectionString, Func<Task> drop) : IAsyncDisposable
+    {
+        public string OwnerConnectionString { get; } = ownerConnectionString;
+
+        public string AppConnectionString { get; } = appConnectionString;
+
+        /// <summary>Runs SQL as the schema owner, for arranging what the service itself may not do.</summary>
+        public Task ExecuteAsOwnerAsync(string sql) => ExecuteAsync(OwnerConnectionString, sql);
+
+        public async ValueTask DisposeAsync() => await drop();
+    }
+
     private sealed class Dropper(Func<Task> drop) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync() => await drop();
