@@ -35,6 +35,10 @@ secrets:
     notificationsPassword: notifications-password
     maintenancePassword: maintenance-password
     auditFingerprintKey: audit-fingerprint-key
+    # Shared by the gateway and the API only: the gateway signs the identity it sends, the API checks it.
+    identitySigningKey: identity-signing-key
+    # Optional, during a rotation only: the previous key, which the API still accepts (docs/operations.md).
+    identitySigningPreviousKey: identity-signing-previous-key
     # Only read when kafka.sasl.enabled is true: one Kafka user per service, so each can be given only its own ACLs.
     kafkaWorkerPassword: kafka-worker-password
     kafkaNotificationsPassword: kafka-notifications-password

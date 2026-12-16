@@ -18,7 +18,7 @@ builder.AddTraceContextBoundary();
 builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
     .RemoveUntrustedRequestHeaders()
-    .AddCustomerIdentity(builder.Configuration);
+    .AddCustomerIdentity(builder.Configuration, requireSigningKey: !builder.Environment.IsDevelopment());
 builder.Services.AddTrustedProxies(builder.Configuration);
 builder.Services.AddClientRateLimits(builder.Configuration);
 

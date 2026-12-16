@@ -65,17 +65,20 @@ load: .env ## Drive the running stack with the client's journey and check it aga
 kind: ## Install the Helm chart on a throwaway kind cluster and prove it end to end
 	scripts/kind-smoke.sh
 
-# Creates .env on first use with random local secrets: the four database passwords and the audit fingerprint key.
+# Creates .env on first use with random local secrets: the four database passwords, the audit fingerprint key and the
+# identity signing key.
 # umask 077 makes the file readable by its owner only.
 .env:
 	@owner=$$(openssl rand -hex 16) && app=$$(openssl rand -hex 16) && worker=$$(openssl rand -hex 16) \
-		&& notifications=$$(openssl rand -hex 16) && audit=$$(openssl rand -hex 32) \
+		&& notifications=$$(openssl rand -hex 16) && audit=$$(openssl rand -hex 32) && identity=$$(openssl rand -hex 32) \
 		&& test -n "$$owner" && test -n "$$app" && test -n "$$worker" && test -n "$$notifications" && test -n "$$audit" \
+		&& test -n "$$identity" \
 		|| { echo "openssl could not generate a secret" >&2; exit 1; }; \
 	umask 077 && cp .env.example .env && \
 	sed -i.bak -e "s/^POSTGRES_PASSWORD=$$/POSTGRES_PASSWORD=$$owner/" -e "s/^DISPUTES_APP_PASSWORD=$$/DISPUTES_APP_PASSWORD=$$app/" \
 		-e "s/^DISPUTES_WORKER_PASSWORD=$$/DISPUTES_WORKER_PASSWORD=$$worker/" \
 		-e "s/^NOTIFICATIONS_PASSWORD=$$/NOTIFICATIONS_PASSWORD=$$notifications/" \
-		-e "s/^AUDIT_FINGERPRINT_KEY=$$/AUDIT_FINGERPRINT_KEY=$$audit/" .env && \
+		-e "s/^AUDIT_FINGERPRINT_KEY=$$/AUDIT_FINGERPRINT_KEY=$$audit/" \
+		-e "s/^IDENTITY_SIGNING_KEY=$$/IDENTITY_SIGNING_KEY=$$identity/" .env && \
 	rm -f .env.bak
 	@echo "Created .env with generated local secrets."

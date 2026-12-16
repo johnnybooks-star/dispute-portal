@@ -1,3 +1,4 @@
+using DisputePortal.BuildingBlocks.Hosting;
 using Yarp.ReverseProxy.Transforms;
 
 namespace DisputePortal.Gateway;
@@ -33,8 +34,16 @@ internal static class DemoIdentity
     private const string StaffPathPrefix = "/api/v1/staff";
     private static readonly string[] Roles = ["Agent", "Supervisor"];
 
-    public static IReverseProxyBuilder AddCustomerIdentity(this IReverseProxyBuilder proxy, IConfiguration configuration)
+    public static IReverseProxyBuilder AddCustomerIdentity(this IReverseProxyBuilder proxy, IConfiguration configuration, bool requireSigningKey)
     {
+        // The key that signs the identity for the API (IdentitySignature). Required outside development, so a
+        // deployment can't forget it and leave the API trusting unsigned headers.
+        var signingKey = configuration[IdentitySignature.ConfigurationKey] is { Length: > 0 } hex
+            ? IdentitySignature.KeyFrom(hex)
+            : requireSigningKey
+                ? throw new InvalidOperationException($"{IdentitySignature.ConfigurationKey} is not configured. Set the key the API shares, as hex.")
+                : null;
+
         var customerId = configuration["DemoIdentity:CustomerId"];
         if (customerId is not null && !Guid.TryParse(customerId, out _))
         {
@@ -51,6 +60,7 @@ internal static class DemoIdentity
             context.AddRequestHeaderRemove(StaffRoleHeader);
             context.AddRequestHeaderRemove(StaffNameHeader);
             context.AddRequestHeaderRemove(PersonaHeader);
+            context.AddRequestHeaderRemove(IdentitySignature.Header);
 
             context.AddRequestTransform(transform =>
             {
@@ -74,10 +84,22 @@ internal static class DemoIdentity
                     headers.TryAddWithoutValidation(StaffNameHeader, member.Name);
                 }
 
+                if (signingKey is not null)
+                {
+                    var clock = transform.HttpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+                    var identity = new SignedIdentity(Value(headers, Header), Value(headers, StaffIdHeader), Value(headers, StaffRoleHeader), Value(headers, StaffNameHeader));
+                    headers.TryAddWithoutValidation(
+                        IdentitySignature.Header,
+                        IdentitySignature.Sign(signingKey, clock.GetUtcNow(), request.Method, request.Path.Value ?? "/", identity));
+                }
+
                 return ValueTask.CompletedTask;
             });
         });
     }
+
+    private static string? Value(System.Net.Http.Headers.HttpRequestHeaders headers, string name) =>
+        headers.TryGetValues(name, out var values) ? values.FirstOrDefault() : null;
 
     /// <summary>
     /// With sign-in on: the client's id on client routes, and the member of staff on the staff area, from the session's

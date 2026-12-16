@@ -199,6 +199,22 @@ The gateway signs people in with the bank's identity provider and keeps each ses
 - **If nobody can sign in**, check the gateway's log for the identity provider's metadata address: the gateway must
   reach it on port 443 (`networkPolicy.identityProviderPeers` in the chart).
 
+## The identity signing key
+
+The gateway signs the identity it sends the API with `IdentitySigning:Key`, which only the gateway and the API hold
+(ADR-0026). Both refuse to start without it outside development. Requests the API refuses for a bad signature answer
+401, like any request without a signed-in user.
+
+**Rotating it**, without refusing anyone in between:
+
+1. Put the new key in `IdentitySigning:Key` and the current one in `IdentitySigning:PreviousKey` (in Kubernetes,
+   `identity-signing-key` and `identity-signing-previous-key` in the secret).
+2. Restart the API, then the gateways. The API accepts both keys meanwhile.
+3. Remove the previous key and restart the API.
+
+If many requests suddenly get 401 after a change, check the gateway and the API have the same key, and that their
+clocks agree to within a minute.
+
 ## Alerts
 
 The alerts are Prometheus rules in [`slo-rules.yaml`](../deploy/helm/dispute-portal/files/slo-rules.yaml), explained

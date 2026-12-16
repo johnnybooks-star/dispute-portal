@@ -28,6 +28,11 @@ ephemeral "random_bytes" "audit_key" {
   length = 32
 }
 
+# The key the gateway signs the identity it sends the API with, shared by those two only. 32 random bytes as hex.
+ephemeral "random_bytes" "identity_key" {
+  length = 32
+}
+
 resource "aws_secretsmanager_secret" "application" {
   # checkov:skip=CKV2_AWS_57:Rotation is the rotation variable plus the bootstrap (README); rotation functions are not built yet
   name                    = "${var.name}/application"
@@ -44,6 +49,7 @@ resource "aws_secretsmanager_secret_version" "application" {
     "notifications-password"       = ephemeral.random_password.database["notifications"].result
     "maintenance-password"         = ephemeral.random_password.database["maintenance"].result
     "audit-fingerprint-key"        = ephemeral.random_bytes.audit_key.hex
+    "identity-signing-key"         = ephemeral.random_bytes.identity_key.hex
     "kafka-worker-password"        = ephemeral.random_password.kafka["worker"].result
     "kafka-notifications-password" = ephemeral.random_password.kafka["notifications"].result
     "signin-client-secret"         = var.sign_in_client_secret

@@ -227,7 +227,9 @@ internal sealed class CustomerIdentity : IEndpointFilter
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         var http = context.HttpContext;
-        if (!Guid.TryParse(http.Request.Headers[Header].ToString(), out var customerId) || customerId == Guid.Empty)
+        var sent = http.Request.Headers[Header].ToString();
+        if (!Guid.TryParse(sent, out var customerId) || customerId == Guid.Empty
+            || !http.RequestServices.GetRequiredService<IdentitySigningKey>().Accepts(http, new(sent, null, null, null)))
         {
             return TypedResults.Problem(
                 title: "Please sign in",

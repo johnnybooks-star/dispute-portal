@@ -52,6 +52,11 @@ if [ -z "${AUDIT_KEY:-}" ]; then
     AUDIT_KEY=$(random 32)
     printf 'AUDIT_KEY=%s\n' "$AUDIT_KEY" >> "$secrets"
 fi
+# The key the gateway signs identities with, shared by the gateway and the API only. Added the same way.
+if [ -z "${IDENTITY_KEY:-}" ]; then
+    IDENTITY_KEY=$(random 32)
+    printf 'IDENTITY_KEY=%s\n' "$IDENTITY_KEY" >> "$secrets"
+fi
 
 if [ ! -s "$PGDATA/PG_VERSION" ]; then
     log "creating the database"
@@ -105,12 +110,14 @@ log "starting the API and the gateway"
     export ConnectionStrings__Disputes="Host=127.0.0.1;Database=disputes;Username=disputes_api;Password=$APP_PASSWORD"
     export ASPNETCORE_URLS=http://127.0.0.1:5101
     export Audit__FingerprintKey="$AUDIT_KEY"
+    export IdentitySigning__Key="$IDENTITY_KEY"
     cd "$app_dir/api" && exec $run_as api dotnet DisputePortal.Disputes.Api.dll
 ) &
 api_pid=$!
 
 (
     export ReverseProxy__Clusters__api__Destinations__primary__Address=http://127.0.0.1:5101/
+    export IdentitySigning__Key="$IDENTITY_KEY"
     cd "$app_dir/gateway" && exec $run_as gateway dotnet DisputePortal.Gateway.dll
 ) &
 gateway_pid=$!
