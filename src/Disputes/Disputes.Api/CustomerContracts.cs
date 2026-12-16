@@ -157,6 +157,12 @@ internal sealed record TimelineEntry(
 
 internal sealed record TimelineDetail(string Label, string Text);
 
+/// <summary>A supporting document on the dispute. The file itself is downloaded from its own address.</summary>
+internal sealed record DocumentResponse(Guid Id, string FileName, string ContentType, long SizeBytes, DateTimeOffset AddedAt)
+{
+    public static DocumentResponse From(EvidenceFile e) => new(e.Id, e.FileName, e.ContentType, e.SizeBytes, e.AddedAt);
+}
+
 /// <param name="WhyThisDate">Why the resolution date is what it is, while the client is waiting for it.</param>
 internal sealed record DisputeResponse(
     DisputeSummaryResponse Summary,
@@ -164,7 +170,8 @@ internal sealed record DisputeResponse(
     int Version,
     ClientActions Actions,
     IReadOnlyList<TimelineEntry> Timeline,
-    string? WhyThisDate)
+    string? WhyThisDate,
+    IReadOnlyList<DocumentResponse> Documents)
 {
     // The detail keys a client may see, in the order they are shown, with their labels. Anything else stays internal.
     private static readonly (string Key, string Label)[] VisibleDetails =
@@ -176,6 +183,7 @@ internal sealed record DisputeResponse(
         ("grounds", "Why you asked us to look again"),
         ("changeReason", "Why we need more time"),
         ("checks", "What we found"),
+        ("fileName", "Document"),
     ];
 
     public static DisputeResponse From(Dispute d, ClientActions actions, string? whyThisDate) => new(
@@ -199,5 +207,6 @@ internal sealed record DisputeResponse(
             [.. VisibleDetails.Where(v => e.Data.ContainsKey(v.Key)).Select(v => new TimelineDetail(v.Label, e.Data[v.Key]))],
             e.Data.GetValueOrDefault("nextSteps"),
             e.Data.TryGetValue("slaDueAt", out var due) ? DateTimeOffset.Parse(due, CultureInfo.InvariantCulture) : null))],
-        whyThisDate);
+        whyThisDate,
+        [.. d.Evidence.OrderBy(e => e.AddedAt).Select(DocumentResponse.From)]);
 }

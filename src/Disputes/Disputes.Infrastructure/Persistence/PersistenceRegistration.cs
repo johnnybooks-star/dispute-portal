@@ -83,7 +83,11 @@ public static partial class PersistenceRegistration
 
     internal static void Configure(DbContextOptionsBuilder options, string connectionString) =>
         options
-            .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("ef_migrations_history", DisputesDbContext.Schema))
+            // A dispute loads with its timeline and documents in one query: a few dozen events and at most five
+            // documents, so one round trip is cheaper than splitting, and it reads one consistent snapshot.
+            .UseNpgsql(connectionString, npgsql => npgsql
+                .MigrationsHistoryTable("ef_migrations_history", DisputesDbContext.Schema)
+                .UseQuerySplittingBehavior(QuerySplittingBehavior.SingleQuery))
             .UseSnakeCaseNamingConvention();
 }
 

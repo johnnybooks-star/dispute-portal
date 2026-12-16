@@ -52,6 +52,8 @@
     <PackageVersion Include="Grpc.AspNetCore.Server" Version="2.85.0" />
     <PackageVersion Include="Grpc.Net.ClientFactory" Version="2.85.0" />
     <!-- Timeouts, retries and the circuit breaker around core banking (Polly v8, BSD-3-Clause), with its logs and metrics. -->
+    <!-- Supporting documents in S3 with Object Lock (Apache-2.0). Also talks to SeaweedFS in compose. -->
+    <PackageVersion Include="AWSSDK.S3" Version="4.1.100" />
     <PackageVersion Include="Polly.Core" Version="8.9.1" />
     <PackageVersion Include="Polly.Extensions" Version="8.9.1" />
     <!-- Valkey (Redis-compatible): a short cache of core banking reads, the gateway's session keys and its shared

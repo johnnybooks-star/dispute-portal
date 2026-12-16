@@ -50,7 +50,9 @@ public sealed record ClientActions(
     bool CanAppeal,
     DateOnly? AppealBy,
     bool CanDeclareHardship,
-    bool CanRemoveHardship);
+    bool CanRemoveHardship,
+    bool CanAddDocument,
+    int DocumentsLeft);
 
 /// <summary>
 /// The client's side of disputes: their transactions, lodging a dispute, following it and acting on it. Every method
@@ -266,7 +268,9 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
             CanAppeal: appealBy is { } lastDay && today <= lastDay,
             AppealBy: appealBy,
             CanDeclareHardship: isOpen && dispute.HardshipDeclaredAt is null,
-            CanRemoveHardship: isOpen && dispute.HardshipDeclaredAt is not null);
+            CanRemoveHardship: isOpen && dispute.HardshipDeclaredAt is not null,
+            CanAddDocument: isOpen && dispute.Evidence.Count < EvidenceRules.MaxFilesPerDispute,
+            DocumentsLeft: isOpen ? EvidenceRules.MaxFilesPerDispute - dispute.Evidence.Count : 0);
     }
 
     public Task<Dispute> WithdrawAsync(Guid customerId, Guid disputeId, int expectedVersion, CancellationToken cancellationToken) =>

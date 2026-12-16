@@ -158,3 +158,102 @@ public sealed class CoreBankingUnavailableException : Exception
     {
     }
 }
+
+/// <summary>Why a document was turned away before anything about it was kept.</summary>
+public enum DocumentProblem
+{
+    /// <summary>Larger than the limit. The API returns 413.</summary>
+    TooLarge,
+
+    /// <summary>Not a PDF, JPEG or PNG, whatever its name says. The API returns 415.</summary>
+    UnsupportedType,
+
+    /// <summary>Malware, or a PDF that can run code or carry other files. The API returns 422.</summary>
+    Unsafe,
+}
+
+/// <summary>A document the client sent was not accepted; the message says what to do instead.</summary>
+public sealed class DocumentNotAcceptedException : Exception
+{
+    public DocumentNotAcceptedException(DocumentProblem problem, string message)
+        : base(message)
+    {
+        Problem = problem;
+    }
+
+    public DocumentNotAcceptedException()
+    {
+    }
+
+    public DocumentNotAcceptedException(string message)
+        : base(message)
+    {
+    }
+
+    public DocumentNotAcceptedException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    public DocumentProblem Problem { get; }
+}
+
+/// <summary>The malware scanner did not answer. No document is kept unscanned; the API returns 503.</summary>
+public sealed class MalwareScannerUnavailableException : Exception
+{
+    public MalwareScannerUnavailableException()
+        : base("The malware scanner did not answer.")
+    {
+    }
+
+    public MalwareScannerUnavailableException(string message)
+        : base(message)
+    {
+    }
+
+    public MalwareScannerUnavailableException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
+/// <summary>Document storage did not answer. The API returns 503; nothing about the document was saved.</summary>
+public sealed class EvidenceStoreUnavailableException : Exception
+{
+    public EvidenceStoreUnavailableException()
+        : base("Document storage did not answer.")
+    {
+    }
+
+    public EvidenceStoreUnavailableException(string message)
+        : base(message)
+    {
+    }
+
+    public EvidenceStoreUnavailableException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
+/// <summary>
+/// A stored document no longer matches the fingerprint recorded when it was added. It is never served; the API returns
+/// 500 and the error is logged for investigation.
+/// </summary>
+public sealed class EvidenceIntegrityException : Exception
+{
+    public EvidenceIntegrityException()
+        : base("A stored document does not match its recorded SHA-256.")
+    {
+    }
+
+    public EvidenceIntegrityException(string message)
+        : base(message)
+    {
+    }
+
+    public EvidenceIntegrityException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}

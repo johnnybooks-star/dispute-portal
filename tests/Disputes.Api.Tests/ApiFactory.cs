@@ -28,6 +28,10 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         // The SLA sweep would act on other tests' cases; its logic is tested directly in StaffWorkTests.
         builder.UseSetting("SlaSweeper:Enabled", "false");
         builder.UseSetting("ConnectionStrings:Disputes", UnreachableDatabase);
+
+        // Documents in a folder of the test's own; scanning is tested on its own (ClamAvScannerTests).
+        builder.UseSetting("Evidence:Directory", Path.Combine(Path.GetTempPath(), "dispute-portal-evidence", Guid.NewGuid().ToString("N")));
+        builder.UseSetting("Evidence:AllowUnscanned", "true");
         if (FingerprintKey is not null)
         {
             builder.UseSetting(DisputePortal.Disputes.Infrastructure.Persistence.AuditFingerprint.ConfigurationKey, FingerprintKey);

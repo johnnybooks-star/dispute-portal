@@ -396,6 +396,78 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DisputePortal.Disputes.Domain.EvidenceFile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("AddedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("added_at");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("content_type");
+
+                    b.Property<Guid>("DisputeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("dispute_id");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("file_name");
+
+                    b.Property<string>("ObjectKey")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("object_key");
+
+                    b.Property<string>("Scan")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("scan");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("sha256")
+                        .IsFixedLength();
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
+                    b.HasKey("Id")
+                        .HasName("pk_evidence");
+
+                    b.HasIndex("DisputeId")
+                        .HasDatabaseName("ix_evidence_dispute_id");
+
+                    b.HasIndex("ObjectKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_evidence_object_key");
+
+                    b.ToTable("evidence", "disputes", t =>
+                        {
+                            t.HasCheckConstraint("ck_evidence_content_type", "content_type IN ('application/pdf', 'image/jpeg', 'image/png')");
+
+                            t.HasCheckConstraint("ck_evidence_file_name", "char_length(file_name) BETWEEN 1 AND 100");
+
+                            t.HasCheckConstraint("ck_evidence_object_key", "object_key = 'evidence/' || replace(dispute_id::text, '-', '') || '/' || replace(id::text, '-', '')");
+
+                            t.HasCheckConstraint("ck_evidence_scan", "scan IN ('Clean', 'NotScanned')");
+
+                            t.HasCheckConstraint("ck_evidence_sha256", "sha256 ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("ck_evidence_size", "size_bytes > 0 AND size_bytes <= 5242880");
+                        });
+                });
+
             modelBuilder.Entity("DisputePortal.Disputes.Infrastructure.Persistence.Outbox.OutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -453,9 +525,21 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_dispute_events_disputes_dispute_id");
                 });
 
+            modelBuilder.Entity("DisputePortal.Disputes.Domain.EvidenceFile", b =>
+                {
+                    b.HasOne("DisputePortal.Disputes.Domain.Dispute", null)
+                        .WithMany("Evidence")
+                        .HasForeignKey("DisputeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_evidence_disputes_dispute_id");
+                });
+
             modelBuilder.Entity("DisputePortal.Disputes.Domain.Dispute", b =>
                 {
                     b.Navigation("Events");
+
+                    b.Navigation("Evidence");
                 });
 #pragma warning restore 612, 618
         }

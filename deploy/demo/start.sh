@@ -105,12 +105,18 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'disputes_api')
 ALTER ROLE disputes_api PASSWORD :'app_password';
 SQL
 
+evidence_dir="${EVIDENCE_DIR:-/var/lib/dispute-portal/evidence}"
+mkdir -p "$evidence_dir" && chown api "$evidence_dir" && chmod 0700 "$evidence_dir"
+
 log "starting the API and the gateway"
 (
     export ConnectionStrings__Disputes="Host=127.0.0.1;Database=disputes;Username=disputes_api;Password=$APP_PASSWORD"
     export ASPNETCORE_URLS=http://127.0.0.1:5101
     export Audit__FingerprintKey="$AUDIT_KEY"
     export IdentitySigning__Key="$IDENTITY_KEY"
+    # Documents in a folder only the API's user can write to. The demo has no malware scanner, so staff see each
+    # document marked as not checked; compose and Kubernetes scan with ClamAV.
+    export Evidence__Directory="$evidence_dir" Evidence__AllowUnscanned=true
     cd "$app_dir/api" && exec $run_as api dotnet DisputePortal.Disputes.Api.dll
 ) &
 api_pid=$!

@@ -1,10 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     Infrastructure adapters for the disputes module: PostgreSQL persistence, the audit trail, the outbox of events for
-    Kafka, and core banking: the gRPC adapter with its resilience, and the in-process simulation for the demo and tests.
+    Kafka, core banking (the gRPC adapter with its resilience, and the in-process simulation for the demo and tests),
+    and supporting documents (S3 with Object Lock, or a local directory for the demo) with their malware scan.
   -->
 
   <ItemGroup>
+    <PackageReference Include="AWSSDK.S3" />
     <PackageReference Include="EFCore.NamingConventions" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Grpc.Net.ClientFactory" />

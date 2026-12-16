@@ -80,3 +80,39 @@ public interface IDisputeStore
 
 /// <summary>An open dispute on one of the client's transactions.</summary>
 public sealed record OpenDispute(string TransactionId, Guid DisputeId, string Reference);
+
+/// <summary>
+/// Where supporting documents are kept: write-once storage (S3 with Object Lock in production). Documents are never
+/// changed or deleted through the portal.
+/// </summary>
+public interface IEvidenceStore
+{
+    /// <summary>Keeps the document's bytes under its <see cref="EvidenceFile.ObjectKey"/>, locked against change.</summary>
+    /// <exception cref="EvidenceStoreUnavailableException">The store did not answer.</exception>
+    Task PutAsync(EvidenceFile file, ReadOnlyMemory<byte> content, CancellationToken cancellationToken);
+
+    /// <summary>The document's bytes as stored.</summary>
+    /// <exception cref="EvidenceStoreUnavailableException">The store did not answer.</exception>
+    Task<byte[]> GetAsync(EvidenceFile file, CancellationToken cancellationToken);
+}
+
+/// <summary>Checks a document for malware before it is kept.</summary>
+public interface IMalwareScanner
+{
+    /// <exception cref="MalwareScannerUnavailableException">The scanner did not answer; nothing is kept unscanned.</exception>
+    Task<MalwareVerdict> ScanAsync(ReadOnlyMemory<byte> content, CancellationToken cancellationToken);
+}
+
+/// <summary>What the scan found.</summary>
+/// <param name="Scan">Clean, or not scanned where no scanner is configured.</param>
+/// <param name="Threat">The scanner's name for what it found, when the document is not clean; never shown to the client.</param>
+public sealed record MalwareVerdict(MalwareScan? Scan, string? Threat = null)
+{
+    public static MalwareVerdict Clean { get; } = new(MalwareScan.Clean);
+
+    public static MalwareVerdict NotScanned { get; } = new(MalwareScan.NotScanned);
+
+    public static MalwareVerdict Infected(string threat) => new(null, threat);
+
+    public bool IsInfected => Scan is null;
+}

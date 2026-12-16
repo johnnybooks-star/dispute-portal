@@ -50,6 +50,7 @@ public sealed class DisputeActionGuardTests
 
         // Hardship can be declared at any point while the dispute is still open, including while an appeal is possible.
         ["DeclareHardship"] = (d => d.DeclareHardship(Soon), OpenStatuses),
+        ["AddEvidence"] = (d => d.AddEvidence(new EvidenceUpload("receipt.pdf", EvidenceRules.Pdf, 1_000, new string('a', 64), MalwareScan.Clean), Soon), OpenStatuses),
         ["RemoveHardship"] = (d => d.RemoveHardship(Soon.AddMinutes(1)), OpenStatuses),
     };
 

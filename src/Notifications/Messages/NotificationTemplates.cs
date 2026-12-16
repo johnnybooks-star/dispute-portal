@@ -27,6 +27,7 @@ internal static class NotificationTemplates
         "HardshipDeclared",
         "HardshipRemoved",
         "AutomaticChecksCompleted",
+        "EvidenceAdded",
     };
 
     // South Africa keeps UTC+2 all year, so the client's calendar date needs no time zone database.

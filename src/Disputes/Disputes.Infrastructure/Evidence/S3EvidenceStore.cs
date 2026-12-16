@@ -1,0 +1,81 @@
+using System.Net;
+using Amazon.Runtime;
+using Amazon.S3;
+using Amazon.S3.Model;
+using DisputePortal.Disputes.Application;
+using DisputePortal.Disputes.Domain;
+
+namespace DisputePortal.Disputes.Infrastructure.Evidence;
+
+/// <summary>
+/// Documents in an S3 bucket with Object Lock. Each is written once, with its SHA-256 for the store to check on
+/// arrival, and locked in compliance mode for <see cref="EvidenceOptions.RetentionDays"/>: nobody can change or delete
+/// that version before then, the bank's own administrators included. The service needs only to put objects, set their
+/// retention as it puts them, read them, and read the bucket's lock setting; never to delete.
+/// </summary>
+internal sealed class S3EvidenceStore(IAmazonS3 s3, EvidenceOptions options, TimeProvider clock) : IEvidenceStore
+{
+    public async Task PutAsync(EvidenceFile file, ReadOnlyMemory<byte> content, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        using var body = new MemoryStream(content.ToArray(), writable: false);
+        var request = new PutObjectRequest
+        {
+            BucketName = options.Bucket,
+            Key = file.ObjectKey,
+            InputStream = body,
+            ContentType = file.ContentType,
+
+            // The store recomputes the SHA-256 and refuses the object if it differs from what the API checked.
+            ChecksumAlgorithm = ChecksumAlgorithm.SHA256,
+            ChecksumSHA256 = Convert.ToBase64String(Convert.FromHexString(file.Sha256)),
+            ObjectLockMode = ObjectLockMode.Compliance,
+            ObjectLockRetainUntilDate = clock.GetUtcNow().AddDays(options.RetentionDays).UtcDateTime,
+
+            // A plain body with a checksum header, which every S3-compatible store accepts, rather than the chunked
+            // encoding with trailing checksums the SDK may otherwise choose.
+            UseChunkEncoding = false,
+        };
+
+        await CallAsync(() => s3.PutObjectAsync(request, cancellationToken));
+    }
+
+    public async Task<byte[]> GetAsync(EvidenceFile file, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        try
+        {
+            using var response = await CallAsync(() => s3.GetObjectAsync(options.Bucket, file.ObjectKey, cancellationToken));
+            using var copy = new MemoryStream(checked((int)file.SizeBytes));
+            await response.ResponseStream.CopyToAsync(copy, cancellationToken);
+            return copy.ToArray();
+        }
+        catch (EvidenceStoreUnavailableException e) when (e.InnerException is AmazonS3Exception { StatusCode: HttpStatusCode.NotFound })
+        {
+            throw new EvidenceIntegrityException($"Document {file.Id} is recorded but not in the bucket.", e);
+        }
+    }
+
+    /// <summary>
+    /// Whether the bucket has Object Lock enabled. Checked once at start-up, so a bucket made without it is found
+    /// before any document is trusted to it.
+    /// </summary>
+    public async Task<bool> IsLockedAsync(CancellationToken cancellationToken)
+    {
+        var response = await CallAsync(() => s3.GetObjectLockConfigurationAsync(
+            new GetObjectLockConfigurationRequest { BucketName = options.Bucket }, cancellationToken));
+        return response.ObjectLockConfiguration?.ObjectLockEnabled == ObjectLockEnabled.Enabled;
+    }
+
+    private static async Task<T> CallAsync<T>(Func<Task<T>> call)
+    {
+        try
+        {
+            return await call();
+        }
+        catch (Exception e) when (e is AmazonServiceException or HttpRequestException or TaskCanceledException or IOException)
+        {
+            throw new EvidenceStoreUnavailableException("Document storage did not answer.", e);
+        }
+    }
+}

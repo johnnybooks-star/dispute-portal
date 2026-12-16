@@ -37,6 +37,7 @@ public sealed partial class NotificationTemplateTests
     [InlineData("HardshipDeclared")]
     [InlineData("HardshipRemoved")]
     [InlineData("AutomaticChecksCompleted")]
+    [InlineData("EvidenceAdded")]
     [InlineData("CaseClaimed")]
     [InlineData("CreditApprovalRequested")]
     [InlineData("InformationProvided")]

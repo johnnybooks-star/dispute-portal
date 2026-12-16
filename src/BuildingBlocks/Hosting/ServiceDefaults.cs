@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -75,14 +76,23 @@ public static class ServiceDefaults
 
         // A body that declares itself too large is refused before any of it is read, with problem details rather
         // than Kestrel's bare 413. Kestrel's limit above catches a body that lies about its length or declares none.
+        // The few endpoints that take a file say so with LargeRequestBody, and only they get a larger limit.
         app.Use((context, next) =>
-            context.Request.ContentLength > MaxRequestBodyBytes
+        {
+            var large = context.GetEndpoint()?.Metadata.GetMetadata<LargeRequestBody>();
+            if (large is not null && context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
+            {
+                size.MaxRequestBodySize = large.MaxBytes;
+            }
+
+            return context.Request.ContentLength > (large?.MaxBytes ?? MaxRequestBodyBytes)
                 ? Results.Problem(
                         title: "That request is too large",
-                        detail: "Please shorten what you've written and try again.",
+                        detail: large?.TooLargeDetail ?? "Please shorten what you've written and try again.",
                         statusCode: StatusCodes.Status413PayloadTooLarge)
                     .ExecuteAsync(context)
-                : next(context));
+                : next(context);
+        });
 
         if (ManagementPort(app.Configuration) is { } managementPort)
         {
@@ -131,3 +141,11 @@ public static class ServiceDefaults
         return port;
     }
 }
+
+/// <summary>
+/// Endpoint metadata: this endpoint takes a body larger than <see cref="ServiceDefaults.MaxRequestBodyBytes"/>, up to
+/// <paramref name="MaxBytes"/>, because it carries a file. Every other endpoint keeps the small limit.
+/// </summary>
+/// <param name="MaxBytes">The largest body accepted, enforced while it streams in.</param>
+/// <param name="TooLargeDetail">What a client is told when the body is larger.</param>
+public sealed record LargeRequestBody(long MaxBytes, string TooLargeDetail);

@@ -45,6 +45,7 @@ Every change to a dispute is published as an event, for notifications, reporting
 | `ResolutionDateChanged` | The date the client was promised moved; `resolutionDueAt` is the new date |
 | `HardshipDeclared` | The client said they cannot cover essentials without this money (see below) |
 | `HardshipRemoved` | The client withdrew that statement |
+| `EvidenceAdded` | The client added a supporting document. No message is sent: they just did it. The event carries no file name or content; staff open the document from the case ([ADR-0030](../adr/0030-supporting-documents.md)) |
 | `AutomaticChecksCompleted` | At lodging, the system checked the client's own transactions (for a duplicate charge, the matching payment; for a cancelled subscription, the earlier payments) and recorded what it found. No message is sent: the client sees it on the confirmation screen |
 
 A test checks this table against the event types the disputes service records, in both directions.
