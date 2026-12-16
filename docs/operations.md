@@ -321,6 +321,32 @@ in [docs/slo.md](slo.md). A page needs someone now; a ticket can wait for workin
 points to the section here that says what it usually means. In the compose stack, open Grafana at
 http://localhost:3000 and look under Alerting, or the *Dispute Portal: service level objectives* dashboard.
 
+## When an objective is burning
+
+The burn-rate alerts (docs/slo.md) say clients are getting errors or waiting, not why. Start with the dashboard: the
+*Dispute Portal: service level objectives* dashboard shows traffic by status and latency, so you can see when it
+started and which answers are bad. Then, in order:
+
+1. **Did it start with a release?** With canaries on, a release that fails 2% of requests aborts by itself; a smaller
+   rise passes the canary and shows up here. Roll back with `helm rollback` (see Rolling back): the schema is safe
+   either way. Without canaries, roll back first and look afterwards.
+2. **Is it one route?** In Grafana's Explore, Tempo, find slow or failing traces from the `gateway` service and open
+   the `disputes-api` span under them.
+   - 503s on `/api/v1/transactions` only: core banking is down or slow (see Core banking). Disputes still work, and
+     nothing here fixes it: tell the core banking team and watch the circuit breaker close once they recover.
+   - 503s on document uploads only: ClamAV or the evidence store (see Supporting documents).
+   - Every route slow, or 5xx with database errors in the API log: PostgreSQL. Check its connections and CPU, and
+     whether a partition is missing (see Partition maintenance). Readiness takes pods out while it is down, so the
+     gateway answers 502 or 503 for those requests.
+   - 429s are not in these objectives: a rate limit is a client being refused on purpose.
+3. **Did Valkey go?** The gateways fall back to their own rate limits and the API to its own cache; clients are signed
+   out once (see Valkey). That shows as a short burst of sign-ins, not lasting errors.
+4. **Lodging slow, reads fine:** the lodging transaction writes the dispute, its audit record and its outbox event
+   together. Look for lock waits on `disputes.outbox` or the audit table in PostgreSQL's activity view.
+
+A fast-burn page means the month's budget goes in about two days at this rate: act now. A slow-burn ticket can wait
+for working hours, but find the cause that week.
+
 ## The SLA sweep
 
 Each API instance runs a sweep once a minute; a PostgreSQL advisory lock lets only one sweep at a time. It declines

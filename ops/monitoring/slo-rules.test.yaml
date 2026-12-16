@@ -30,7 +30,7 @@ tests:
       exp_annotations:
         summary: 'Client requests are failing: the error budget is burning 14 times too fast'
         description: 'Objective: 99.9% of client API requests do not fail with a 5xx. At this rate the month''s budget is gone in about two days.
-          See docs/slo.md and docs/runbooks.'
+          See ''When an objective is burning'' in docs/operations.md.'
   - eval_time: 65m
     alertname: ClientRequestsFailingSlowBurn
     exp_alerts:
@@ -84,8 +84,8 @@ tests:
         slo: slo:client_reads_slower_than_300ms
       exp_annotations:
         summary: 'Pages are loading slowly: the error budget is burning 14 times too fast'
-        description: 'Objective: 95% of reads answered within 300 ms. At this rate the month''s budget is gone in about two days. See docs/slo.md
-          and docs/runbooks.'
+        description: 'Objective: 95% of reads answered within 300 ms. At this rate the month''s budget is gone in about two days. See ''When an objective is burning''
+          in docs/operations.md.'
   - eval_time: 65m
     alertname: ClientReadsVerySlowFastBurn
     exp_alerts: []
@@ -106,8 +106,8 @@ tests:
         slo: slo:lodgings_slower_than_500ms
       exp_annotations:
         summary: 'Lodging a dispute is slow: the error budget is burning 14 times too fast'
-        description: 'Objective: 95% of lodgings answered within 500 ms. At this rate the month''s budget is gone in about two days. See docs/slo.md
-          and docs/runbooks.'
+        description: 'Objective: 95% of lodgings answered within 500 ms. At this rate the month''s budget is gone in about two days. See ''When an objective is burning''
+          in docs/operations.md.'
 - interval: 1m
   input_series:
   - series: outbox_lag_seconds{job="worker", instance="a"}
