@@ -41,6 +41,39 @@ internal sealed class DisputeStore(DisputesDbContext db) : IDisputeStore
 
     public void Add(Dispute dispute) => db.Disputes.Add(dispute);
 
+    public Task<Dispute?> FindForStaffAsync(Guid disputeId, CancellationToken cancellationToken) =>
+        db.Disputes.Include(d => d.Events).SingleOrDefaultAsync(d => d.Id == disputeId, cancellationToken);
+
+    public async Task<IReadOnlyList<Dispute>> ListOpenForStaffAsync(CancellationToken cancellationToken) =>
+        await db.Disputes
+            .AsNoTracking()
+            .Where(d => !DisputeTransitions.InactiveStatuses.Contains(d.Status))
+            .OrderBy(d => d.SlaDueAt)
+            .ToListAsync(cancellationToken);
+
+    public async Task<Dispute?> ClaimNextAsync(Guid agentId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        // The row stays locked until the claim is saved, so agents claiming at once skip it and take the next one.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        if (await DisputeQueue.LockNextAsync(db, agentId, cancellationToken) is not { } id)
+        {
+            return null;
+        }
+
+        var dispute = await db.Disputes.Include(d => d.Events).SingleAsync(d => d.Id == id, cancellationToken);
+        dispute.Claim(agentId, now);
+        await SaveAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return dispute;
+    }
+
+    public async Task<IReadOnlyList<Dispute>> ListDueForSweepAsync(DateTimeOffset now, CancellationToken cancellationToken) =>
+        await db.Disputes
+            .Include(d => d.Events)
+            .Where(d => (d.Status == DisputeStatus.AwaitingClientInfo && d.ClientInfoDueAt < now)
+                || (d.Status == DisputeStatus.Declined && (d.AppealedAt != null || d.DeclinedAt < now.AddDays(-1))))
+            .ToListAsync(cancellationToken);
+
     public async Task SaveAsync(CancellationToken cancellationToken)
     {
         try

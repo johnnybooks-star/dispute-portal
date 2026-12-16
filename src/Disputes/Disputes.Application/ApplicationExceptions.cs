@@ -114,3 +114,25 @@ public sealed class SubmissionKeyReusedException : Exception
     {
     }
 }
+
+/// <summary>
+/// The member of staff is signed in but their role doesn't allow this, for example an agent approving a credit, which
+/// only a supervisor may do. The API returns 403 Forbidden.
+/// </summary>
+public sealed class StaffNotAllowedException : Exception
+{
+    public StaffNotAllowedException()
+        : base("Your role doesn't allow this.")
+    {
+    }
+
+    public StaffNotAllowedException(string message)
+        : base(message)
+    {
+    }
+
+    public StaffNotAllowedException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}

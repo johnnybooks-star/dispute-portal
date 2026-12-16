@@ -5,8 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace DisputePortal.Disputes.Api.Tests;
 
 /// <summary>
-/// Every API endpoint is closed unless it says otherwise. Each one must either require the signed-in client or be
-/// marked public on purpose, so an endpoint added to the wrong group fails here instead of shipping open.
+/// Every API endpoint is closed unless it says otherwise. Each one must require the signed-in client or a member of
+/// staff, or be marked public on purpose, so an endpoint added to the wrong group fails here instead of shipping open.
 /// </summary>
 public sealed class EndpointProtectionTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
@@ -21,7 +21,9 @@ public sealed class EndpointProtectionTests(ApiFactory api) : IClassFixture<ApiF
 
         endpoints.ShouldNotBeEmpty();
         var open = endpoints
-            .Where(e => e.Metadata.GetMetadata<CustomerIdentityRequired>() is null && e.Metadata.GetMetadata<IAllowAnonymous>() is null)
+            .Where(e => e.Metadata.GetMetadata<CustomerIdentityRequired>() is null
+                && e.Metadata.GetMetadata<StaffIdentityRequired>() is null
+                && e.Metadata.GetMetadata<IAllowAnonymous>() is null)
             .Select(e => e.DisplayName)
             .ToList();
         open.ShouldBeEmpty();

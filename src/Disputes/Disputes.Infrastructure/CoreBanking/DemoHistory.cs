@@ -18,9 +18,8 @@ namespace DisputePortal.Disputes.Infrastructure.CoreBanking;
 /// </remarks>
 public static class DemoHistory
 {
-    // Fictional consultants.
-    private static readonly Guid AgentLerato = Guid.Parse("0193f1a2-5a1e-7000-8000-00000000a001");
-    private static readonly Guid AgentSipho = Guid.Parse("0193f1a2-5a1e-7000-8000-00000000a002");
+    private static readonly Guid AgentLerato = DemoStaff.Lerato;
+    private static readonly Guid AgentSipho = DemoStaff.Sipho;
 
     /// <summary>Adds the demo history if the demo client has no disputes yet. Run by the API's --seed-demo command.</summary>
     public static async Task SeedDemoHistoryAsync(this IServiceProvider services, CancellationToken cancellationToken = default)

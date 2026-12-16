@@ -20,6 +20,20 @@ public static partial class PersistenceRegistration
         return services;
     }
 
+    /// <summary>Runs the SLA sweep in the background on every instance; only one sweeps at a time.</summary>
+    public static IServiceCollection AddSlaSweeper(this IServiceCollection services, SlaSweeperOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        services.AddScoped<SlaSweep>();
+        if (options.Enabled)
+        {
+            services.AddSingleton(options);
+            services.AddHostedService<SlaSweeper>();
+        }
+
+        return services;
+    }
+
     // pg_advisory_lock key for "only one migrator at a time": the bytes of "disputes" read as a number.
     private const long MigrationLockKey = 0x6469737075746573;
 
