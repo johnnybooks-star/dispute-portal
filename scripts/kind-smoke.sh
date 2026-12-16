@@ -129,6 +129,11 @@ jq -n --arg api "$api_password" --arg evidence "$evidence_secret" \
     "notifications-password": $notifications, "maintenance-password": $maintenance,
     "audit-fingerprint-key": $audit, "identity-signing-key": $identity,
     "messaging-provider-key": $messaging, "evidence-secret-key": $evidence}' > "$work/application.json"
+# The stand-ins for RDS and the messaging gateway hold their side of the same credentials, in a Secret of their own:
+# they start before the chart, whose ExternalSecret makes dispute-portal-secrets.
+jq -r 'to_entries[] | "\(.key)=\(.value)"' "$work/application.json" > "$work/fixtures.env"
+kubectl --namespace "$namespace" create secret generic kind-fixtures --from-env-file="$work/fixtures.env" \
+  --dry-run=client --output yaml | kubectl apply --filename -
 jq -n --rawfile application "$work/application.json" \
   '{externalSecrets: {provider: {fake: {data: [{key: "dispute-portal/application", value: $application}]}}}}' \
   > "$work/secrets-values.json"
