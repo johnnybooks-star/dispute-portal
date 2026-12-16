@@ -361,7 +361,11 @@ jobs:
       - name: Valkey holds each service's data, and each user reaches only its own
         run: |
           set -a && . ./.env && set +a
-          as() { user="$1"; shift; docker compose exec -T valkey valkey-cli --no-auth-warning --user "$user" --pass "$(eval echo "\$VALKEY_$(echo "$user" | tr a-z A-Z)_PASSWORD")" "$@"; }
+          as() {
+            user="$1"; shift
+            password=$(eval echo "\$VALKEY_$(echo "$user" | tr a-z A-Z)_PASSWORD")
+            docker compose exec -T -e VALKEYCLI_AUTH="$password" valkey valkey-cli --no-auth-warning --user "$user" "$@"
+          }
           test "$(as gateway EXISTS dp:gateway:data-protection-keys)" = 1
           test -n "$(as gateway --scan --pattern 'dp:gateway:rate:*' | head -n 1)"
           test -n "$(as api --scan --pattern 'dp:api:core-banking:*' | head -n 1)"
