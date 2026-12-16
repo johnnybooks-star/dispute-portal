@@ -9,8 +9,14 @@ namespace DisputePortal.Disputes.Api;
 /// gateway (see <see cref="StaffIdentity"/>); the rules on who may do what, including four eyes, are the domain's.
 /// Every change needs the case's ETag in If-Match, so two people never overwrite each other's work.
 /// </summary>
-internal static class StaffEndpoints
+internal static partial class StaffEndpoints
 {
+    /// <summary>
+    /// Where security events are logged: staff opening a client's documents. Kept apart from the application's own
+    /// logs, so the log store can keep them longer and alert on them.
+    /// </summary>
+    public const string SecurityCategory = "DisputePortal.Security";
+
     public static IEndpointRouteBuilder MapStaffEndpoints(this IEndpointRouteBuilder app)
     {
         var staff = app.NewVersionedApi("Staff")
@@ -24,11 +30,7 @@ internal static class StaffEndpoints
         staff.MapGet("/work", GetWorkAsync).WithName("GetStaffWork");
         staff.MapPost("/work/claim-next", ClaimNextAsync).WithName("ClaimNextCase");
         staff.MapGet("/disputes/{id:guid}", GetCaseAsync).WithName("GetStaffCase");
-        staff.MapGet("/disputes/{id:guid}/evidence/{evidenceId:guid}", async (HttpContext h, Guid id, Guid evidenceId, DisputeEvidence evidence, CancellationToken ct) =>
-        {
-            var (file, content) = await evidence.OpenForStaffAsync(id, evidenceId, ct);
-            return CustomerEndpoints.Download(h, file, content);
-        }).WithName("DownloadStaffDocument");
+        staff.MapGet("/disputes/{id:guid}/evidence/{evidenceId:guid}", DownloadDocumentAsync).WithName("DownloadStaffDocument");
         staff.MapPost("/disputes/{id:guid}/claim", (HttpContext h, Guid id, StaffDisputes s, StaffDirectory d, DisputePolicy p, TimeProvider c, CancellationToken ct) =>
             ChangeAsync(h, s, d, p, c, (who, v) => s.ClaimAsync(who, id, v, ct), ct)).WithName("ClaimCase");
         staff.MapPost("/disputes/{id:guid}/request-info", (HttpContext h, Guid id, StaffTextRequest body, StaffDisputes s, StaffDirectory d, DisputePolicy p, TimeProvider c, CancellationToken ct) =>
@@ -64,6 +66,24 @@ internal static class StaffEndpoints
         var dispute = await disputes.ClaimNextAsync(StaffIdentity.Of(http), cancellationToken);
         return await RespondAsync(http, dispute, disputes, directory, policy, clock, cancellationToken);
     }
+
+    /// <summary>
+    /// A client's document for a member of staff. Any of the disputes team may open a case and its documents, as they
+    /// cover each other's clients; each opening is recorded as a security event, with ids and never the file's name.
+    /// </summary>
+    private static async Task<FileContentHttpResult> DownloadDocumentAsync(
+        HttpContext http, Guid id, Guid evidenceId, DisputeEvidence evidence, ILoggerFactory loggers, CancellationToken cancellationToken)
+    {
+        var (file, content) = await evidence.OpenForStaffAsync(id, evidenceId, cancellationToken);
+        var security = loggers.CreateLogger(SecurityCategory);
+        var staffId = StaffIdentity.Of(http).Id;
+        LogDocumentOpened(security, staffId, id, evidenceId);
+        return CustomerEndpoints.Download(http, file, content);
+    }
+
+    [LoggerMessage(EventId = 7001, EventName = "StaffOpenedDocument", Level = LogLevel.Information,
+        Message = "Staff {StaffId} opened document {EvidenceId} on dispute {DisputeId}")]
+    private static partial void LogDocumentOpened(ILogger logger, Guid staffId, Guid disputeId, Guid evidenceId);
 
     private static async Task<Ok<StaffCaseResponse>> GetCaseAsync(
         HttpContext http, Guid id, StaffDisputes disputes, StaffDirectory directory, DisputePolicy policy, TimeProvider clock, CancellationToken cancellationToken) =>

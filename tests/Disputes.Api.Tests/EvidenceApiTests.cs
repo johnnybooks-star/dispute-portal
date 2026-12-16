@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace DisputePortal.Disputes.Api.Tests;
 
@@ -222,6 +223,33 @@ public sealed class EvidenceApiTests(PostgresDatabase database) : IAsyncDisposab
     }
 
     [Fact]
+    public async Task Every_time_staff_open_a_client_s_document_it_is_recorded_who_opened_which()
+    {
+        // Any consultant may open a case and its documents, as the team covers each other's clients. What they open is
+        // recorded as a security event: who, which dispute, which document, and never the file's name.
+        var events = new SecurityEvents();
+        await using var recorded = _api.WithWebHostBuilder(builder => builder.ConfigureLogging(logging => logging.AddProvider(events)));
+        var (client, dispute) = await OwnDisputeAsync();
+        var added = await (await AddAsync(client, dispute, Statement, "bank statement.pdf", await CurrentAsync(client, dispute))).Content.ReadFromJsonAsync<JsonElement>(Token);
+        var documentId = added.GetProperty("documents")[0].GetProperty("id").GetString()!;
+        var staffId = Guid.CreateVersion7();
+        var staff = recorded.CreateClient();
+        foreach (var header in _api.StaffFor(staffId, "Agent").DefaultRequestHeaders)
+        {
+            staff.DefaultRequestHeaders.Add(header.Key, header.Value);
+        }
+
+        var download = await staff.GetAsync(new Uri($"/api/v1/staff/disputes/{dispute}/evidence/{documentId}", UriKind.Relative), Token);
+
+        download.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var opened = events.Messages.ShouldHaveSingleItem();
+        opened.ShouldContain(staffId.ToString());
+        opened.ShouldContain(dispute.ToString());
+        opened.ShouldContain(documentId);
+        opened.ShouldNotContain("bank statement");
+    }
+
+    [Fact]
     public async Task A_stored_document_that_no_longer_matches_its_fingerprint_is_never_served()
     {
         var (client, dispute) = await OwnDisputeAsync();
@@ -293,6 +321,33 @@ public sealed class EvidenceApiTests(PostgresDatabase database) : IAsyncDisposab
     {
         await using var context = database.CreateContext();
         return await context.Disputes.Where(d => d.Id == dispute).Select(d => d.CustomerId).SingleAsync(Token);
+    }
+
+    /// <summary>The API's security events, as they would reach the log store.</summary>
+    private sealed class SecurityEvents : ILoggerProvider
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _messages = new();
+
+        public IReadOnlyCollection<string> Messages => _messages;
+
+        public ILogger CreateLogger(string categoryName) => categoryName == "DisputePortal.Security"
+            ? new Recorder(_messages)
+            : Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class Recorder(System.Collections.Concurrent.ConcurrentQueue<string> messages) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+                messages.Enqueue(formatter(state, exception));
+        }
     }
 
     /// <summary>A scanner that holds the first scan until released, and passes every scan as clean.</summary>
