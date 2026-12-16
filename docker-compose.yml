@@ -5,8 +5,8 @@
 #   Web app and API:                    http://localhost:8080
 #   Grafana (traces, metrics and logs): http://localhost:3000
 #
-# Needs a .env file with POSTGRES_PASSWORD, DISPUTES_APP_PASSWORD, DISPUTES_WORKER_PASSWORD, NOTIFICATIONS_PASSWORD and
-# AUDIT_FINGERPRINT_KEY set: copy .env.example to .env, or run `make up`, which creates one. The database is set up when its volume is first created; after pulling changes to the database
+# Needs a .env file with POSTGRES_PASSWORD, DISPUTES_APP_PASSWORD, DISPUTES_WORKER_PASSWORD, NOTIFICATIONS_PASSWORD,
+# AUDIT_FINGERPRINT_KEY and IDENTITY_SIGNING_KEY set: copy .env.example to .env, or run `make up`, which creates one. The database is set up when its volume is first created; after pulling changes to the database
 # set-up, run `make nuke` once to start from a fresh volume.
 # Ports are published on the loopback interface only, so the stack is not reachable from other machines.
 # Valkey is added when a service starts using it.
@@ -40,6 +40,8 @@ services:
     environment:
       ReverseProxy__Clusters__api__Destinations__primary__Address: http://api:8080/
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
+      # Signs the identity the gateway sends; the API refuses identity headers without it (IdentitySignature).
+      IdentitySigning__Key: ${IDENTITY_SIGNING_KEY:?Set IDENTITY_SIGNING_KEY in .env (see .env.example)}
       # Until sign-in exists, everyone is the fictional demo client. See src/Gateway/DemoIdentity.cs.
       DemoIdentity__CustomerId: 0193f1a2-5a1e-7000-8000-00000000d001
       # The staff workbench's fictional personas, chosen with the picker at #/staff. See src/Gateway/DemoIdentity.cs.
@@ -78,6 +80,7 @@ services:
     environment:
       ConnectionStrings__Disputes: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=disputes_api;Password=${DISPUTES_APP_PASSWORD:?Set DISPUTES_APP_PASSWORD in .env (see .env.example)};GSS Encryption Mode=Disable
       Audit__FingerprintKey: ${AUDIT_FINGERPRINT_KEY:?Set AUDIT_FINGERPRINT_KEY in .env (see .env.example)}
+      IdentitySigning__Key: ${IDENTITY_SIGNING_KEY:?Set IDENTITY_SIGNING_KEY in .env (see .env.example)}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
     depends_on:
       migrate:

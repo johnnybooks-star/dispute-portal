@@ -25,6 +25,12 @@ spec:
   value: {{ join ";" .hosts | quote }}
 - name: ReverseProxy__Clusters__api__Destinations__primary__Address
   value: {{ printf "http://%s-api:8080/" (include "dispute-portal.fullname" .root) | quote }}
+# Signs the identity the gateway sends; the API refuses identity headers without it.
+- name: IdentitySigning__Key
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "dispute-portal.secretName" .root }}
+      key: {{ .root.Values.secrets.keys.identitySigningKey }}
 {{- with .root.Values.signIn }}
 {{- if .authority }}
 # Sign-in through the gateway as a backend for frontend (src/Gateway/SignIn.cs, ADR-0025).

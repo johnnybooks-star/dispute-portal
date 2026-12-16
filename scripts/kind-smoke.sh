@@ -70,6 +70,7 @@ kubectl --namespace "$namespace" create secret generic dispute-portal-secrets \
   --from-literal=notifications-password="$(openssl rand -hex 16)" \
   --from-literal=maintenance-password="$(openssl rand -hex 16)" \
   --from-literal=audit-fingerprint-key="$(openssl rand -hex 32)" \
+  --from-literal=identity-signing-key="$(openssl rand -hex 32)" \
   --dry-run=client --output yaml | kubectl apply --filename -
 kubectl --namespace "$namespace" create configmap postgres-initdb \
   --from-file=deploy/postgres/initdb/10-application-login.sh \

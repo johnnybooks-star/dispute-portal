@@ -37,8 +37,24 @@ public sealed class CustomerApiFactory(PostgresDatabase database) : WebApplicati
         return client;
     }
 
+    /// <summary>The key the gateway signs identities with; null leaves it out, as in development.</summary>
+    public string? SigningKeyHex { get; init; }
+
+    /// <summary>The key before a rotation, still accepted; null when no rotation is under way.</summary>
+    public string? PreviousSigningKeyHex { get; init; }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        if (SigningKeyHex is not null)
+        {
+            builder.UseSetting(DisputePortal.BuildingBlocks.Hosting.IdentitySignature.ConfigurationKey, SigningKeyHex);
+        }
+
+        if (PreviousSigningKeyHex is not null)
+        {
+            builder.UseSetting(DisputePortal.BuildingBlocks.Hosting.IdentitySignature.PreviousKeyConfigurationKey, PreviousSigningKeyHex);
+        }
+
         // The SLA sweep would act on other tests' cases; its logic is tested directly in StaffWorkTests.
         builder.UseSetting("SlaSweeper:Enabled", "false");
         builder.UseSetting("ConnectionStrings:Disputes", database.AppConnectionString);

@@ -20,6 +20,9 @@ public sealed class GatewayFactory : WebApplicationFactory<Program>
     /// <summary>The demo client the gateway signs everyone in as. Null means no identity is configured.</summary>
     public string? DemoCustomerId { get; init; }
 
+    /// <summary>The key the gateway signs identities with, as the API would share it. Tests may override it in Settings.</summary>
+    public const string SigningKeyHex = "5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f";
+
     /// <summary>Extra settings for one test, such as a lower rate limit.</summary>
     public Dictionary<string, string> Settings { get; init; } = [];
 
@@ -28,6 +31,7 @@ public sealed class GatewayFactory : WebApplicationFactory<Program>
         builder.UseEnvironment("Production");
         builder.UseSetting(WebHostDefaults.WebRootKey, _webRoot);
         builder.UseSetting("ReverseProxy:Clusters:api:Destinations:primary:Address", ApiAddress);
+        builder.UseSetting(DisputePortal.BuildingBlocks.Hosting.IdentitySignature.ConfigurationKey, SigningKeyHex);
         if (DemoCustomerId is not null)
         {
             builder.UseSetting("DemoIdentity:CustomerId", DemoCustomerId);

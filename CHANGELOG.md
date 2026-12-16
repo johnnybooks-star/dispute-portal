@@ -12,6 +12,9 @@ The first release: a client can view their transactions, dispute one, follow it 
 - Customer flow: transactions with whether each can be disputed and why not, lodging a dispute with a committed
   resolution date, active and history views, the timeline, and withdraw, answer, appeal and an urgent flag for
   clients who can't cover essentials.
+- The gateway signs the identity it sends the API, and the API refuses anything else, so nothing that reaches the API
+  directly can act as a client or a supervisor. Generated for compose, CI, the demo image, kind and Terraform; the
+  API accepts the previous key during a rotation.
 - Sign-in through the gateway as a backend for frontend: OpenID Connect with PKCE, a `__Host-` session cookie and no
   token in the browser, identity from the ID token's claims, a CSRF header on every change, and sign-out that ends the
   identity provider's session. `make up-signin` adds Keycloak with fictional people; CI signs in against it end to

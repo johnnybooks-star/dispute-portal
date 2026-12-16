@@ -46,6 +46,20 @@ var fingerprint = fingerprintKey is { Length: > 0 }
         : throw new InvalidOperationException(
             $"{AuditFingerprint.ConfigurationKey} is not configured. Set it to a secret of 32 bytes or more, as hex.");
 
+// The key the gateway signs identities with. The API refuses unsigned identity headers whenever it is set, and it must
+// be set outside development; the migrate job never serves requests, so it doesn't need one.
+var signingKeyHex = builder.Configuration[IdentitySignature.ConfigurationKey];
+var signingKey = signingKeyHex is { Length: > 0 }
+    ? IdentitySignature.KeyFrom(signingKeyHex)
+    : builder.Environment.IsDevelopment() || migrate || seedDemo
+        ? null
+        : throw new InvalidOperationException(
+            $"{IdentitySignature.ConfigurationKey} is not configured. Set the key the gateway signs identities with, as hex.");
+var previousSigningKey = builder.Configuration[IdentitySignature.PreviousKeyConfigurationKey] is { Length: > 0 } previousHex
+    ? IdentitySignature.KeyFrom(previousHex)
+    : null;
+builder.Services.AddSingleton(new IdentitySigningKey(signingKey, previousSigningKey));
+
 builder.Services.AddDisputesPersistence(disputesDatabase, fingerprint);
 builder.Services.AddSingleton(new DisputePolicy(new DisputePolicyOptions()));
 builder.Services.AddScoped<ClientDisputes>();

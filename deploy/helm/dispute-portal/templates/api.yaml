@@ -33,4 +33,16 @@ spec:
     secretKeyRef:
       name: {{ include "dispute-portal.secretName" . }}
       key: {{ .Values.secrets.keys.auditFingerprintKey }}
+- name: IdentitySigning__Key
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "dispute-portal.secretName" . }}
+      key: {{ .Values.secrets.keys.identitySigningKey }}
+# During a rotation only: the previous key, still accepted while the gateways restart with the new one.
+- name: IdentitySigning__PreviousKey
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "dispute-portal.secretName" . }}
+      key: {{ .Values.secrets.keys.identitySigningPreviousKey }}
+      optional: true
 {{- end -}}

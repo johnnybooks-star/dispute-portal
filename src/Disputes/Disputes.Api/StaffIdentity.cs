@@ -1,3 +1,4 @@
+using DisputePortal.BuildingBlocks.Hosting;
 using DisputePortal.Disputes.Application;
 
 namespace DisputePortal.Disputes.Api;
@@ -23,7 +24,9 @@ internal sealed class StaffIdentity : IEndpointFilter
         var headers = http.Request.Headers;
         if (!Guid.TryParse(headers[IdHeader].ToString(), out var id) || id == Guid.Empty
             || !Enum.TryParse<StaffRole>(headers[RoleHeader].ToString(), ignoreCase: false, out var role)
-            || !Enum.IsDefined(role))
+            || !Enum.IsDefined(role)
+            || !http.RequestServices.GetRequiredService<IdentitySigningKey>().Accepts(
+                http, new SignedIdentity(null, headers[IdHeader].ToString(), headers[RoleHeader].ToString(), headers[NameHeader].ToString())))
         {
             return TypedResults.Problem(
                 title: "Please sign in",

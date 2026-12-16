@@ -121,6 +121,7 @@ jobs:
           echo "DISPUTES_WORKER_PASSWORD=$(openssl rand -hex 16)" >> .env
           echo "NOTIFICATIONS_PASSWORD=$(openssl rand -hex 16)" >> .env
           echo "AUDIT_FINGERPRINT_KEY=$(openssl rand -hex 32)" >> .env
+          echo "IDENTITY_SIGNING_KEY=$(openssl rand -hex 32)" >> .env
           echo "KEYCLOAK_ADMIN_PASSWORD=$(openssl rand -hex 16)" >> .env
           echo "SIGNIN_CLIENT_SECRET=$(openssl rand -hex 16)" >> .env
           echo "DEMO_USER_PASSWORD=$(openssl rand -hex 16)" >> .env

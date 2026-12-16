@@ -25,6 +25,8 @@ nothing secret lives in the chart.
    | `notifications-password` | Notifications, as `notifications_service` |
    | `maintenance-password` | The partition job, as `disputes_maintainer` |
    | `audit-fingerprint-key` | The API, and the migration job in demo mode only (64 hex characters) |
+   | `identity-signing-key` | The gateway and the API: the gateway signs the identity it sends, the API checks it (64 hex characters) |
+   | `signin-client-secret` | The gateway, when `signIn.authority` is set: its client secret at the identity provider |
    | `kafka-worker-password` | The relay, as `kafka.sasl.users.worker`, when `kafka.sasl.enabled` |
    | `kafka-notifications-password` | Notifications and its KEDA scaler, as `kafka.sasl.users.notifications` |
 
