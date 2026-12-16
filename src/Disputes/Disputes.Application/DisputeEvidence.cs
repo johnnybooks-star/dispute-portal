@@ -51,11 +51,17 @@ public sealed class DisputeEvidence(
             ?? throw new DocumentNotAcceptedException(DocumentProblem.UnsupportedType,
                 "Please add a PDF, or a photo or screenshot as a JPEG or PNG.");
 
-        if (contentType == EvidenceRules.Pdf && EvidenceRules.HasActiveContent(bytes))
+        if (contentType == EvidenceRules.Pdf && EvidenceRules.InspectPdf(bytes) is { } concern)
         {
-            throw new DocumentNotAcceptedException(DocumentProblem.Unsafe,
-                "This PDF contains scripts or attached files, which we can't accept. Please save it as a new PDF "
-                + "(Print, then Save as PDF), or add a photo of the page instead.");
+            throw new DocumentNotAcceptedException(DocumentProblem.Unsafe, concern switch
+            {
+                PdfConcern.Encrypted => "This PDF is protected with a password, so we can't check it. Please save a copy "
+                    + "without the password (Print, then Save as PDF), or add a photo of the page instead.",
+                PdfConcern.CannotInspect => "We couldn't check this PDF. Please save it as a new PDF (Print, then Save as "
+                    + "PDF), or add a photo of the page instead.",
+                _ => "This PDF contains scripts, attached files or actions that open other files, which we can't accept. "
+                    + "Please save it as a new PDF (Print, then Save as PDF), or add a photo of the page instead.",
+            });
         }
 
         var dispute = await store.FindAsync(customerId, disputeId, cancellationToken) ?? throw new NotFoundException();

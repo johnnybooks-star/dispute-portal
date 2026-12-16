@@ -1,10 +1,12 @@
+using System.IO.Compression;
 using System.Text;
 
 namespace DisputePortal.Disputes.Domain.Tests;
 
 /// <summary>
 /// A document's type is read from its own bytes, never from its name or the type the browser claims, and a PDF that
-/// can run code or carry other files is refused.
+/// can run code, reach out or carry other files is refused, including when that is hidden in a compressed object
+/// stream, as is ordinary from PDF 1.5. A PDF that can't be inspected is refused rather than trusted.
 /// </summary>
 public sealed class EvidenceInspectionTests
 {
@@ -40,14 +42,67 @@ public sealed class EvidenceInspectionTests
     [InlineData("1 0 obj << /AcroForm << /XFA 2 0 R >> >> endobj")]
     [InlineData("1 0 obj << /S /J#61vaScript /JS (x) >> endobj")] // A name spelt with a hex escape
     [InlineData("1 0 obj << /S /#4Aava#53cript >> endobj")]
+    [InlineData("1 0 obj << /OpenAction << /S /GoToR /F (\\\\server\\share\\x.pdf) >> >> endobj")] // Opens a remote file
+    [InlineData("1 0 obj << /S /GoToE /T << /R /C >> >> endobj")]
+    [InlineData("1 0 obj << /S /SubmitForm /F (https://example.com) >> endobj")] // Sends data out
+    [InlineData("1 0 obj << /S /ImportData /F (data.fdf) >> endobj")]
+    [InlineData("1 0 obj << /Type /Page /AA << /O 2 0 R >> >> endobj")] // Actions run when a page opens or closes
     public void A_pdf_that_can_run_code_or_carry_other_files_is_refused(string body) =>
-        EvidenceRules.HasActiveContent(Pdf(body)).ShouldBeTrue();
+        EvidenceRules.InspectPdf(Pdf(body)).ShouldBe(PdfConcern.ActiveContent);
+
+    [Theory]
+    [InlineData("/Type /ObjStm")]
+    [InlineData("/Type /Obj#53tm")] // The stream's type spelt with a hex escape
+    public void Code_hidden_in_a_compressed_object_stream_is_found(string type) =>
+        EvidenceRules.InspectPdf(ObjectStream(type, "/FlateDecode", "2 0 << /S /JavaScript /JS (app.alert(1)) >>"))
+            .ShouldBe(PdfConcern.ActiveContent);
+
+    [Fact]
+    public void An_ordinary_compressed_object_stream_is_accepted() =>
+        EvidenceRules.InspectPdf(ObjectStream("/Type /ObjStm", "/FlateDecode", "2 0 << /Type /Page /Parent 1 0 R >>"))
+            .ShouldBeNull();
+
+    [Fact]
+    public void An_object_stream_in_a_form_that_can_t_be_read_is_refused() =>
+        EvidenceRules.InspectPdf(ObjectStream("/Type /ObjStm", "/LZWDecode", "2 0 << /Type /Page >>"))
+            .ShouldBe(PdfConcern.CannotInspect);
+
+    [Fact]
+    public void An_object_stream_that_inflates_past_the_budget_is_refused()
+    {
+        // A few kilobytes that would become far more than any statement needs: refused, never inflated in full.
+        var bomb = new string(' ', EvidenceRules.MaxInspectedBytes + 1);
+        EvidenceRules.InspectPdf(ObjectStream("/Type /ObjStm", "/FlateDecode", bomb)).ShouldBe(PdfConcern.CannotInspect);
+    }
+
+    [Fact]
+    public void A_password_protected_pdf_is_refused_because_it_can_t_be_checked() =>
+        EvidenceRules.InspectPdf(Pdf("trailer << /Root 1 0 R /Encrypt 5 0 R >>")).ShouldBe(PdfConcern.Encrypted);
 
     [Theory]
     [InlineData("1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj")]
     [InlineData("1 0 obj << /OpenAction [3 0 R /Fit] >> endobj")] // Opening at the first page is not code
     [InlineData("BT /F1 12 Tf (Paid by card: JavaScript workshop) Tj ET")] // The word in text, not as a name
     [InlineData("1 0 obj << /JSON 5 >> endobj")] // A different name that starts the same way
+    [InlineData("1 0 obj << /Type /Annot /Subtype /Link /A << /S /URI /URI (https://bank.example) >> >> endobj")] // A link
     public void An_ordinary_pdf_is_accepted(string body) =>
-        EvidenceRules.HasActiveContent(Pdf(body)).ShouldBeFalse();
+        EvidenceRules.InspectPdf(Pdf(body)).ShouldBeNull();
+
+    /// <summary>A PDF whose objects are kept in one compressed object stream, as PDF writers do by default.</summary>
+    private static byte[] ObjectStream(string type, string filter, string objects)
+    {
+        using var compressed = new MemoryStream();
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            zlib.Write(Encoding.ASCII.GetBytes(objects));
+        }
+
+        var data = compressed.ToArray();
+        using var pdf = new MemoryStream();
+        pdf.Write(Encoding.ASCII.GetBytes(
+            $"%PDF-1.7\n5 0 obj << {type} /N 1 /First 4 /Filter {filter} /Length {data.Length} >>\nstream\n"));
+        pdf.Write(data);
+        pdf.Write(Encoding.ASCII.GetBytes("\nendstream\nendobj\n%%EOF\n"));
+        return pdf.ToArray();
+    }
 }
