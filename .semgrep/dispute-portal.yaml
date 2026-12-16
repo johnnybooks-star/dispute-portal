@@ -92,3 +92,19 @@ rules:
     pattern-either:
       - pattern: new Random(...)
       - pattern: Random.Shared
+
+  - id: no-client-text-in-logs
+    languages: [csharp]
+    severity: ERROR
+    message: >-
+      This message template names something a client wrote or that identifies them (a description, an answer, a
+      merchant, an amount, card digits, contact details). Logs are kept and read by many people and tools, so they
+      carry ids and references only (docs/threat-model.md, standard section 7). Log the dispute id or reference
+      instead.
+    paths:
+      include: ["/src/"]
+    # A plain (not interpolated) string with a named placeholder is a log or format template; comments are not.
+    patterns:
+      - pattern-regex: (?<![$@"])"[^"\n]*\{(?i:description|answer|question|grounds|explanation|considered|checks|merchant|merchantname|amount|amountminor|cardlast4|card|phone|email|text|body)(?::[^}]*)?\}[^"\n]*"
+      - pattern-not-regex: (?m)^[ \t]*//.*$
+

@@ -1,7 +1,7 @@
 /* Shared building blocks for the customer screens. All colours, sizes and spacing come from the design tokens. */
 
 .stack { display: flex; flex-direction: column; gap: var(--space-4); }
-.row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .muted { color: var(--color-text-muted); font-size: var(--text-sm); }
 .pageTitle { font-size: var(--text-xl); }
 .sectionTitle { font-size: var(--text-lg); }

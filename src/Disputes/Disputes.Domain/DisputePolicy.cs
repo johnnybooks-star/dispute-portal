@@ -33,6 +33,12 @@ public sealed class DisputePolicyOptions
     /// <summary>The independent ombud quoted on every final decision. The details must match the client terms.</summary>
     public OmbudContact Ombud { get; init; } = new("National Financial Ombud Scheme", "https://nfosa.co.za", "0860 800 900");
 
+    /// <summary>
+    /// The number every "please call us" message gives, so a client who can't dispute online knows where to turn.
+    /// The default is a fictional demo number; each environment sets the real contact centre number.
+    /// </summary>
+    public string ContactPhone { get; init; } = "0860 000 000";
+
     /// <summary>Business days the client has to answer a request for information before the dispute is declined.</summary>
     public int ClientInfoResponseBusinessDays { get; init; } = 5;
 
@@ -136,7 +142,7 @@ public sealed class DisputePolicy(DisputePolicyOptions options)
         {
             violations.Add(new(NotADisputableDebit,
                 "Money you received, or moved between your own accounts, can't be disputed. If something looks wrong, "
-                + "please call us and we'll help."));
+                + $"please call us on {Options.ContactPhone} and we'll help."));
         }
         else if (SouthAfricanCalendar.DateOf(now) > DisputeDeadline(transaction))
         {
@@ -145,7 +151,7 @@ public sealed class DisputePolicy(DisputePolicyOptions options)
 
         if (transaction.Amount.Currency != Options.Currency)
         {
-            violations.Add(new(CurrencyNotSupported, "We can only take disputes online for payments in rand. Please call us and we'll gladly help."));
+            violations.Add(new(CurrencyNotSupported, $"We can only take disputes online for payments in rand. Please call us on {Options.ContactPhone} and we'll gladly help."));
         }
 
         if (openDisputeReference is not null)
@@ -241,18 +247,18 @@ public sealed class DisputePolicy(DisputePolicyOptions options)
 
     private string OutsideWindowMessage(TransactionChannel channel)
     {
-        const string OlderDebitOrders =
-            "For an older debit order, please call us, or ask the company that collected it for a refund.";
+        var olderDebitOrders =
+            $"For an older debit order, please call us on {Options.ContactPhone}, or ask the company that collected it for a refund.";
 
         if (!Options.DisputeWindowDays.TryGetValue(channel, out var days))
         {
-            return "This kind of payment can't be disputed online, but we'd be glad to help if you call us.";
+            return $"This kind of payment can't be disputed online, but we'd be glad to help if you call us on {Options.ContactPhone}.";
         }
 
         return channel == TransactionChannel.DebitOrder
             ? string.Create(CultureInfo.InvariantCulture,
-                $"Debit orders can be disputed online for up to {days} days. {OlderDebitOrders}")
+                $"Debit orders can be disputed online for up to {days} days. {olderDebitOrders}")
             : string.Create(CultureInfo.InvariantCulture,
-                $"This payment is more than {days} days old, so it can't be disputed online. Please call us and we'll help.");
+                $"This payment is more than {days} days old, so it can't be disputed online. Please call us on {Options.ContactPhone} and we'll help.");
     }
 }

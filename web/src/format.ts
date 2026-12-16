@@ -4,15 +4,24 @@
 const rand = new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR' })
 const shortDate = new Intl.DateTimeFormat('en-ZA', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Johannesburg' })
 const longDate = new Intl.DateTimeFormat('en-ZA', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Johannesburg' })
-const dateTime = new Intl.DateTimeFormat('en-ZA', {
-  day: 'numeric',
-  month: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZone: 'Africa/Johannesburg',
-})
+const dateTimeFormat = (withYear: boolean) =>
+  new Intl.DateTimeFormat('en-ZA', {
+    day: 'numeric',
+    month: 'short',
+    ...(withYear ? { year: 'numeric' } : {}),
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Africa/Johannesburg',
+  })
+const dateTime = dateTimeFormat(false)
+const dateTimeWithYear = dateTimeFormat(true)
+const yearOnly = new Intl.DateTimeFormat('en-ZA', { year: 'numeric', timeZone: 'Africa/Johannesburg' })
 
 export const money = (cents: number) => rand.format(cents / 100)
+
+/** The disputed amount, saying so when it is only part of the payment: "Disputing R 50,00 of R 299,00". */
+export const disputedAmount = (disputed: number, whole: number) =>
+  disputed < whole ? `Disputing ${money(disputed)} of ${money(whole)}` : money(disputed)
 
 /** "12 Dec 2026", in South African time. */
 export const day = (iso: string) => shortDate.format(new Date(iso))
@@ -20,17 +29,34 @@ export const day = (iso: string) => shortDate.format(new Date(iso))
 /** "9 January 2027": used for promises, such as a resolution date, so they can't be misread. */
 export const longDay = (iso: string) => longDate.format(new Date(isDateOnly(iso) ? `${iso}T12:00:00+02:00` : iso))
 
-export const moment = (iso: string) => dateTime.format(new Date(iso))
+/** "3 Dec, 14:05", with the year added when it isn't this year, so a timeline across New Year reads correctly. */
+export const moment = (iso: string) => {
+  const date = new Date(iso)
+  return (yearOnly.format(date) === yearOnly.format(new Date()) ? dateTime : dateTimeWithYear).format(date)
+}
 
-/** Cents from what a person typed in rand, such as "299.50" or "299,50". Null if it is not a valid amount. */
+const plainAmount = new Intl.NumberFormat('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** An amount the way the form shows it for editing, in the same South African style as every other amount: "1 299,50". */
+export const amountText = (cents: number) => plainAmount.format(cents / 100)
+
+/**
+ * Cents from what a person typed in rand. Accepts the ways people write it: "299,50", "299.50", "R 1 299,50",
+ * "1,299.50" and "1.299,50". The last separator followed by one or two digits is the decimal one; any other
+ * separator must group thousands. Null if it is not a valid amount, so nothing is ever misread silently.
+ */
 export function centsFrom(text: string): number | null {
-  const cleaned = text.replace(/[\sR]/g, '').replace(',', '.')
-  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) {
+  const cleaned = text.replace(/[\s\u00a0\u202fR]/g, '')
+  const last = Math.max(cleaned.lastIndexOf('.'), cleaned.lastIndexOf(','))
+  const hasDecimals = last >= 0 && cleaned.length - last - 1 <= 2
+  const whole = hasDecimals ? cleaned.slice(0, last) : cleaned
+  const fraction = hasDecimals ? cleaned.slice(last + 1) : ''
+
+  if (!/^(\d+|\d{1,3}([.,]\d{3})+)$/.test(whole) || !/^\d{0,2}$/.test(fraction)) {
     return null
   }
 
-  const [whole = '0', fraction = ''] = cleaned.split('.')
-  return Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
+  return Number(whole.replace(/[.,]/g, '')) * 100 + Number(fraction.padEnd(2, '0'))
 }
 
 function isDateOnly(value: string) {

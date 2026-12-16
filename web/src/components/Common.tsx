@@ -21,14 +21,36 @@ export function Alert({ kind, title, children }: { kind: 'error' | 'info' | 'war
   )
 }
 
-/** Every reason the API gave for refusing a request, listed together so the client can fix them all at once. */
-export function Problems({ message, violations }: { message: string; violations: Blocker[] }) {
+/** South African phone numbers as the API writes them, for example "0860 000 000". */
+const phoneNumber = /(0\d{2,3} \d{3} \d{3,4})/
+
+/** Text from the API, with any phone number in it made a tap-to-call link. */
+export function WithPhoneLinks({ text }: { text: string }) {
   return (
-    <Alert kind="error" title={violations.length > 0 ? 'Please check the following' : message}>
+    <>
+      {text.split(phoneNumber).map((part, i) =>
+        i % 2 === 1 ? (
+          <a key={i} href={`tel:${part.replace(/ /g, '')}`}>
+            {part}
+          </a>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  )
+}
+
+/** Every reason the API gave for refusing a request, listed together so the client can fix them all at once. */
+export function Problems({ message, violations, title }: { message: string; violations: Blocker[]; title?: string }) {
+  return (
+    <Alert kind="error" title={title ?? (violations.length > 0 ? 'Please check the following' : message)}>
       {violations.length > 0 && (
         <ul>
           {violations.map((v) => (
-            <li key={v.code}>{v.message}</li>
+            <li key={v.code}>
+              <WithPhoneLinks text={v.message} />
+            </li>
           ))}
         </ul>
       )}

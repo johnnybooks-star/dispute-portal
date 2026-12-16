@@ -684,7 +684,8 @@ public sealed class Dispute
 
     private static bool IsHiddenCharacter(char c) =>
         (char.IsControl(c) && c is not ('\t' or '\r' or '\n'))
-        || c is >= (char)0x200B and <= (char)0x200F   // zero-width space, joiners, left-to-right and right-to-left marks
+        || c is (char)0x200B or (char)0x200E or (char)0x200F // zero-width space, left-to-right and right-to-left marks
+        // U+200C and U+200D (the zero-width joiners) are allowed: emoji and some scripts need them.
         || c is >= (char)0x202A and <= (char)0x202E   // direction embeddings and overrides
         || c is >= (char)0x2060 and <= (char)0x2064   // word joiner and invisible operators
         || c is >= (char)0x2066 and <= (char)0x2069   // direction isolates
