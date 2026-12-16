@@ -67,7 +67,8 @@ public sealed partial class ImagePinTests
             .ToList();
 
         images.Count.ShouldBeGreaterThanOrEqualTo(5, "the scan must have found the cluster's images");
-        images.Where(image => !IsPinnedImage(image)).ShouldBeEmpty();
+        var script = File.ReadAllText(RepoFiles.Resolve("scripts/kind-smoke.sh"));
+        images.Where(image => !IsPinnedImage(image) && !BuiltByTheKindScript(image, script)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -109,6 +110,24 @@ public sealed partial class ImagePinTests
         IsPinnedImage(image).ShouldBe(pinned);
 
     private static bool IsPinnedImage(string image) => PinnedImage().IsMatch(image);
+
+    /// <summary>
+    /// An image the kind script builds from this checkout and loads into the throwaway cluster, as the chart's own are:
+    /// it has no digest until it is built, and nothing can pull another one in its place (ci.local is not a registry,
+    /// and the pull policy is Never). Only a target the script really builds counts.
+    /// </summary>
+    private static bool BuiltByTheKindScript(string image, string script)
+    {
+        var built = KindBuild().Match(script);
+        return built.Success && LocalImage().Match(image) is { Success: true } local
+            && built.Groups["targets"].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains(local.Groups["target"].Value);
+    }
+
+    [GeneratedRegex(@"^for component in (?<targets>[a-z -]+); do\s*\n\s*docker build ", RegexOptions.Multiline)]
+    private static partial Regex KindBuild();
+
+    [GeneratedRegex(@"^ci\.local/dispute-portal-(?<target>[a-z-]+):ci$")]
+    private static partial Regex LocalImage();
 
     private static IEnumerable<string> PostgresImages(string text) =>
         PostgresImage().Matches(text).Select(match => match.Value);

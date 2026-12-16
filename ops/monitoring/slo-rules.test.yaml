@@ -180,3 +180,41 @@ tests:
       exp_annotations:
         summary: An event could not be read and went to the dead-letter topic
         description: A client may not have been told about a change. See 'Notifications' in docs/operations.md.
+- interval: 1m
+  input_series:
+  - series: notifications_oldest_pending_age_seconds{job="notifications", instance="a"}
+    values: 0 60 120 180 240 300 360 420 480 540 600 660 720
+  - series: notifications_oldest_pending_age_seconds{job="notifications", instance="b"}
+    values: '0x12'
+  alert_rule_test:
+  - eval_time: 8m
+    alertname: NotificationsWaiting
+    exp_alerts: []
+  - eval_time: 11m
+    alertname: NotificationsWaiting
+    exp_alerts:
+    - exp_labels:
+        severity: page
+      exp_annotations:
+        summary: Client messages have waited over five minutes to be sent
+        description: The messaging gateway is down or refusing our key; messages wait in the outbox. See 'Notifications' in docs/operations.md.
+- interval: 1m
+  input_series:
+  - series: notifications_delivered_total{job="notifications", outcome="Sent", channel="Sms"}
+    values: 0+5x20
+  - series: notifications_delivered_total{job="notifications", outcome="Retry", channel="Sms"}
+    values: 0+1x20
+  - series: notifications_delivered_total{job="notifications", outcome="Expired", channel="Push"}
+    values: 0x10 1x10
+  alert_rule_test:
+  - eval_time: 9m
+    alertname: NotificationNotSent
+    exp_alerts: []
+  - eval_time: 12m
+    alertname: NotificationNotSent
+    exp_alerts:
+    - exp_labels:
+        severity: ticket
+      exp_annotations:
+        summary: A client message was refused by the messaging gateway, or expired unsent
+        description: A client was not told about a change. The notifications log says which message and why. See docs/operations.md.

@@ -25,6 +25,12 @@ Refuses combinations that would be unsafe to deploy. Renders nothing.
 {{- if and .Values.coreBanking.address (not (hasPrefix "https://" .Values.coreBanking.address)) }}
 {{- fail "coreBanking.address must use https: transactions are personal data" }}
 {{- end }}
+{{- if not .Values.messaging.address }}
+{{- fail "messaging.address is required: the notifications service sends the client's messages through it" }}
+{{- end }}
+{{- if and (not .Values.demo.enabled) (not (hasPrefix "https://" .Values.messaging.address)) }}
+{{- fail "messaging.address must use https outside demo mode: messages carry a client's dispute reference" }}
+{{- end }}
 {{- if and .Values.demo.enabled .Values.signIn.authority }}
 {{- fail "demo.enabled and signIn.authority cannot be combined: the gateway refuses to start with both" }}
 {{- end }}

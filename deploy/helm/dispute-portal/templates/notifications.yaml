@@ -10,4 +10,12 @@
 - name: ConnectionStrings__Notifications
   value: {{ include "dispute-portal.connectionString" (dict "root" . "user" .Values.database.users.notifications) | quote }}
 {{ include "dispute-portal.kafkaEnv" (dict "root" . "component" "notifications") }}
+# The messaging gateway it sends the client's SMS and push messages through, and its key there (ADR-0029).
+- name: Sending__ProviderAddress
+  value: {{ .Values.messaging.address | quote }}
+- name: Sending__ApiKey
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "dispute-portal.secretName" . }}
+      key: {{ .Values.secrets.keys.messagingProviderKey }}
 {{- end -}}

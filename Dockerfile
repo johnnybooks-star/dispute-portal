@@ -118,12 +118,14 @@ HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=3 \
     CMD ["dotnet", "DisputePortal.Notifications.dll", "--healthcheck"]
 ENTRYPOINT ["dotnet", "DisputePortal.Notifications.dll"]
 
-# Core banking over gRPC with fictional data, for the compose stack (the demo image simulates it in-process). The
-# service port speaks HTTP/2 only, for gRPC; health answers on 8081 over HTTP/1.
+# The bank's systems the portal calls, with fictional data, for the compose stack (the demo image simulates core
+# banking in-process and sends no messages). Core banking over gRPC on 8080, HTTP/2 only; the messaging gateway on
+# 8082 and health on 8081, both HTTP/1.
 FROM runtime AS bank-simulator
 COPY --from=build /out/bank-simulator ./
-ENV ASPNETCORE_HTTP_PORTS="8080;8081" \
-    Management__Port=8081
+ENV ASPNETCORE_HTTP_PORTS="8080;8081;8082" \
+    Management__Port=8081 \
+    Messaging__Port=8082
 HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=3 \
     CMD ["dotnet", "DisputePortal.BankSimulator.dll", "--healthcheck"]
 ENTRYPOINT ["dotnet", "DisputePortal.BankSimulator.dll"]

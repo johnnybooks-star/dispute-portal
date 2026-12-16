@@ -164,6 +164,10 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
       Chaos__FailureRate: ${CHAOS_FAILURE_RATE:-0}
       Chaos__LatencyMilliseconds: ${CHAOS_LATENCY_MS:-0}
+      # The messaging gateway the notifications service sends SMS and push through, on port 8082, with its own faults.
+      Messaging__ApiKey: ${MESSAGING_PROVIDER_KEY:?Set MESSAGING_PROVIDER_KEY in .env (see .env.example)}
+      Messaging__FailureRate: ${MESSAGING_FAILURE_RATE:-0}
+      Messaging__LatencyMilliseconds: ${MESSAGING_LATENCY_MS:-0}
     depends_on:
       lgtm:
         condition: service_started
@@ -282,9 +286,14 @@ services:
       ConnectionStrings__Notifications: Host=postgres;Database=${POSTGRES_DB:-disputes};Username=notifications_service;Password=${NOTIFICATIONS_PASSWORD:?Set NOTIFICATIONS_PASSWORD in .env (see .env.example)};GSS Encryption Mode=Disable
       Kafka__BootstrapServers: kafka:9092
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
+      # Sends from its outbox through the simulated messaging gateway. The two instances share the work (SKIP LOCKED).
+      Sending__ProviderAddress: http://bank-simulator:8082
+      Sending__ApiKey: ${MESSAGING_PROVIDER_KEY:?Set MESSAGING_PROVIDER_KEY in .env (see .env.example)}
     depends_on:
       notifications-migrate:
         condition: service_completed_successfully
+      bank-simulator:
+        condition: service_healthy
       kafka-topics:
         condition: service_completed_successfully
       lgtm:

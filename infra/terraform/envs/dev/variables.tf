@@ -60,3 +60,15 @@ variable "core_banking_address" {
   description = "The bank's core banking gRPC endpoint for this environment, for example https://core-banking.bank.example."
   type        = string
 }
+
+variable "messaging_address" {
+  description = "The bank's messaging gateway for this environment, for example https://messaging.bank.example."
+  type        = string
+}
+
+variable "messaging_provider_key" {
+  description = "The notifications service's key at the messaging gateway. Set TF_VAR_messaging_provider_key; it goes to Secrets Manager only."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+}

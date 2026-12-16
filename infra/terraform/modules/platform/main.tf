@@ -26,7 +26,8 @@ module "secrets" {
   data_key_arn = module.keys.data_key_arn
   rotation     = var.credential_rotation
 
-  sign_in_client_secret = var.sign_in_client_secret
+  sign_in_client_secret  = var.sign_in_client_secret
+  messaging_provider_key = var.messaging_provider_key
 }
 
 module "eks" {

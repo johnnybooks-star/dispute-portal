@@ -437,6 +437,12 @@
             "type": "object"
           }
         },
+        "messagingPeers": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
         "valkeyPeers": {
           "type": "array",
           "items": {
@@ -468,6 +474,14 @@
             }
           }
         }
+      },
+      "additionalProperties": false
+    },
+    "messaging": {
+      "type": "object",
+      "properties": {
+        "address": { "type": "string" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
       },
       "additionalProperties": false
     },

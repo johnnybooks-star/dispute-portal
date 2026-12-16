@@ -39,6 +39,8 @@ secrets:
     identitySigningKey: identity-signing-key
     # Optional, during a rotation only: the previous key, which the API still accepts (docs/operations.md).
     identitySigningPreviousKey: identity-signing-previous-key
+    # The notifications service's key at the messaging gateway.
+    messagingProviderKey: messaging-provider-key
     # Only read when valkey.address is set: the passwords of Valkey's gateway and api users.
     valkeyGatewayPassword: valkey-gateway-password
     valkeyApiPassword: valkey-api-password
@@ -182,6 +184,8 @@ networkPolicy:
   identityProviderPeers: []
   # Where core banking is (an ipBlock for the bank's network). Empty allows any destination on coreBanking.port only.
   coreBankingPeers: []
+  # Where the messaging gateway is. Empty allows any destination on messaging.port only.
+  messagingPeers: []
   # Where Valkey is. Empty allows any destination on valkey.port only.
   valkeyPeers: []
 
@@ -193,6 +197,12 @@ serviceAccount:
 # The bank's core banking system, over gRPC with TLS (src/Contracts/Protos/CoreBanking/V1). Required outside demo
 # mode; in demo mode the API simulates it with fictional data.
 coreBanking:
+  address: ""
+  port: 443
+
+# The bank's messaging gateway, which delivers the client's SMS and push messages (ADR-0029). Required: the
+# notifications service sends through it. HTTPS outside demo mode.
+messaging:
   address: ""
   port: 443
 

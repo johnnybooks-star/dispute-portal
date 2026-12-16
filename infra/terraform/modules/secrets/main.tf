@@ -53,6 +53,7 @@ resource "aws_secretsmanager_secret_version" "application" {
     "kafka-worker-password"        = ephemeral.random_password.kafka["worker"].result
     "kafka-notifications-password" = ephemeral.random_password.kafka["notifications"].result
     "signin-client-secret"         = var.sign_in_client_secret
+    "messaging-provider-key"       = var.messaging_provider_key
   })
   secret_string_wo_version = var.rotation
 }

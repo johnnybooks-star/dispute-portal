@@ -100,6 +100,8 @@ variables {
   sign_in                 = { authority = "https://login.example.co.za/realms/disputes", client_id = "dispute-portal-gateway" }
   sign_in_client_secret   = "test-only-client-secret-value"
   core_banking_address    = "https://core-banking.example.co.za"
+  messaging_address       = "https://messaging.example.co.za"
+  messaging_provider_key  = "test-only-messaging-key-value"
 }
 
 run "the_chart_values_match_what_was_built" {
@@ -113,6 +115,11 @@ run "the_chart_values_match_what_was_built" {
   assert {
     condition     = yamldecode(output.helm_values).coreBanking.address == "https://core-banking.example.co.za"
     error_message = "The chart must be given the core banking endpoint."
+  }
+
+  assert {
+    condition     = yamldecode(output.helm_values).messaging.address == "https://messaging.example.co.za"
+    error_message = "The chart must be given the messaging gateway."
   }
 
   assert {
