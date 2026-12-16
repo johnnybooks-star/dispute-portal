@@ -35,6 +35,20 @@
         "customerId": {
           "type": "string",
           "format": "uuid"
+        },
+        "staff": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z]{1,20}$" },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "format": "uuid" },
+              "role": { "enum": ["Agent", "Supervisor"] },
+              "name": { "type": "string", "pattern": "^[A-Za-z][A-Za-z' -]{0,29}$" }
+            },
+            "required": ["id", "role", "name"],
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false

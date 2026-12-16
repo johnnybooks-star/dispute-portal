@@ -14,6 +14,11 @@ image:
 demo:
   enabled: false
   customerId: 0193f1a2-5a1e-7000-8000-00000000d001
+  # The staff workbench's fictional personas, keyed by the name the picker sends.
+  staff:
+    lerato: { id: 0193f1a2-5a1e-7000-8000-00000000a001, role: Agent, name: Lerato }
+    sipho: { id: 0193f1a2-5a1e-7000-8000-00000000a002, role: Agent, name: Sipho }
+    johan: { id: 0193f1a2-5a1e-7000-8000-00000000b001, role: Supervisor, name: Johan }
 
 # The Secret holding the services' credentials, created outside this chart (by the platform's secret store, for
 # example an ExternalSecret reading AWS Secrets Manager). The chart refuses to render without it. Each password reaches

@@ -42,6 +42,16 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
       # Until sign-in exists, everyone is the fictional demo client. See src/Gateway/DemoIdentity.cs.
       DemoIdentity__CustomerId: 0193f1a2-5a1e-7000-8000-00000000d001
+      # The staff workbench's fictional personas, chosen with the picker at #/staff. See src/Gateway/DemoIdentity.cs.
+      DemoIdentity__Staff__lerato__Id: 0193f1a2-5a1e-7000-8000-00000000a001
+      DemoIdentity__Staff__lerato__Role: Agent
+      DemoIdentity__Staff__lerato__Name: Lerato
+      DemoIdentity__Staff__sipho__Id: 0193f1a2-5a1e-7000-8000-00000000a002
+      DemoIdentity__Staff__sipho__Role: Agent
+      DemoIdentity__Staff__sipho__Name: Sipho
+      DemoIdentity__Staff__johan__Id: 0193f1a2-5a1e-7000-8000-00000000b001
+      DemoIdentity__Staff__johan__Role: Supervisor
+      DemoIdentity__Staff__johan__Name: Johan
       # Each client's allowance. Only the load test raises them (make load), because all its requests come from the one
       # demo client; see docs/slo.md.
       RateLimits__ReadsPerMinute: ${GATEWAY_READS_PER_MINUTE:-300}
