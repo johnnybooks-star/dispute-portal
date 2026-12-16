@@ -35,6 +35,11 @@
   text-align: center;
 }
 
+/* The staff workbench is used at a desk, with the case, its history and the decision side by side. */
+.wide {
+  max-width: var(--content-max-desktop);
+}
+
 /* The content receives focus from the skip link only to move the keyboard there; it is not itself interactive. */
 .content:focus {
   outline: none;

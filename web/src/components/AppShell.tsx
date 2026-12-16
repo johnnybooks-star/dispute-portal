@@ -6,14 +6,16 @@ import styles from './AppShell.module.css'
 interface AppShellProps {
   /** Title shown in the application bar. */
   title: string
+  /** Use the full width of a desktop screen, for the staff workbench. Client screens stay mobile first. */
+  wide?: boolean
   children: ReactNode
 }
 
 /**
- * Layout used by every customer screen: demo banner, application bar, a mobile-first content column and the footer.
+ * Layout used by every screen: demo banner, application bar, a mobile-first content column and the footer.
  * Screens render inside it, so the banner and brand elements cannot be left out by accident.
  */
-export function AppShell({ title, children }: AppShellProps) {
+export function AppShell({ title, wide = false, children }: AppShellProps) {
   return (
     <div className={styles.shell}>
       {/* The app routes with the address hash, so the link moves focus itself instead of changing the hash. */}
@@ -30,7 +32,7 @@ export function AppShell({ title, children }: AppShellProps) {
       <DemoBanner />
       <AppBar title={title} />
 
-      <main id="main" className={styles.content} tabIndex={-1}>
+      <main id="main" className={wide ? `${styles.content} ${styles.wide}` : styles.content} tabIndex={-1}>
         {children}
       </main>
 
