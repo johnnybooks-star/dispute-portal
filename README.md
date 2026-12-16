@@ -33,14 +33,22 @@ signed in as Thandiwe, a fictional client. Things to try:
 4. **My disputes, History.** Open *Petrol Express*: a declined dispute, the appeal, the final decision with the reasons
    and what was considered, and the ombud's details. *City Parking* (active) shows a resolution date that moved, with
    the reason.
+5. **Open the staff workbench** (the link under your name, or http://localhost:8080/#/staff) and pick a fictional
+   person: Lerato or Sipho (consultants) or Johan (a supervisor). Take the next case, ask the client a question, answer
+   it as Thandiwe, then uphold it. A dispute over R5,000 waits for Johan to approve it, and Lerato can't approve her
+   own. The rules are enforced by the API, not the screens.
 
 The container runs PostgreSQL, the API and the gateway together, each as its own user, for evaluation only. The data
 lives in the container; stop it with Ctrl+C. The command publishes the port on your machine only: the demo has no
-sign-in, so anyone who can reach it acts as the demo client.
+sign-in, so anyone who can reach it acts as the demo client or picks a staff persona.
 
 | Transactions | A new dispute | A final decision |
 |---|---|---|
 | ![Transactions with what can be disputed](docs/images/transactions.png) | ![A lodged dispute with its committed date](docs/images/dispute-lodged.png) | ![The timeline of a final decision](docs/images/final-decision.png) |
+
+| Staff work queue | A case being worked |
+|---|---|
+| ![The staff work queue](docs/images/staff-queue.png) | ![A case with the client's words, the history and the decision panel](docs/images/staff-case.png) |
 
 ## What is built, and what is not yet
 
@@ -64,7 +72,7 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 | Abuse controls | Rate limits per client on the gateway over a sliding minute: 10 lodgings, 30 other changes and 300 reads; a caller's own forwarding header is never believed, only a configured proxy's; an Idempotency-Key on lodging, so a retry after a lost response gets the same dispute ([ADR-0018](docs/adr/0018-idempotent-lodging.md)) | Built |
 | Abuse controls | A CSRF header check once sign-in brings a session cookie (with no cookie today there is nothing to forge); a shared rate-limit counter in Valkey across gateway instances | Designed |
 | Core banking | Simulated behind `ICoreBanking`; a gRPC adapter with timeouts, retries and caching replaces it | Designed |
-| Agents | Work queue, decisions, approvals; the rules and the queue index exist, the workbench screens do not | Designed |
+| Staff workbench | Work queue with "take the next case" (claimed with `SKIP LOCKED`, so two people never get the same case), the case with the client's words, their other payments to the merchant and the full history, ask the client, uphold, decline, move the date, record the money returned, supervisor approval with four eyes, and a sweep that declines unanswered questions and closes expired appeal windows; demo personas until sign-in ([ADR-0023](docs/adr/0023-staff-workbench.md)) | Built |
 | Notifications | A separate service reads the events and records the client's SMS and push message for each change they should hear about, once and only while still true, from templates with the reference and a date only; nothing for hardship; unreadable events to a dead-letter topic ([ADR-0019](docs/adr/0019-notifications-service.md)) | Built (sending simulated) |
 | Notifications | Calling real SMS and push providers, through an outbox with timeouts, retries and a circuit breaker; Valkey cache | Designed |
 | Platform | Helm chart: the four services, migrations as hooks, a daily partition job, autoscaling, disruption budgets, default-deny network policies, non-root read-only pods; installed on a throwaway kind cluster in CI and proven end to end ([chart](deploy/helm/dispute-portal/README.md), [ADR-0020](docs/adr/0020-kubernetes-with-helm.md)) | Built |
@@ -244,10 +252,14 @@ Each control links to where it is implemented and how it is proven.
 | A resolution date moves only with a reason the client sees, only into the future, and at most 30 days past the date first promised | [`Dispute.ChangeResolutionDate`](src/Disputes/Disputes.Domain/Dispute.cs) | [`ClientCommitmentTests`](tests/Disputes.Domain.Tests/ClientCommitmentTests.cs) |
 | One client cannot flood the API: lodgings, other changes and reads have separate per-client budgets over a sliding minute, refused with 429 and Retry-After; a made-up X-Forwarded-For can't buy a new budget; the web app's own files are not limited | [`RateLimits`](src/Gateway/RateLimits.cs) | [`RateLimitTests`](tests/Gateway.Tests/RateLimitTests.cs) |
 | Only the gateway decides who the client is: an `X-Customer-Id` sent by the browser is removed on every route | [`DemoIdentity`](src/Gateway/DemoIdentity.cs) | [`IdentityTests`](tests/Gateway.Tests/IdentityTests.cs) |
+| Only the gateway decides who the member of staff is and their role: `X-Staff-*` headers from the browser are removed on every route, staff are signed in on the staff area only and never with a client identity, and the API refuses the staff area to anyone else | [`DemoIdentity`](src/Gateway/DemoIdentity.cs), [`StaffIdentity`](src/Disputes/Disputes.Api/StaffIdentity.cs) | [`StaffIdentityTests`](tests/Gateway.Tests/StaffIdentityTests.cs), [`StaffFlowTests`](tests/Disputes.Api.Tests/StaffFlowTests.cs) |
+| Only a supervisor approves a large credit, and never their own; an appeal never goes back to the person who decided it | [`StaffDisputes`](src/Disputes/Disputes.Application/StaffDisputes.cs), [`Dispute`](src/Disputes/Disputes.Domain/Dispute.cs), [`DisputeQueue`](src/Disputes/Disputes.Infrastructure/Persistence/DisputeQueue.cs) | [`StaffFlowTests`](tests/Disputes.Api.Tests/StaffFlowTests.cs), [`StaffWorkTests`](tests/Disputes.Infrastructure.Tests/StaffWorkTests.cs) |
+| Consultants pressing "take the next case" at the same moment each get a different case | [`DisputeQueue`](src/Disputes/Disputes.Infrastructure/Persistence/DisputeQueue.cs) | [`StaffWorkTests`](tests/Disputes.Infrastructure.Tests/StaffWorkTests.cs) claims with six agents at once |
+| Time limits nobody acts on are kept: an unanswered question ends in a decline with the appeal route, and a decline closes when its appeal window has passed, on one instance at a time | [`SlaSweep`](src/Disputes/Disputes.Application/SlaSweep.cs), [`SlaSweeper`](src/Disputes/Disputes.Infrastructure/Persistence/SlaSweeper.cs) | [`StaffWorkTests`](tests/Disputes.Infrastructure.Tests/StaffWorkTests.cs) |
 | A client can only read or change their own disputes; anyone else's is a 404, never a 403 that confirms it exists | [`DisputeStore`](src/Disputes/Disputes.Infrastructure/Persistence/DisputeStore.cs), [`CustomerIdentity`](src/Disputes/Disputes.Api/CustomerEndpoints.cs) | [`CustomerFlowTests`](tests/Disputes.Api.Tests/CustomerFlowTests.cs) |
 | A change is never made to a version the client has not seen: If-Match is required (428) and checked (412), backed by the database version check | [`CustomerEndpoints`](src/Disputes/Disputes.Api/CustomerEndpoints.cs), [`ClientDisputes`](src/Disputes/Disputes.Application/ClientDisputes.cs) | [`CustomerFlowTests`](tests/Disputes.Api.Tests/CustomerFlowTests.cs) |
 | A refunded or finally declined transaction cannot be disputed again; the client is pointed to the ombud instead | [`ClientDisputes`](src/Disputes/Disputes.Application/ClientDisputes.cs) | [`CustomerFlowTests`](tests/Disputes.Api.Tests/CustomerFlowTests.cs) |
-| Every screen passes an automated WCAG 2.2 A and AA scan; keyboard users can skip to the content without leaving the screen | [`AppShell`](web/src/components/AppShell.tsx), the screens in [`web/src/pages`](web/src/pages) | [`client-flow.spec.ts`](web/e2e/client-flow.spec.ts) with axe, in the demo job in [CI](.github/workflows/ci.yml) |
+| Every screen passes an automated WCAG 2.2 A and AA scan; keyboard users can skip to the content without leaving the screen | [`AppShell`](web/src/components/AppShell.tsx), the screens in [`web/src/pages`](web/src/pages) and [`web/src/staff`](web/src/staff) | [`client-flow.spec.ts`](web/e2e/client-flow.spec.ts) and [`staff-flow.spec.ts`](web/e2e/staff-flow.spec.ts) with axe, in the demo job in [CI](.github/workflows/ci.yml) |
 | Staff identities never reach the client; the timeline says "Our team" | [`CustomerContracts`](src/Disputes/Disputes.Api/CustomerContracts.cs) | [`CustomerFlowTests`](tests/Disputes.Api.Tests/CustomerFlowTests.cs) |
 | In the demo container each process runs as its own user, PostgreSQL listens on loopback only, and the API's user cannot read the owner password or the database files, so its least-privilege login is all a bug in it can reach | [`start.sh`](deploy/demo/start.sh), [`Dockerfile`](Dockerfile) | Single-container demo job in [CI](.github/workflows/ci.yml) |
 | Every timeline event records its channel, in the domain, the database and the audit trail; consultants can act for a client on the same case | [`ContactChannel`](src/Disputes/Disputes.Domain/ContactChannel.cs), channel check in [`InitialSchemaSql`](src/Disputes/Disputes.Infrastructure/Persistence/Sql/InitialSchemaSql.cs) | [`ClientCommitmentTests`](tests/Disputes.Domain.Tests/ClientCommitmentTests.cs), [`DisputeStorageTests`](tests/Disputes.Infrastructure.Tests/DisputeStorageTests.cs) stores every channel, [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs) |
@@ -296,7 +308,8 @@ storage" promise is checked on every kind of response and in the web app's code.
   breaker and a short Valkey cache, so a slow core banking system degrades the transaction list, not the disputes.
 - **Notifications.** The service records each message today. Next is sending through real SMS and push providers,
   from an outbox of its own, so a slow provider delays only notifications, never a dispute.
-- **Agents.** The workbench screens on top of the rules and queue index that exist: claim, ask, decide, approve.
+- **Staff.** Roles from sign-in instead of the demo persona picker; team leader views of the queue by SLA; bulk
+  reassignment when someone is away.
 - **Platform.** The Helm chart is proven on kind, and the Terraform for AWS is validated in CI. Next are a first apply
   in a sandbox account, Argo Rollouts canaries that roll back on error rate, and rotation functions for the
   credentials. Nothing is deployed to a cloud, deliberately: no cloud spend for an assessment.

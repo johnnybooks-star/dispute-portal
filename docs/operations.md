@@ -180,6 +180,20 @@ container, and the compose stack shows the whole path. To start over, remove the
 (`docker rm -f <name>`) and run it again. It is for local evaluation only: it has no sign-in, so publish it on
 loopback (`-p 127.0.0.1:8080:8080`).
 
+## The SLA sweep
+
+Each API instance runs a sweep once a minute; a PostgreSQL advisory lock lets only one sweep at a time. It declines
+disputes whose question was not answered by the date given (with the reasons and the appeal route) and closes declines
+whose appeal window has passed. It logs one line when it changes anything, and an error, retried on the next tick,
+when it fails.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `SlaSweeper:Enabled` | `true` | Turn the sweep off, for example on instances kept for read traffic |
+| `SlaSweeper:Interval` | `00:01:00` | How often each instance tries to sweep |
+
+If a client says their dispute should have closed and hasn't, check the API's log for `SLA sweep failed`.
+
 ## Where to look
 
 | Question | Where |

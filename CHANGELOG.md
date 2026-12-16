@@ -12,6 +12,11 @@ The first release: a client can view their transactions, dispute one, follow it 
 - Customer flow: transactions with whether each can be disputed and why not, lodging a dispute with a committed
   resolution date, active and history views, the timeline, and withdraw, answer, appeal and an urgent flag for
   clients who can't cover essentials.
+- Staff workbench: a work queue where "take the next case" hands out the most urgent case and never the same one
+  twice, the case with the client's words, their other payments to the merchant and the full history, and asking
+  the client, upholding, declining, moving the date, recording the money returned and supervisor approval with four
+  eyes. Staff are signed in by the gateway only, with three fictional demo personas until sign-in. A sweep declines
+  unanswered questions and closes declines whose appeal window has passed.
 - Dispute rules: a state machine with a guard on every action, dispute windows per channel (60 days for debit
   orders), four eyes above R5,000, one appeal then the ombud, outcome messages with next steps, a channel on every
   event, and a route for scams.
