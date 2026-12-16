@@ -37,6 +37,8 @@ if errorlevel 1 (
 rem An earlier demo still running would hold port 8080, so stop it first. Only the container this script names is
 rem touched; anything else using the port is left alone, and docker run then says the port is taken.
 docker rm -f dispute-portal-demo >nul 2>&1
+rem A demo started before containers were named is found by the label only the demo image carries.
+for /f %%c in ('docker ps -q --filter "label=org.opencontainers.image.description=Dispute Portal demo: fictional data, not a Capitec product"') do docker stop %%c >nul
 
 echo [3/3] Starting the demo. Your browser opens http://localhost:8080 in about 20 seconds.
 start "" /min cmd /c "timeout /t 20 >nul & start http://localhost:8080"
