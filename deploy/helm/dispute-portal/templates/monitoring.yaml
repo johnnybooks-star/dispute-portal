@@ -1,0 +1,38 @@
+{{- /*
+The service level objectives and event alerts as a PrometheusRule, and the Dispute Portal dashboard as a ConfigMap,
+both from files/ so compose and Kubernetes use the same ones (docs/slo.md). Off by default: the PrometheusRule needs
+the Prometheus Operator's CRD, and the dashboard needs a Grafana that loads labelled ConfigMaps (the kube-prometheus
+stack's sidecar does).
+*/ -}}
+{{- with .Values.monitoring }}
+{{- if .prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "dispute-portal.fullname" $ }}-slo
+  labels:
+    {{- include "dispute-portal.labels" (dict "root" $ "component" "monitoring") | nindent 4 }}
+    {{- with .prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- $rules := $.Files.Get "files/slo-rules.yaml" | fromYaml }}
+  groups:
+    {{- toYaml $rules.groups | nindent 4 }}
+{{- end }}
+{{- if .dashboard.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "dispute-portal.fullname" $ }}-dashboard
+  labels:
+    {{- include "dispute-portal.labels" (dict "root" $ "component" "monitoring") | nindent 4 }}
+    {{- with .dashboard.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+data:
+  dispute-portal.json: |-
+    {{- $.Files.Get "files/dispute-portal-dashboard.json" | nindent 4 }}
+{{- end }}
+{{- end }}

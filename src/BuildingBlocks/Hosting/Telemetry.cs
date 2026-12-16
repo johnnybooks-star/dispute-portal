@@ -15,6 +15,12 @@ namespace DisputePortal.BuildingBlocks.Hosting;
 /// </summary>
 internal static class Telemetry
 {
+    /// <summary>
+    /// Bucket edges, in seconds, for request durations. The defaults have no edge at 300 ms, so the read objective
+    /// ("answered within 300 ms", docs/slo.md) could only be estimated; every objective's threshold is an edge here.
+    /// </summary>
+    private static readonly double[] RequestDurationBuckets = [0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1, 2.5, 5, 10];
+
     public static void AddTelemetry(this IHostApplicationBuilder builder, string serviceName)
     {
         builder.Logging.AddOpenTelemetry(logging =>
@@ -34,7 +40,8 @@ internal static class Telemetry
             .WithMetrics(metrics => metrics
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
-                .AddRuntimeInstrumentation());
+                .AddRuntimeInstrumentation()
+                .AddView("http.server.request.duration", new ExplicitBucketHistogramConfiguration { Boundaries = RequestDurationBuckets }));
 
         // Export only when a collector is configured, so local runs and tests work without one.
         // OTEL_EXPORTER_OTLP_ENDPOINT is the standard OpenTelemetry setting, e.g. http://lgtm:4317 in docker compose.

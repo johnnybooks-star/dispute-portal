@@ -66,7 +66,7 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 | Gateway | YARP routing, security headers, trace boundary, the client's identity set by the gateway only, forwarding headers from callers removed, health on an unpublished management port | Built |
 | Observability | OpenTelemetry traces, metrics and logs to Grafana in the compose stack | Built |
 | Observability | Service level objectives for the client's requests, event freshness and messages ([docs/slo.md](docs/slo.md)), with a k6 load test of the client's journey that fails when the latency or error objectives are missed (`make load`, in CI) | Built |
-| Observability | Burn-rate alerts on the objectives, and provisioned Grafana dashboards | Designed |
+| Observability | Multi-window burn-rate alerts on every objective and alerts on the event pipeline, with unit tests that prove when each fires; a provisioned Grafana dashboard; one set of files for compose and the Helm chart ([docs/slo.md](docs/slo.md#alerts-and-the-dashboard)) | Built |
 | Delivery | Production images per service (chiseled, non-root), compose stack, the one-command demo image, CI with tests, image scans and secret scanning, rerun weekly | Built and configured |
 | Sign-in | OIDC with a backend-for-frontend in the gateway; the demo signs everyone in as one fictional client ([ADR-0017](docs/adr/0017-demo-identity-simulated-core-banking-and-demo-image.md)) | Designed |
 | Abuse controls | Rate limits per client on the gateway over a sliding minute: 10 lodgings, 30 other changes and 300 reads; a caller's own forwarding header is never believed, only a configured proxy's; an Idempotency-Key on lodging, so a retry after a lost response gets the same dispute ([ADR-0018](docs/adr/0018-idempotent-lodging.md)) | Built |
@@ -101,7 +101,7 @@ created, so if you ran the stack before, run `make nuke` once to start from a fr
 |---|---|
 | Web app | http://localhost:8080 |
 | API, through the gateway | http://localhost:8080/api/v1/status |
-| Grafana: traces, metrics and logs | http://localhost:3000 |
+| Grafana: traces, metrics, logs, the SLO dashboard and alerts | http://localhost:3000 |
 | Dispute events | `docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic disputes.dispute-events.v1 --from-beginning` |
 | The client's messages | `docker compose exec postgres psql -U disputes -c "SELECT channel, body FROM notifications.notifications ORDER BY created_at DESC LIMIT 6"` |
 

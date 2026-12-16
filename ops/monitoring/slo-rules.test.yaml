@@ -1,0 +1,182 @@
+# Unit tests for the SLO and event alerts: each alert fires when it should and stays quiet when it shouldn't.
+# Run with: promtool test rules ops/monitoring/slo-rules.test.yaml (CI does).
+rule_files:
+- ../../deploy/helm/dispute-portal/files/slo-rules.yaml
+evaluation_interval: 1m
+tests:
+- interval: 1m
+  input_series:
+  - series: http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", http_response_status_code="200"}
+    values: 0+100x20
+  promql_expr_test:
+  - expr: slo:client_requests_failing:ratio_rate5m
+    eval_time: 10m
+    exp_samples:
+    - labels: slo:client_requests_failing:ratio_rate5m
+      value: 0
+- interval: 1m
+  input_series:
+  - series: http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", http_response_status_code="200"}
+    values: 0+95x120
+  - series: http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", http_response_status_code="500"}
+    values: 0+5x120
+  alert_rule_test:
+  - eval_time: 65m
+    alertname: ClientRequestsFailingFastBurn
+    exp_alerts:
+    - exp_labels:
+        severity: page
+        slo: slo:client_requests_failing
+      exp_annotations:
+        summary: 'Client requests are failing: the error budget is burning 14 times too fast'
+        description: 'Objective: 99.9% of client API requests do not fail with a 5xx. At this rate the month''s budget is gone in about two days.
+          See docs/slo.md and docs/runbooks.'
+  - eval_time: 65m
+    alertname: ClientRequestsFailingSlowBurn
+    exp_alerts:
+    - exp_labels:
+        severity: ticket
+        slo: slo:client_requests_failing
+      exp_annotations:
+        summary: 'Client requests are failing: the error budget is burning 6 times too fast'
+        description: 'Objective: 99.9% of client API requests do not fail with a 5xx. At this rate the month''s budget is gone in about five days.
+          See docs/slo.md.'
+- interval: 1m
+  input_series:
+  - series: http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", http_response_status_code="200"}
+    values: 0+2000x400
+  - series: http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", http_response_status_code="500"}
+    values: 0+1x400
+  alert_rule_test:
+  - eval_time: 400m
+    alertname: ClientRequestsFailingFastBurn
+    exp_alerts: []
+  - eval_time: 400m
+    alertname: ClientRequestsFailingSlowBurn
+    exp_alerts: []
+- interval: 1m
+  input_series:
+  - series: http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", http_response_status_code="200"}
+    values: 0+100x120
+  - series: http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", http_response_status_code="500"}
+    values: 0x60 20 40x60
+  alert_rule_test:
+  - eval_time: 63m
+    alertname: ClientRequestsFailingFastBurn
+    exp_alerts: []
+  - eval_time: 70m
+    alertname: ClientRequestsFailingFastBurn
+    exp_alerts: []
+- interval: 1m
+  input_series:
+  - series: http_server_request_duration_seconds_bucket{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", le="0.3"}
+    values: 0+20x120
+  - series: http_server_request_duration_seconds_bucket{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", le="1"}
+    values: 0+100x120
+  - series: http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", http_response_status_code="200"}
+    values: 0+100x120
+  alert_rule_test:
+  - eval_time: 65m
+    alertname: ClientReadsSlowFastBurn
+    exp_alerts:
+    - exp_labels:
+        severity: page
+        slo: slo:client_reads_slower_than_300ms
+      exp_annotations:
+        summary: 'Pages are loading slowly: the error budget is burning 14 times too fast'
+        description: 'Objective: 95% of reads answered within 300 ms. At this rate the month''s budget is gone in about two days. See docs/slo.md
+          and docs/runbooks.'
+  - eval_time: 65m
+    alertname: ClientReadsVerySlowFastBurn
+    exp_alerts: []
+- interval: 1m
+  input_series:
+  - series: http_server_request_duration_seconds_bucket{job="disputes-api", http_route="/api/v{version:apiVersion}/disputes", http_request_method="POST",
+      le="0.5"}
+    values: 0+1x120
+  - series: http_server_request_duration_seconds_count{job="disputes-api", http_route="/api/v{version:apiVersion}/disputes", http_request_method="POST",
+      http_response_status_code="201"}
+    values: 0+10x120
+  alert_rule_test:
+  - eval_time: 65m
+    alertname: LodgingSlowFastBurn
+    exp_alerts:
+    - exp_labels:
+        severity: page
+        slo: slo:lodgings_slower_than_500ms
+      exp_annotations:
+        summary: 'Lodging a dispute is slow: the error budget is burning 14 times too fast'
+        description: 'Objective: 95% of lodgings answered within 500 ms. At this rate the month''s budget is gone in about two days. See docs/slo.md
+          and docs/runbooks.'
+- interval: 1m
+  input_series:
+  - series: outbox_lag_seconds{job="worker", instance="a"}
+    values: 0x5 120x10
+  - series: outbox_active{job="worker", instance="a"}
+    values: 1x15
+  alert_rule_test:
+  - eval_time: 8m
+    alertname: OutboxLagHigh
+    exp_alerts: []
+  - eval_time: 12m
+    alertname: OutboxLagHigh
+    exp_alerts:
+    - exp_labels:
+        severity: page
+      exp_annotations:
+        summary: Dispute events have waited over a minute to reach Kafka
+        description: Kafka is down, no relay is active, or a message is being refused. See 'The outbox relay' in docs/operations.md.
+  - eval_time: 12m
+    alertname: OutboxNoActiveRelay
+    exp_alerts: []
+- interval: 1m
+  input_series:
+  - series: outbox_active{job="worker", instance="a"}
+    values: 1x10
+  - series: outbox_active{job="worker", instance="b"}
+    values: 1x10
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: OutboxNoActiveRelay
+    exp_alerts:
+    - exp_labels:
+        severity: page
+      exp_annotations:
+        summary: Not exactly one outbox relay is active
+        description: No worker is running, or none holds the relay lock. Events wait in the outbox meanwhile. See docs/operations.md.
+- interval: 1m
+  input_series:
+  - series: outbox_lag_seconds{job="worker"}
+    values: '0x10'
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: OutboxNoActiveRelay
+    exp_alerts:
+    - exp_labels:
+        severity: page
+      exp_annotations:
+        summary: Not exactly one outbox relay is active
+        description: No worker is running, or none holds the relay lock. Events wait in the outbox meanwhile. See docs/operations.md.
+- interval: 1m
+  input_series:
+  - series: outbox_failed{job="worker"}
+    values: 0x2 1x5
+  - series: notifications_dead_lettered_total{job="notifications"}
+    values: 0x2 1x5
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: OutboxMessageSetAside
+    exp_alerts:
+    - exp_labels:
+        severity: ticket
+      exp_annotations:
+        summary: A dispute event was set aside and needs a decision
+        description: Kafka refused a message after its last attempt. The worker's log says which and why. See docs/operations.md.
+  - eval_time: 5m
+    alertname: NotificationDeadLettered
+    exp_alerts:
+    - exp_labels:
+        severity: ticket
+      exp_annotations:
+        summary: An event could not be read and went to the dead-letter topic
+        description: A client may not have been told about a change. See 'Notifications' in docs/operations.md.

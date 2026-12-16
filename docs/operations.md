@@ -180,6 +180,13 @@ container, and the compose stack shows the whole path. To start over, remove the
 (`docker rm -f <name>`) and run it again. It is for local evaluation only: it has no sign-in, so publish it on
 loopback (`-p 127.0.0.1:8080:8080`).
 
+## Alerts
+
+The alerts are Prometheus rules in [`slo-rules.yaml`](../deploy/helm/dispute-portal/files/slo-rules.yaml), explained
+in [docs/slo.md](slo.md). A page needs someone now; a ticket can wait for working hours. Each alert's description
+points to the section here that says what it usually means. In the compose stack, open Grafana at
+http://localhost:3000 and look under Alerting, or the *Dispute Portal: service level objectives* dashboard.
+
 ## The SLA sweep
 
 Each API instance runs a sweep once a minute; a PostgreSQL advisory lock lets only one sweep at a time. It declines
