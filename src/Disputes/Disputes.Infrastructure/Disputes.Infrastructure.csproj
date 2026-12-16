@@ -1,12 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     Infrastructure adapters for the disputes module: PostgreSQL persistence, the audit trail, the outbox of events for
-    Kafka, and the simulated core banking used until a real core banking adapter exists.
+    Kafka, and core banking: the gRPC adapter with its resilience, and the in-process simulation for the demo and tests.
   -->
 
   <ItemGroup>
     <PackageReference Include="EFCore.NamingConventions" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Grpc.Net.ClientFactory" />
+    <PackageReference Include="Polly.Core" />
+    <PackageReference Include="Polly.Extensions" />
     <!-- Only needed by the dotnet-ef tool at design time; not shipped with the application. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
   </ItemGroup>

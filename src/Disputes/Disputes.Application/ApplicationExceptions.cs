@@ -136,3 +136,25 @@ public sealed class StaffNotAllowedException : Exception
     {
     }
 }
+
+/// <summary>
+/// Core banking could not answer in time, after retries, or is being given a rest by the circuit breaker. What needs
+/// it waits; disputes that are already stored don't need it and keep working.
+/// </summary>
+public sealed class CoreBankingUnavailableException : Exception
+{
+    public CoreBankingUnavailableException()
+        : base("We can't reach your bank records right now.")
+    {
+    }
+
+    public CoreBankingUnavailableException(string message)
+        : base(message)
+    {
+    }
+
+    public CoreBankingUnavailableException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}

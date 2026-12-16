@@ -18,9 +18,12 @@ public sealed class CustomerApiFactory(PostgresDatabase database) : WebApplicati
     public static readonly Guid OtherClient = Guid.Parse("0193f1a2-0000-7000-8000-00000000beef");
 
     /// <summary>A client of the API, signed in as <paramref name="customerId"/> the way the gateway would sign them in.</summary>
-    public HttpClient ClientFor(Guid customerId)
+    public HttpClient ClientFor(Guid customerId) => AsClient(CreateClient(), customerId);
+
+    /// <summary>Signs an existing test client in as <paramref name="customerId"/>, for factories built from this one.</summary>
+    public static HttpClient AsClient(HttpClient client, Guid customerId)
     {
-        var client = CreateClient();
+        ArgumentNullException.ThrowIfNull(client);
         client.DefaultRequestHeaders.Add("X-Customer-Id", customerId.ToString());
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         return client;

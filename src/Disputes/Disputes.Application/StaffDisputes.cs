@@ -69,12 +69,21 @@ public sealed class StaffDisputes(IDisputeStore store, ICoreBanking coreBanking,
 
     /// <summary>
     /// The client's other payments to the same merchant, so the consultant can see the pattern without searching. Only
-    /// shown to staff, who need it to decide.
+    /// shown to staff, who need it to decide. Null when core banking can't answer: the case still opens without them.
     /// </summary>
-    public async Task<IReadOnlyList<TransactionSnapshot>> SameMerchantAsync(Dispute dispute, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<TransactionSnapshot>?> SameMerchantAsync(Dispute dispute, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dispute);
-        var all = await coreBanking.ListTransactionsAsync(dispute.CustomerId, cancellationToken);
+        IReadOnlyList<TransactionSnapshot> all;
+        try
+        {
+            all = await coreBanking.ListTransactionsAsync(dispute.CustomerId, cancellationToken);
+        }
+        catch (CoreBankingUnavailableException)
+        {
+            return null;
+        }
+
         return [.. all.Where(t => t.TransactionId != dispute.TransactionId
             && string.Equals(t.MerchantName, dispute.Transaction.MerchantName, StringComparison.OrdinalIgnoreCase))];
     }
