@@ -1,7 +1,21 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text;
 
 namespace DisputePortal.Disputes.Domain;
+
+/// <summary>Why a PDF is not kept (<see cref="EvidenceRules.InspectPdf"/>).</summary>
+public enum PdfConcern
+{
+    /// <summary>It can run code, open other files or addresses, or carry other files.</summary>
+    ActiveContent,
+
+    /// <summary>It is encrypted, so what it holds can't be checked.</summary>
+    Encrypted,
+
+    /// <summary>Part of it is stored in a form that can't be read within the inspection's limits.</summary>
+    CannotInspect,
+}
 
 /// <summary>Whether a document was checked for malware before it was kept.</summary>
 public enum MalwareScan
@@ -112,16 +126,99 @@ public static class EvidenceRules
     private static readonly byte[] JpegSignature = [0xFF, 0xD8, 0xFF];
 
     /// <summary>
-    /// Whether a PDF contains anything that can run code or carry other files: JavaScript, launch actions, embedded
-    /// files, rich media or XFA forms. A receipt or statement needs none of them. PDF names may hide letters as
-    /// <c>#xx</c> escapes (<c>/J#61vaScript</c>), so each name is decoded before it is compared.
+    /// Whether a picture ends where its format says it must: a PNG with its IEND chunk, a JPEG with its end-of-image
+    /// marker. Anything after that, such as a whole other file appended to pass it off as a picture, means it is
+    /// refused. This is a check of shape, not a full decode: data hidden inside a picture's own sections is left to the
+    /// malware scan, and every document is only ever downloaded, never shown in the app. Other types pass.
     /// </summary>
-    /// <remarks>
-    /// Names inside compressed object streams are not visible here. This is a first filter, not the defence: the
-    /// malware scan reads inside them, and documents are only ever downloaded, never opened in the app.
-    /// </remarks>
-    public static bool HasActiveContent(ReadOnlySpan<byte> pdf)
+    public static bool EndsAsItShould(ReadOnlySpan<byte> content, string contentType) => contentType switch
     {
+        Png => content.EndsWith(PngEnd),
+        Jpeg => content.Length > JpegSignature.Length + 1 && content.EndsWith(JpegEnd),
+        _ => true,
+    };
+
+    private static readonly byte[] PngEnd = [0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82];
+    private static readonly byte[] JpegEnd = [0xFF, 0xD9];
+
+    /// <summary>
+    /// The most an inspection inflates, across all of a PDF's object streams. Object streams hold the document's
+    /// dictionaries, not its pictures, so a real statement needs a small fraction of this; anything past it is refused
+    /// unread rather than inflated in full.
+    /// </summary>
+    public const int MaxInspectedBytes = 16 * 1024 * 1024;
+
+    /// <summary>
+    /// What makes a PDF unsafe to keep, or null if nothing does. A PDF is refused if it can run code, reach out to
+    /// other files or addresses, or carry other files; if it is encrypted, because then it can't be checked; and if an
+    /// object stream can't be read within <see cref="MaxInspectedBytes"/>. Names are read as PDF names (ISO 32000,
+    /// 7.3.5), with #xx escapes decoded, both in the file as it is and inside compressed object streams, where PDF
+    /// writers put most objects from PDF 1.5 on. Pictures and page contents are not inflated: no action can live there.
+    /// The malware scan checks the file as well.
+    /// </summary>
+    public static PdfConcern? InspectPdf(ReadOnlySpan<byte> pdf)
+    {
+        var names = NamesIn(pdf);
+        if (names.Contains("Encrypt"))
+        {
+            return PdfConcern.Encrypted;
+        }
+
+        if (names.Overlaps(ActiveNames))
+        {
+            return PdfConcern.ActiveContent;
+        }
+
+        var budget = (long)MaxInspectedBytes;
+        foreach (var (dictionary, data) in Streams(pdf))
+        {
+            var keys = NamesIn(dictionary);
+            if (!keys.Contains("ObjStm"))
+            {
+                continue;
+            }
+
+            // Only FlateDecode with no predictor is read; any other encoding of an object stream is refused, since what
+            // it holds can't be checked.
+            if (keys.Overlaps(OtherFilters) || keys.Contains("DecodeParms"))
+            {
+                return PdfConcern.CannotInspect;
+            }
+
+            var objects = keys.Contains("FlateDecode") ? Inflate(data, ref budget) : data.ToArray();
+            if (objects is null)
+            {
+                return PdfConcern.CannotInspect;
+            }
+
+            if (NamesIn(objects).Overlaps(ActiveNames))
+            {
+                return PdfConcern.ActiveContent;
+            }
+        }
+
+        return null;
+    }
+
+    // Actions that run code or open other files or addresses, and places that carry files or scripts. A link (/URI) is
+    // not here: statements are full of them, and following one is the reader's choice, not something the file does.
+    private static readonly HashSet<string> ActiveNames = new(StringComparer.Ordinal)
+    {
+        "JavaScript", "JS", "Launch", "EmbeddedFile", "EmbeddedFiles", "RichMedia", "XFA",
+        "GoToR", "GoToE", "SubmitForm", "ImportData", "AA",
+    };
+
+    // Every standard filter but FlateDecode (ISO 32000, 7.4).
+    private static readonly HashSet<string> OtherFilters = new(StringComparer.Ordinal)
+    {
+        "ASCIIHexDecode", "ASCII85Decode", "LZWDecode", "RunLengthDecode", "CCITTFaxDecode", "JBIG2Decode",
+        "DCTDecode", "JPXDecode", "Crypt",
+    };
+
+    /// <summary>Every name in the bytes, with #xx escapes decoded.</summary>
+    private static HashSet<string> NamesIn(ReadOnlySpan<byte> pdf)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < pdf.Length; i++)
         {
             if (pdf[i] != (byte)'/')
@@ -145,21 +242,81 @@ public static class EvidenceRules
                 }
             }
 
-            if (ActiveNames.Contains(name.ToString()))
-            {
-                return true;
-            }
-
+            names.Add(name.ToString());
             i = j - 1;
         }
 
-        return false;
+        return names;
     }
 
-    private static readonly HashSet<string> ActiveNames = new(StringComparer.Ordinal)
+    /// <summary>
+    /// Each stream in the file with the dictionary before it: from the last <c>obj</c> keyword to <c>stream</c>, and
+    /// the data from after its end of line up to <c>endstream</c>.
+    /// </summary>
+    private static List<(byte[] Dictionary, byte[] Data)> Streams(ReadOnlySpan<byte> pdf)
     {
-        "JavaScript", "JS", "Launch", "EmbeddedFile", "EmbeddedFiles", "RichMedia", "XFA",
-    };
+        var streams = new List<(byte[], byte[])>();
+        var from = 0;
+        while (from < pdf.Length)
+        {
+            var at = pdf[from..].IndexOf("stream"u8);
+            if (at < 0)
+            {
+                break;
+            }
+
+            at += from;
+            var dataStart = at + "stream".Length;
+            var isKeyword = (at < 3 || !pdf.Slice(at - 3, 3).SequenceEqual("end"u8))
+                && dataStart < pdf.Length && (pdf[dataStart] == (byte)'\n' || pdf[dataStart] == (byte)'\r');
+            if (!isKeyword)
+            {
+                from = dataStart;
+                continue;
+            }
+
+            dataStart += pdf[dataStart] == (byte)'\r' && dataStart + 1 < pdf.Length && pdf[dataStart + 1] == (byte)'\n' ? 2 : 1;
+            var dataEnd = pdf[dataStart..].IndexOf("endstream"u8);
+            if (dataEnd < 0)
+            {
+                break;
+            }
+
+            var objectStart = pdf[..at].LastIndexOf("obj"u8);
+            streams.Add((pdf[Math.Max(objectStart, 0)..at].ToArray(), pdf.Slice(dataStart, dataEnd).ToArray()));
+            from = dataStart + dataEnd + "endstream".Length;
+        }
+
+        return streams;
+    }
+
+    /// <summary>The stream inflated, or null if it isn't valid zlib data or would pass what is left of the budget.</summary>
+    private static byte[]? Inflate(byte[] data, ref long budget)
+    {
+        try
+        {
+            using var zlib = new ZLibStream(new MemoryStream(data), CompressionMode.Decompress);
+            using var output = new MemoryStream();
+            var chunk = new byte[81_920];
+            int read;
+            while ((read = zlib.Read(chunk)) > 0)
+            {
+                budget -= read;
+                if (budget < 0)
+                {
+                    return null;
+                }
+
+                output.Write(chunk, 0, read);
+            }
+
+            return output.ToArray();
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+    }
 
     // Whitespace and the characters that end a name in PDF syntax (ISO 32000, 7.2.2).
     private static bool IsPdfDelimiter(byte b) =>

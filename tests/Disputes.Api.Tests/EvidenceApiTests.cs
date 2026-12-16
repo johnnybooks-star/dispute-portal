@@ -3,9 +3,14 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using DisputePortal.Disputes.Application;
 using DisputePortal.Disputes.Domain;
 using DisputePortal.Disputes.Infrastructure.Tests;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace DisputePortal.Disputes.Api.Tests;
 
@@ -16,7 +21,12 @@ namespace DisputePortal.Disputes.Api.Tests;
 /// </summary>
 public sealed class EvidenceApiTests(PostgresDatabase database) : IAsyncDisposable
 {
-    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 1, 2, 3];
+    // The shape of a PNG: its signature, the start of a header chunk and the IEND chunk every PNG ends with.
+    private static readonly byte[] Png =
+    [
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 1, 2, 3,
+        0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
     private static readonly byte[] Statement = Encoding.ASCII.GetBytes("%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n");
 
     private readonly CustomerApiFactory _api = new(database);
@@ -62,6 +72,18 @@ public sealed class EvidenceApiTests(PostgresDatabase database) : IAsyncDisposab
     }
 
     [Fact]
+    public async Task A_picture_with_another_file_after_it_is_turned_away()
+    {
+        var (client, dispute) = await OwnDisputeAsync();
+        byte[] polyglot = [.. Png, .. Statement];
+
+        var response = await AddAsync(client, dispute, polyglot, "slip.png", await CurrentAsync(client, dispute), "image/png");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.UnsupportedMediaType);
+        await NothingKeptAsync(dispute);
+    }
+
+    [Fact]
     public async Task A_pdf_that_can_run_code_is_turned_away()
     {
         var (client, dispute) = await OwnDisputeAsync();
@@ -72,6 +94,71 @@ public sealed class EvidenceApiTests(PostgresDatabase database) : IAsyncDisposab
         response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         (await response.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("detail").GetString()!.ShouldContain("scripts");
         await NothingKeptAsync(dispute);
+    }
+
+    [Fact]
+    public async Task Someone_else_s_dispute_or_a_full_one_is_refused_before_the_file_is_read()
+    {
+        // Junk that would be a 415 if it were read: answered 404 and 422 instead, which shows the cheap checks run
+        // first, so nobody can make the service hold 5 MB for a dispute they can't add to.
+        byte[] junk = [1, 2, 3, 4];
+        var (owner, dispute) = await OwnDisputeAsync();
+        var (stranger, _) = await OwnDisputeAsync();
+
+        var foreign = await AddAsync(stranger, dispute, junk, "x.pdf", await CurrentAsync(owner, dispute));
+        foreign.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        for (var i = 0; i < EvidenceRules.MaxFilesPerDispute; i++)
+        {
+            (await AddAsync(owner, dispute, Png, $"slip {i}.png", await CurrentAsync(owner, dispute))).StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        var full = await AddAsync(owner, dispute, junk, "x.pdf", await CurrentAsync(owner, dispute));
+        full.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await full.Content.ReadAsStringAsync(Token)).ShouldContain("TooManyDocuments");
+    }
+
+    [Fact]
+    public async Task Only_so_many_uploads_run_at_once_and_the_rest_are_asked_to_try_again()
+    {
+        // Each upload holds its file in memory while it is scanned and stored, so an instance takes only so many at a
+        // time (Evidence:ConcurrentUploads). Here one: the first is held at the scanner while the second arrives.
+        var scanner = new HeldScanner();
+        await using var limited = _api.WithWebHostBuilder(builder => builder
+            .UseSetting("Evidence:ConcurrentUploads", "1")
+            .ConfigureTestServices(services => services.AddSingleton<IMalwareScanner>(scanner)));
+        var (_, first) = await OwnDisputeAsync();
+        var owner = await OwnerAsync(first);
+        var (_, second) = await OwnDisputeAsync(owner);
+        var client = CustomerApiFactory.AsClient(limited.CreateClient(), owner);
+
+        var held = AddAsync(client, first, Png, "first.png", await CurrentAsync(client, first));
+        await scanner.Started.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        var refused = await AddAsync(client, second, Png, "second.png", await CurrentAsync(client, second));
+        scanner.Release();
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        refused.Headers.RetryAfter!.Delta.ShouldNotBeNull();
+        (await held).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await NothingKeptAsync(second);
+    }
+
+    [Fact]
+    public async Task Uploads_racing_on_the_same_version_store_one_document_and_leave_nothing_else_behind()
+    {
+        // Documents are kept write-once, so a file stored for an upload that then loses the race could never be
+        // deleted. Only the upload that holds the dispute may store anything; the others are told it has changed.
+        var (client, dispute) = await OwnDisputeAsync();
+        var version = await CurrentAsync(client, dispute);
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 4)
+            .Select(i => AddAsync(client, dispute, Png, $"slip {i}.png", version)));
+
+        responses.Count(r => r.StatusCode == HttpStatusCode.OK).ShouldBe(1);
+        responses.Where(r => r.StatusCode != HttpStatusCode.OK).ShouldAllBe(r => r.StatusCode == HttpStatusCode.PreconditionFailed);
+        await using var context = database.CreateContext();
+        (await context.Set<EvidenceFile>().CountAsync(e => e.DisputeId == dispute, Token)).ShouldBe(1);
+        StoredFiles(dispute).Length.ShouldBe(1);
     }
 
     [Fact]
@@ -133,6 +220,33 @@ public sealed class EvidenceApiTests(PostgresDatabase database) : IAsyncDisposab
 
         var download = await staff.GetAsync(new Uri($"/api/v1/staff/disputes/{dispute}/evidence/{documentId}", UriKind.Relative), Token);
         (await download.Content.ReadAsByteArrayAsync(Token)).ShouldBe(Statement);
+    }
+
+    [Fact]
+    public async Task Every_time_staff_open_a_client_s_document_it_is_recorded_who_opened_which()
+    {
+        // Any consultant may open a case and its documents, as the team covers each other's clients. What they open is
+        // recorded as a security event: who, which dispute, which document, and never the file's name.
+        var events = new SecurityEvents();
+        await using var recorded = _api.WithWebHostBuilder(builder => builder.ConfigureLogging(logging => logging.AddProvider(events)));
+        var (client, dispute) = await OwnDisputeAsync();
+        var added = await (await AddAsync(client, dispute, Statement, "bank statement.pdf", await CurrentAsync(client, dispute))).Content.ReadFromJsonAsync<JsonElement>(Token);
+        var documentId = added.GetProperty("documents")[0].GetProperty("id").GetString()!;
+        var staffId = Guid.CreateVersion7();
+        var staff = recorded.CreateClient();
+        foreach (var header in _api.StaffFor(staffId, "Agent").DefaultRequestHeaders)
+        {
+            staff.DefaultRequestHeaders.Add(header.Key, header.Value);
+        }
+
+        var download = await staff.GetAsync(new Uri($"/api/v1/staff/disputes/{dispute}/evidence/{documentId}", UriKind.Relative), Token);
+
+        download.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var opened = events.Messages.ShouldHaveSingleItem();
+        opened.ShouldContain(staffId.ToString());
+        opened.ShouldContain(dispute.ToString());
+        opened.ShouldContain(documentId);
+        opened.ShouldNotContain("bank statement");
     }
 
     [Fact]
@@ -203,9 +317,75 @@ public sealed class EvidenceApiTests(PostgresDatabase database) : IAsyncDisposab
         return await client.SendAsync(request, Token);
     }
 
+    private async Task<Guid> OwnerAsync(Guid dispute)
+    {
+        await using var context = database.CreateContext();
+        return await context.Disputes.Where(d => d.Id == dispute).Select(d => d.CustomerId).SingleAsync(Token);
+    }
+
+    /// <summary>The API's security events, as they would reach the log store.</summary>
+    private sealed class SecurityEvents : ILoggerProvider
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _messages = new();
+
+        public IReadOnlyCollection<string> Messages => _messages;
+
+        public ILogger CreateLogger(string categoryName) => categoryName == "DisputePortal.Security"
+            ? new Recorder(_messages)
+            : Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class Recorder(System.Collections.Concurrent.ConcurrentQueue<string> messages) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+                messages.Enqueue(formatter(state, exception));
+        }
+    }
+
+    /// <summary>A scanner that holds the first scan until released, and passes every scan as clean.</summary>
+    private sealed class HeldScanner : IMalwareScanner
+    {
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Started => _started.Task;
+
+        public void Release() => _released.TrySetResult();
+
+        private int _scans;
+
+        public async Task<MalwareVerdict> ScanAsync(ReadOnlyMemory<byte> content, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref _scans) == 1)
+            {
+                _started.TrySetResult();
+                await _released.Task.WaitAsync(cancellationToken);
+            }
+
+            return MalwareVerdict.Clean;
+        }
+    }
+
+    /// <summary>Neither a record nor a stored file: a refused document leaves nothing behind in either place.</summary>
     private async Task NothingKeptAsync(Guid dispute)
     {
         await using var context = database.CreateContext();
         (await context.Set<EvidenceFile>().CountAsync(e => e.DisputeId == dispute, Token)).ShouldBe(0);
+        StoredFiles(dispute).ShouldBeEmpty();
+    }
+
+    /// <summary>The files the store holds for a dispute, whether or not a record points to them.</summary>
+    private string[] StoredFiles(Guid dispute)
+    {
+        var folder = Path.GetDirectoryName(Path.Combine(_api.EvidenceDirectory, EvidenceFile.KeyFor(dispute, Guid.Empty)))!;
+        return Directory.Exists(folder) ? Directory.GetFiles(folder) : [];
     }
 }

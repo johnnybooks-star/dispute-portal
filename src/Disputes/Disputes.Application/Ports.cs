@@ -46,6 +46,14 @@ public interface IDisputeStore
 
     void Add(Dispute dispute);
 
+    /// <summary>
+    /// Holds one dispute for a change with an effect outside the database that can't be undone, such as storing a
+    /// write-once document: until the hold is committed or disposed, no other change to the dispute can be saved, and
+    /// another hold waits. Throws <see cref="DisputeChangedException"/> if the dispute is no longer at
+    /// <paramref name="expectedVersion"/>, so a dispute loaded before the hold is known to be current inside it.
+    /// </summary>
+    Task<IDisputeHold> HoldAsync(Guid disputeId, int expectedVersion, CancellationToken cancellationToken);
+
     /// <summary>Any dispute with its timeline, for staff, or null if it does not exist.</summary>
     Task<Dispute?> FindForStaffAsync(Guid disputeId, CancellationToken cancellationToken);
 
@@ -115,4 +123,11 @@ public sealed record MalwareVerdict(MalwareScan? Scan, string? Threat = null)
     public static MalwareVerdict Infected(string threat) => new(null, threat);
 
     public bool IsInfected => Scan is null;
+}
+
+/// <summary>A dispute held by <see cref="IDisputeStore.HoldAsync"/>. Disposing it without committing releases it unchanged.</summary>
+public interface IDisputeHold : IAsyncDisposable
+{
+    /// <summary>Keeps what was saved during the hold and releases the dispute.</summary>
+    Task CommitAsync(CancellationToken cancellationToken);
 }

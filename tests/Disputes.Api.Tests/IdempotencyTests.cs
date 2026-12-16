@@ -258,6 +258,9 @@ public sealed class IdempotencyTests(PostgresDatabase database) : IAsyncLifetime
         public Task<IReadOnlyList<Dispute>> ListDueForSweepAsync(DateTimeOffset now, CancellationToken cancellationToken) =>
             inner.ListDueForSweepAsync(now, cancellationToken);
 
+        public Task<IDisputeHold> HoldAsync(Guid disputeId, int expectedVersion, CancellationToken cancellationToken) =>
+            inner.HoldAsync(disputeId, expectedVersion, cancellationToken);
+
         public async Task SaveAsync(CancellationToken cancellationToken)
         {
             await gate.ArriveAsync(cancellationToken);

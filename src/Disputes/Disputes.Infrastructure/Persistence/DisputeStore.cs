@@ -92,6 +92,35 @@ internal sealed class DisputeStore(DisputesDbContext db) : IDisputeStore
         return dispute;
     }
 
+    public async Task<IDisputeHold> HoldAsync(Guid disputeId, int expectedVersion, CancellationToken cancellationToken)
+    {
+        // The row lock lasts until the transaction ends, so saves made during the hold are part of it, and any other
+        // change to this dispute waits at its own save (or its own hold) until then.
+        var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            if (await DisputeLocks.LockAsync(db, disputeId, cancellationToken) != expectedVersion)
+            {
+                throw new DisputeChangedException(
+                    "This dispute has changed since you opened it. Please look at the latest version and try again.");
+            }
+
+            return new Hold(transaction);
+        }
+        catch
+        {
+            await transaction.DisposeAsync();
+            throw;
+        }
+    }
+
+    private sealed class Hold(Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction) : IDisputeHold
+    {
+        public Task CommitAsync(CancellationToken cancellationToken) => transaction.CommitAsync(cancellationToken);
+
+        public ValueTask DisposeAsync() => transaction.DisposeAsync();
+    }
+
     public async Task<IReadOnlyList<Dispute>> ListDueForSweepAsync(DateTimeOffset now, CancellationToken cancellationToken) =>
         await db.Disputes
             .Include(d => d.Events).Include(d => d.Evidence)

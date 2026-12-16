@@ -253,7 +253,7 @@ signIn:
 # Alerting and the dashboard for the service level objectives (docs/slo.md). Both read files/, as the compose stack
 # does. Turn them on where the cluster runs the Prometheus Operator and a Grafana that loads labelled ConfigMaps.
 # The Secrets above, filled by the External Secrets Operator instead of created by hand (it must be installed). The
-# chart makes a SecretStore in its namespace and an ExternalSecret for each Secret, as hooks before the migrations,
+# chart makes a ClusterSecretStore limited to its namespace and an ExternalSecret for each Secret, as hooks before the migrations,
 # which need the owner's password. Each AWS secret is a JSON map whose keys are the names in secrets.keys, as
 # Terraform's secrets module writes them. Changed values reach running pods only when they restart.
 externalSecrets:

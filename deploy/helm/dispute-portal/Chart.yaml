@@ -3,7 +3,7 @@ name: dispute-portal
 description: Transactions dispute portal - gateway, disputes API, outbox relay and notifications, with migrations as hooks
 type: application
 # The chart's own version, bumped when the chart changes.
-version: 0.1.0
+version: 1.0.0
 # The application release the default image tags point at.
 appVersion: "1.0.0"
 kubeVersion: ">=1.30.0-0"

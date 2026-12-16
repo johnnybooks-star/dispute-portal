@@ -96,12 +96,47 @@ public sealed class DisputeActionGuardTests
         dispute.Events.Count.ShouldBe(events);
     }
 
+    // Public methods that only check whether an action may happen and change nothing. Each must agree with its action.
+    private static readonly string[] Checks = ["EnsureCanAddEvidence"];
+
+    [Theory]
+    [MemberData(nameof(Every_status))]
+    public void The_check_before_adding_a_document_refuses_exactly_when_adding_one_would(DisputeStatus status)
+    {
+        var dispute = InStatus(status);
+        var version = dispute.Version;
+        var events = dispute.Events.Count;
+
+        var checkRefused = Record.Exception(dispute.EnsureCanAddEvidence);
+        dispute.Version.ShouldBe(version);
+        dispute.Events.Count.ShouldBe(events);
+
+        var addRefused = Record.Exception(() => Actions["AddEvidence"].Act(dispute));
+        checkRefused?.GetType().ShouldBe(addRefused?.GetType());
+        (checkRefused is null).ShouldBe(addRefused is null);
+    }
+
+    [Fact]
+    public void The_check_before_adding_a_document_refuses_a_sixth()
+    {
+        var dispute = InStatus(DisputeStatus.InReview);
+        for (var i = 0; i < EvidenceRules.MaxFilesPerDispute; i++)
+        {
+            Actions["AddEvidence"].Act(dispute);
+        }
+
+        Should.Throw<DisputeRuleViolationException>(dispute.EnsureCanAddEvidence)
+            .Violations.ShouldHaveSingleItem().Code.ShouldBe("TooManyDocuments");
+    }
+
+    public static TheoryData<DisputeStatus> Every_status() => [.. Enum.GetValues<DisputeStatus>()];
+
     [Fact]
     public void The_grid_covers_every_public_action()
     {
         var actions = typeof(Dispute)
             .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Where(m => !m.IsSpecialName)
+            .Where(m => !m.IsSpecialName && !Checks.Contains(m.Name))
             .Select(m => m.Name)
             .Distinct()
             .Order();

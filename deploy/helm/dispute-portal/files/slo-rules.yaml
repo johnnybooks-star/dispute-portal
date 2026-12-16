@@ -135,7 +135,7 @@ groups:
           slo: slo:client_requests_failing
         annotations:
           summary: "Client requests are failing: the error budget is burning 14 times too fast"
-          description: "Objective: 99.9% of client API requests do not fail with a 5xx. At this rate the month's budget is gone in about two days. See docs/slo.md and docs/runbooks."
+          description: "Objective: 99.9% of client API requests do not fail with a 5xx. At this rate the month's budget is gone in about two days. See 'When an objective is burning' in docs/operations.md."
       - alert: ClientRequestsFailingSlowBurn
         # 5% of the budget in six hours: fix it during working hours.
         expr: slo:client_requests_failing:ratio_rate6h > 0.006 and slo:client_requests_failing:ratio_rate30m > 0.006
@@ -155,7 +155,7 @@ groups:
           slo: slo:client_reads_slower_than_300ms
         annotations:
           summary: "Pages are loading slowly: the error budget is burning 14 times too fast"
-          description: "Objective: 95% of reads answered within 300 ms. At this rate the month's budget is gone in about two days. See docs/slo.md and docs/runbooks."
+          description: "Objective: 95% of reads answered within 300 ms. At this rate the month's budget is gone in about two days. See 'When an objective is burning' in docs/operations.md."
       - alert: ClientReadsSlowSlowBurn
         # 5% of the budget in six hours: fix it during working hours.
         expr: slo:client_reads_slower_than_300ms:ratio_rate6h > 0.3 and slo:client_reads_slower_than_300ms:ratio_rate30m > 0.3
@@ -175,7 +175,7 @@ groups:
           slo: slo:client_reads_slower_than_1s
         annotations:
           summary: "Some pages take over a second: the error budget is burning 14 times too fast"
-          description: "Objective: 99% of reads answered within 1 s. At this rate the month's budget is gone in about two days. See docs/slo.md and docs/runbooks."
+          description: "Objective: 99% of reads answered within 1 s. At this rate the month's budget is gone in about two days. See 'When an objective is burning' in docs/operations.md."
       - alert: ClientReadsVerySlowSlowBurn
         # 5% of the budget in six hours: fix it during working hours.
         expr: slo:client_reads_slower_than_1s:ratio_rate6h > 0.06 and slo:client_reads_slower_than_1s:ratio_rate30m > 0.06
@@ -195,7 +195,7 @@ groups:
           slo: slo:lodgings_slower_than_500ms
         annotations:
           summary: "Lodging a dispute is slow: the error budget is burning 14 times too fast"
-          description: "Objective: 95% of lodgings answered within 500 ms. At this rate the month's budget is gone in about two days. See docs/slo.md and docs/runbooks."
+          description: "Objective: 95% of lodgings answered within 500 ms. At this rate the month's budget is gone in about two days. See 'When an objective is burning' in docs/operations.md."
       - alert: LodgingSlowSlowBurn
         # 5% of the budget in six hours: fix it during working hours.
         expr: slo:lodgings_slower_than_500ms:ratio_rate6h > 0.3 and slo:lodgings_slower_than_500ms:ratio_rate30m > 0.3
@@ -208,12 +208,18 @@ groups:
           description: "Objective: 95% of lodgings answered within 500 ms. At this rate the month's budget is gone in about five days. See docs/slo.md."
 
   # What Argo Rollouts judges a canary of the gateway or the API by (templates/rollouts.yaml): each service's share of
-  # requests failing with a 5xx, over a window short enough to stop a bad release at its first step.
+  # requests failing with a 5xx, over a window short enough to stop a bad release at its first step. It is 0, not
+  # missing, for a service with traffic and no 5xx, so a missing ratio always means no traffic or a rule that doesn't
+  # match, and the analysis stops the release then rather than passing it.
   - name: dispute-portal-releases
     rules:
       - record: release:requests_failing:ratio_rate2m
         expr: |
-          sum by (job) (rate(http_server_request_duration_seconds_count{job=~"gateway|disputes-api", http_response_status_code=~"5.."}[2m]))
+          (
+            sum by (job) (rate(http_server_request_duration_seconds_count{job=~"gateway|disputes-api", http_response_status_code=~"5.."}[2m]))
+            or
+            0 * sum by (job) (rate(http_server_request_duration_seconds_count{job=~"gateway|disputes-api"}[2m]))
+          )
           /
           sum by (job) (rate(http_server_request_duration_seconds_count{job=~"gateway|disputes-api"}[2m]))
 

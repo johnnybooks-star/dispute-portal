@@ -17,7 +17,7 @@ The first release: a client can view their transactions, dispute one, follow it 
   signed keyless with cosign, with a signed bill of materials and SLSA provenance, and verified; a Kyverno policy
   that admits only those images (ADR-0031).
 - Clients add supporting documents to a dispute (PDF, JPEG or PNG, up to five of 5 MB each) and download them; staff
-  open them on the case. Each document's type is read from its bytes, a PDF that can run code is refused, ClamAV scans
+  open them on the case. Each document's type is read from its bytes, a PDF that can run code (compressed parts included) and a picture with a file after it are refused, ClamAV scans
   it before it is kept, and it is stored write-once in S3 with Object Lock in compliance mode (SeaweedFS in compose
   and kind) and served only if its SHA-256 still matches. Only the upload route takes a large body. Terraform adds the
   locked bucket and a role that can't delete, and scopes the WAF's body rules on the upload route.
@@ -159,6 +159,12 @@ The first release: a client can view their transactions, dispute one, follow it 
 
 - Two independent reviews; every Critical, High and Medium finding fixed with a test before release. Open Low items
   are listed in the README.
+- A third, blind review of the documents, canaries and signed images found no Critical or High issue. Fixed with
+  tests: racing uploads leaving locked files nothing refers to, scripts hidden in compressed PDF parts, files appended
+  to pictures, memory used before the checks, and staff downloads that left no trace. In the platform: a canary with
+  no error data now stops instead of passing, the web firewall keeps its SQL injection checks on for uploads, the
+  secret store is limited to its own namespace, and the image policy refuses unknown images in it. What remains is
+  in the threat model's residual risks.
 - The gateway removes forwarding and override headers a caller could fake, answers health only on an unpublished
   management port, sends the security headers even when it rejects a host name, and never lets an API response be
   stored.

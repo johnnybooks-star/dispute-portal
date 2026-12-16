@@ -9,6 +9,7 @@ using DisputePortal.Disputes.Infrastructure.CoreBanking;
 using DisputePortal.Disputes.Infrastructure.Evidence;
 using DisputePortal.Disputes.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.RateLimiting;
 
 if (await HealthCheckCommand.TryRunAsync(args) is { } exitCode)
 {
@@ -78,6 +79,27 @@ if (!migrate)
         options.MultipartBodyLengthLimit = CustomerEndpoints.MaxUploadBytes;
         options.ValueCountLimit = 4;
     });
+
+    // At most this many uploads at once per instance (Evidence:ConcurrentUploads), each holding up to 5 MB twice: the
+    // form and the document. Any more are asked to try again in a few seconds rather than queued, so a burst of uploads
+    // can't take the instance's memory or keep other requests waiting.
+    var concurrentUploads = builder.Configuration.GetValue("Evidence:ConcurrentUploads", 8);
+    builder.Services.AddRateLimiter(options =>
+    {
+        options.AddConcurrencyLimiter(CustomerEndpoints.UploadLimiter, limiter =>
+        {
+            limiter.PermitLimit = concurrentUploads;
+            limiter.QueueLimit = 0;
+        });
+        options.OnRejected = async (context, cancellationToken) =>
+        {
+            context.HttpContext.Response.Headers.RetryAfter = "10";
+            await TypedResults.Problem(
+                title: "We can't take documents right now",
+                detail: "A lot of documents are being added at the moment. Please try again in a few seconds.",
+                statusCode: StatusCodes.Status503ServiceUnavailable).ExecuteAsync(context.HttpContext);
+        };
+    });
 }
 
 // Staff names for the workbench: any configured in StaffDirectory, plus the demo's fictional staff, whose ids only
@@ -139,6 +161,11 @@ if (migrate || seedDemo)
 }
 
 app.UseServiceDefaults();
+if (!migrate)
+{
+    app.UseRateLimiter();
+}
+
 app.MapStatusEndpoints();
 app.MapCustomerEndpoints();
 app.MapStaffEndpoints();

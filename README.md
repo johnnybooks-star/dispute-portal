@@ -37,6 +37,9 @@ signed in as Thandiwe, a fictional client. Things to try:
    person: Lerato or Sipho (consultants) or Johan (a supervisor). Take the next case, ask the client a question, answer
    it as Thandiwe, then uphold it. A dispute over R5,000 waits for Johan to approve it, and Lerato can't approve her
    own. The rules are enforced by the API, not the screens.
+6. **Add a document** to one of your open disputes: a PDF, JPEG or PNG. A file renamed to look like one is turned
+   away, and staff see the document on the case. (The demo keeps documents in the container without a malware scan;
+   the full stack scans each one with ClamAV.)
 
 The container runs PostgreSQL, the API and the gateway together, each as its own user, for evaluation only. The data
 lives in the container; stop it with Ctrl+C. The command publishes the port on your machine only: the demo has no
@@ -46,9 +49,9 @@ sign-in, so anyone who can reach it acts as the demo client or picks a staff per
 |---|---|---|
 | ![Transactions with what can be disputed](docs/images/transactions.png) | ![A lodged dispute with its committed date](docs/images/dispute-lodged.png) | ![The timeline of a final decision](docs/images/final-decision.png) |
 
-| Staff work queue | A case being worked |
-|---|---|
-| ![The staff work queue](docs/images/staff-queue.png) | ![A case with the client's words, the history and the decision panel](docs/images/staff-case.png) |
+| A supporting document | Staff work queue | A case being worked |
+|---|---|---|
+| ![A document added to a dispute, with how many more can be added](docs/images/documents.png) | ![The staff work queue](docs/images/staff-queue.png) | ![A case with the client's words, the history and the decision panel](docs/images/staff-case.png) |
 
 ## What is built, and what is not yet
 
@@ -77,14 +80,15 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 | Notifications | Sending through the bank's messaging gateway from an outbox: leased with `SKIP LOCKED` so instances share the work, a timeout per call and a circuit breaker, retries kept in the database with capped back-off, the message's id as the idempotency key so a lost answer never sends twice, and nothing stale (a replaced message is superseded, a day-old one expires); the bank simulator serves the gateway with switchable faults ([ADR-0029](docs/adr/0029-sending-notifications-from-an-outbox.md)) | Built (gateway simulated) |
 | Platform | Helm chart: the four services, migrations as hooks, a daily partition job, autoscaling, disruption budgets, default-deny network policies, non-root read-only pods; installed on a throwaway kind cluster in CI and proven end to end ([chart](deploy/helm/dispute-portal/README.md), [ADR-0020](docs/adr/0020-kubernetes-with-helm.md)) | Built |
 | Platform | Terraform for AWS in Cape Town: VPC over three zones, EKS, RDS for PostgreSQL 18, MSK (Kafka 4.1, SCRAM over TLS), ECR, WAF, KMS and every credential written to Secrets Manager without entering state; outputs the chart's values; fmt, validate, tflint and Checkov in CI; the RDS bootstrap order proven against an empty PostgreSQL with no superuser ([infra/terraform](infra/terraform/README.md), [ADR-0021](docs/adr/0021-aws-with-terraform.md)) | Configured (validated in CI, not applied) |
-| Supporting documents | Clients add up to five documents (PDF, JPEG, PNG, 5 MB) to an open dispute and download them; staff open them on the case. The type is read from the bytes, a PDF that can run code is refused, ClamAV scans each one before it is kept, and it is stored write-once in S3 with Object Lock in compliance mode (SeaweedFS in compose and kind), served only if its SHA-256 still matches ([ADR-0030](docs/adr/0030-supporting-documents.md)) | Built |
+| Supporting documents | Clients add up to five documents (PDF, JPEG, PNG, 5 MB) to an open dispute and download them; staff open them on the case. The type is read from the bytes, a PDF that can run code (including in its compressed parts) and a picture with a file appended are refused, ClamAV scans each one before it is kept, and it is stored write-once in S3 with Object Lock in compliance mode (SeaweedFS in compose and kind), served only if its SHA-256 still matches ([ADR-0030](docs/adr/0030-supporting-documents.md)) | Built |
 | Releases | The gateway and the API released as Argo Rollouts canaries (25%, then 50%) that abort by themselves, leaving every pod on the old version, if new pods aren't ready in time or the service's 5xx share passes 2%; the services' Secrets filled from AWS Secrets Manager by the External Secrets Operator; both run for real on kind in CI ([ADR-0031](docs/adr/0031-canaries-platform-secrets-and-signed-images.md)) | Built |
 | Supply chain | CodeQL data-flow analysis of C#, TypeScript and the workflows on every change, failing on high findings; images from main scanned, pushed by digest, signed keyless with cosign, with a signed bill of materials and SLSA provenance, verified in the pipeline; a Kyverno policy that admits only those images | Built |
 | Platform | ElastiCache for Valkey in Terraform | Designed |
 
 **Stack in use:** C# and .NET 10, ASP.NET Core minimal APIs, EF Core 10 with Npgsql, PostgreSQL 18, React 19 with
 TypeScript and Vite, YARP, Apache Kafka 4 (KRaft) with Confluent.Kafka, OpenTelemetry, Docker, Kubernetes with Helm,
-GitHub Actions, Terraform for AWS, Valkey with StackExchange.Redis and HybridCache, gRPC with Polly.
+GitHub Actions, Terraform for AWS, Valkey with StackExchange.Redis and HybridCache, gRPC with Polly, S3 with Object
+Lock (SeaweedFS locally) and ClamAV, Argo Rollouts, the External Secrets Operator, CodeQL, and cosign with Kyverno.
 
 ## Run the full stack with Docker Compose
 
@@ -125,16 +129,23 @@ Stop with `docker compose down` (keeps the database) or `docker compose down --v
 
 The Helm chart in [deploy/helm/dispute-portal](deploy/helm/dispute-portal/README.md) deploys the gateway, API, relay
 and notifications, and runs the migrations before each release. To see it work end to end on your own machine, with
-docker, kind, kubectl, helm, curl, jq and openssl installed:
+docker, kind, kubectl, helm, curl, jq, openssl and sha256sum installed:
 
 ```bash
 make kind                     # or scripts/kind-smoke.sh --keep, to leave the cluster running and look around
 ```
 
-It builds the images, creates a throwaway kind cluster with the same PostgreSQL and Kafka images as compose, installs
-the chart, lodges a dispute through the gateway, waits for the client's SMS, runs the partition job, checks that the
-management port serves health only and that the network policies hold, and upgrades the release so every service
-rolls. CI runs the same on every pull request. It refuses to touch a kind cluster it did not create. The chart's
+It builds the images and creates a throwaway kind cluster with the same PostgreSQL, Kafka and SeaweedFS images as
+compose, and with Argo Rollouts and the External Secrets Operator installed. Then it:
+
+- installs the chart, with the services' Secret filled by the operator as it would be from AWS Secrets Manager;
+- lodges a dispute through the gateway, waits for the client's SMS, and adds a document and downloads it unchanged;
+- runs the partition job, and checks that the management port serves health only and that the network policies hold;
+- upgrades the release, so the gateway and the API go out as canaries and the other services roll;
+- releases an API version whose pods never become ready, and checks it is aborted by itself while the client keeps
+  being served.
+
+CI runs the same on every pull request. It refuses to touch a kind cluster it did not create. The chart's
 README lists what a real environment must provide first (the Secrets, the logins, the topics and Kafka users), and
 the chart is safe by default: demo mode is off, and it refuses to render an unsafe combination.
 
@@ -170,19 +181,21 @@ change.
 | Tests | What they prove |
 |---|---|
 | `tests/Disputes.Domain.Tests` | Every rule, every action from every status, the calendar, and that the client terms match the rules |
-| `tests/Disputes.Infrastructure.Tests` | Against real PostgreSQL: migrations, constraints, triggers, roles, partitions, the audit trail and the outbox |
-| `tests/Disputes.Api.Tests` | The client flow over HTTP against PostgreSQL as the least-privilege login: identity, ownership, versions, errors |
-| `tests/Gateway.Tests` | Routing, security headers, the identity header, forwarding headers, rate limits, trace boundary, caching, no cookies, and health on the management port only (on real ports) |
+| `tests/Disputes.Infrastructure.Tests` | Against real PostgreSQL: migrations, constraints, triggers, roles, partitions, the audit trail and the outbox. Also the core banking adapter's timeouts, retries and circuit breaker, the Valkey cache, ClamAV against a stand-in daemon, and the evidence store against SeaweedFS with Object Lock |
+| `tests/Disputes.Api.Tests` | The client and staff flows over HTTP against PostgreSQL as the least-privilege login: identity, ownership, roles, four eyes, versions, documents, errors |
+| `tests/Gateway.Tests` | Routing, security headers, the identity header, sign-in and sessions, forwarding headers, rate limits shared through Valkey, request size limits, trace boundary, caching, no cookies, and health on the management port only (on real ports) |
 | `tests/BuildingBlocks.Tests` | The audit hash chain and its shared test vectors |
 | `tests/Contracts.Tests` | Integration events on the wire match the published examples, and carry nothing personal |
-| `tests/Notifications.Tests` | Against real PostgreSQL and real Kafka: message text, once per event, late events only while still true, untrustworthy values refused, two consumers racing, staying in the group through an outage, the dead-letter topic, committing only after handling, the service's database rights and start-up checks |
+| `tests/Notifications.Tests` | Against real PostgreSQL and real Kafka: message text, once per event, late events only while still true, untrustworthy values refused, two consumers racing, staying in the group through an outage, the dead-letter topic, committing only after handling, sending through the messaging gateway without ever sending twice, the service's database rights and start-up checks |
 | `tests/Worker.Tests` | The outbox relay against real PostgreSQL and real Kafka: order per dispute, retries, setting aside, one active relay, failover, clean-up, trace context, and the whole path to the topic |
 | `tests/Architecture.Tests` | Layer rules, banned packages, lock files, no writes around the audit trail, every image and CI action pinned by digest |
 | `web/e2e` | The client flow in a real browser at phone size, keyboard access, and no WCAG 2.2 A or AA violations on any screen |
 
 CI also builds the service images and scans them for vulnerabilities, starts the compose stack and the demo container,
 runs the browser tests against the demo, and checks the client flow, the users each process runs as, and the
-least-privilege login in each. The demo image itself is not scanned: it is for local evaluation, not deployment.
+least-privilege login in each. It runs Semgrep and CodeQL, gitleaks over the whole history, the SLO rule tests,
+Terraform's checks and the kind install. From main, the Images workflow publishes the four service images, signed
+and verified. The demo image itself is not scanned: it is for local evaluation, not deployment.
 
 ## Develop locally
 
@@ -208,6 +221,10 @@ flowchart LR
   gateway -- /api + X-Customer-Id --> api[Disputes API<br/>x2 instances]
   api -- gRPC --> core[Core banking<br/>bank simulator locally]
   api --> postgres[(PostgreSQL)]
+  api -- documents, write-once --> s3[(S3 with Object Lock<br/>SeaweedFS locally)]
+  api -- scan before keeping --> clamav[ClamAV]
+  gateway -- rate limits, session keys --> valkey[(Valkey)]
+  api -- core banking cache --> valkey
   migrate[Migrate job<br/>runs once per release] -- schema owner --> postgres
   worker[Worker x2<br/>outbox relay,<br/>one active] -- reads the outbox --> postgres
   worker -- dispute events, in order --> kafka[(Kafka)]
@@ -237,6 +254,13 @@ All under `/api/v1`, for the signed-in client only. Errors are RFC 9457 problem 
 | `GET /disputes?view=active\|history` | The client's disputes still open, or ended |
 | `GET /disputes/{id}` | One dispute with its timeline and the actions available now; 404 if it is not the client's |
 | `POST /disputes/{id}/withdraw`, `/answer`, `/appeal`; `PUT /disputes/{id}/hardship` | Act on a dispute; need `If-Match` with the ETag: 428 without it, 412 if the dispute has changed |
+| `POST /disputes/{id}/evidence` | Add a supporting document (multipart, one `file`; PDF, JPEG or PNG up to 5 MB, five per dispute); needs `If-Match`. 415 or 422 for a file that is refused, 503 if it can't be scanned or kept right now |
+| `GET /disputes/{id}/evidence/{evidenceId}` | Download one of the client's documents, as an attachment, only if it still matches its SHA-256 |
+
+Staff routes are under `/api/v1/staff`, for staff signed in through the gateway only: `GET /work` and
+`POST /work/claim-next` for the queue; `GET /disputes/{id}` and the document download for a case; and `POST
+/disputes/{id}/` `claim`, `request-info`, `uphold`, `decline`, `resolution-date`, `complete`, `approve` and `reject`,
+each with `If-Match`. Which roles may do what is in [ADR-0023](docs/adr/0023-staff-workbench.md).
 
 ## Controls
 
@@ -293,7 +317,7 @@ Each control links to where it is implemented and how it is proven.
 | The audit format can be verified with standard tools, independently of .NET | [`AuditHash.CanonicalJson`](src/BuildingBlocks/Auditing/AuditHash.cs) | [`AuditHashVectorTests`](tests/BuildingBlocks.Tests/Auditing/AuditHashVectorTests.cs) and [`verify-audit-vectors.py`](tests/BuildingBlocks.Tests/Auditing/verify-audit-vectors.py) check the same vectors in CI |
 | Free text a person wrote is kept out of the permanent audit trail; only a keyed fingerprint (HMAC-SHA256) is stored, which nobody without the key can test a guess against, and destroying the key unlinks it for good | [`AuditFingerprint`](src/Disputes/Disputes.Infrastructure/Persistence/AuditFingerprint.cs), [`DisputesDbContext`](src/Disputes/Disputes.Infrastructure/Persistence/DisputesDbContext.cs) | [`AuditFingerprintTests`](tests/Disputes.Infrastructure.Tests/AuditFingerprintTests.cs), [`AuditTrailTests`](tests/Disputes.Infrastructure.Tests/AuditTrailTests.cs), [`StartupTests`](tests/Disputes.Api.Tests/StartupTests.cs) |
 | The application cannot backdate an audit record, rewrite history at the privilege level, or build on a pre-existing role that has more power than it should; partition maintenance runs as a dedicated owner with no login, never a superuser | Column grants and role checks in [`InitialSchemaSql`](src/Disputes/Disputes.Infrastructure/Persistence/Sql/InitialSchemaSql.cs) | [`DatabasePermissionTests`](tests/Disputes.Infrastructure.Tests/DatabasePermissionTests.cs) |
-| A document's type comes from its own bytes; a renamed program, anything but PDF, JPEG or PNG, and a PDF that can run code or carry other files are turned away before anything is kept | [`EvidenceRules`](src/Disputes/Disputes.Domain/Evidence.cs), [`DisputeEvidence`](src/Disputes/Disputes.Application/DisputeEvidence.cs) | [`EvidenceInspectionTests`](tests/Disputes.Domain.Tests/EvidenceInspectionTests.cs), [`EvidenceApiTests`](tests/Disputes.Api.Tests/EvidenceApiTests.cs) |
+| A document's type comes from its own bytes; a renamed program, anything but PDF, JPEG or PNG, a PDF that can run code or carry other files (compressed parts opened and checked), and a picture with anything after it are turned away before anything is kept | [`EvidenceRules`](src/Disputes/Disputes.Domain/Evidence.cs), [`DisputeEvidence`](src/Disputes/Disputes.Application/DisputeEvidence.cs) | [`EvidenceInspectionTests`](tests/Disputes.Domain.Tests/EvidenceInspectionTests.cs), [`EvidenceApiTests`](tests/Disputes.Api.Tests/EvidenceApiTests.cs) |
 | Every document is scanned for malware before it is kept, and nothing is kept if the scanner doesn't answer | [`ClamAvScanner`](src/Disputes/Disputes.Infrastructure/Evidence/ClamAvScanner.cs) | [`ClamAvScannerTests`](tests/Disputes.Infrastructure.Tests/Evidence/ClamAvScannerTests.cs); CI has the real ClamAV find EICAR and scan a client's document on the compose stack |
 | Documents are kept write-once: S3 Object Lock in compliance mode, a role that can't delete, an append-only record, and a document served only if its SHA-256 still matches; the API won't start against an unlocked bucket | [`S3EvidenceStore`](src/Disputes/Disputes.Infrastructure/Evidence/S3EvidenceStore.cs), [`EvidenceRegistration`](src/Disputes/Disputes.Infrastructure/Evidence/EvidenceRegistration.cs), [evidence module](infra/terraform/modules/evidence/main.tf) | [`S3EvidenceStoreTests`](tests/Disputes.Infrastructure.Tests/Evidence/S3EvidenceStoreTests.cs), [`EvidenceApiTests`](tests/Disputes.Api.Tests/EvidenceApiTests.cs) |
 | Only the document upload route takes a large body (5 MB and the form); every other request keeps the 64 KiB limit | [`LargeRequestBody`](src/BuildingBlocks/Hosting/ServiceDefaults.cs), [`DocumentUploads`](src/Gateway/DocumentUploads.cs) | [`RequestLimitTests`](tests/Gateway.Tests/RequestLimitTests.cs) |

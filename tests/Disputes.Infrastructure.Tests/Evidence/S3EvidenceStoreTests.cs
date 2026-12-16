@@ -30,6 +30,27 @@ public sealed class S3EvidenceStoreTests(SeaweedFsServer s3) : IClassFixture<Sea
     }
 
     [Fact]
+    public async Task A_larger_object_put_in_a_document_s_place_is_refused_without_reading_it_all()
+    {
+        // Object Lock keeps the original, but a new version can still be put at the same key. Whatever is there, the
+        // service reads no more than the document's recorded size, and refuses anything that isn't that size.
+        var (file, content) = NewDocument();
+        using var client = EvidenceRegistration.CreateClient(s3.ApiOptions());
+        var store = new S3EvidenceStore(client, s3.ApiOptions(), TimeProvider.System);
+        await store.PutAsync(file, content, Token);
+        using var admin = s3.Admin();
+        await admin.PutObjectAsync(new PutObjectRequest
+        {
+            BucketName = SeaweedFsServer.Bucket,
+            Key = file.ObjectKey,
+            InputStream = new MemoryStream(new byte[content.Length * 1000]),
+            UseChunkEncoding = false,
+        }, Token);
+
+        await Should.ThrowAsync<EvidenceIntegrityException>(() => store.GetAsync(file, Token));
+    }
+
+    [Fact]
     public async Task A_document_is_locked_in_compliance_mode_and_not_even_the_administrator_can_delete_it()
     {
         var (file, content) = NewDocument();

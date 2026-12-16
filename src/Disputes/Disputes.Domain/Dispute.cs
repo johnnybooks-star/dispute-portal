@@ -492,6 +492,22 @@ public sealed class Dispute
     }
 
     /// <summary>
+    /// Throws unless the client may add a document now: the dispute is still active and has room for another. Checked
+    /// again by <see cref="AddEvidence"/>; on its own it lets a document be turned away before its bytes are read.
+    /// </summary>
+    public void EnsureCanAddEvidence()
+    {
+        EnsureActionAllowed(!DisputeTransitions.InactiveStatuses.Contains(Status), "Adding a document");
+        if (_evidence.Count >= EvidenceRules.MaxFilesPerDispute)
+        {
+            throw new DisputeRuleViolationException(new RuleViolation(
+                "TooManyDocuments",
+                $"A dispute can hold up to {EvidenceRules.MaxFilesPerDispute} documents, and this one has them all. If you "
+                + "need to share more, a consultant can ask you for it."));
+        }
+    }
+
+    /// <summary>
     /// The client adds a supporting document while the dispute is open, a declined one included, since the document
     /// may be what an appeal rests on. At most <see cref="EvidenceRules.MaxFilesPerDispute"/>; the application has
     /// already checked the file's real type, scanned it and stored it nowhere yet. Returns the record of the document,
@@ -500,7 +516,7 @@ public sealed class Dispute
     public EvidenceFile AddEvidence(EvidenceUpload upload, DateTimeOffset now, ClientContact? contact = null)
     {
         ArgumentNullException.ThrowIfNull(upload);
-        EnsureActionAllowed(!DisputeTransitions.InactiveStatuses.Contains(Status), "Adding a document");
+        EnsureCanAddEvidence();
 
         if (upload.Sha256 is not { Length: 64 } || !upload.Sha256.All(char.IsAsciiHexDigitLower))
         {
@@ -510,14 +526,6 @@ public sealed class Dispute
         if (EvidenceRules.Problem(upload) is { } problem)
         {
             throw new DisputeRuleViolationException(problem);
-        }
-
-        if (_evidence.Count >= EvidenceRules.MaxFilesPerDispute)
-        {
-            throw new DisputeRuleViolationException(new RuleViolation(
-                "TooManyDocuments",
-                $"A dispute can hold up to {EvidenceRules.MaxFilesPerDispute} documents, and this one has them all. If you "
-                + "need to share more, a consultant can ask you for it."));
         }
 
         var file = new EvidenceFile(Guid.CreateVersion7(now), Id, upload, EvidenceRules.DisplayName(upload.FileName, upload.ContentType), now);

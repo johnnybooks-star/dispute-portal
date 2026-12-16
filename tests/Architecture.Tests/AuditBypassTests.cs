@@ -64,6 +64,8 @@ public sealed partial class AuditBypassTests
         ["NotificationsPersistence.cs"] = "Takes and releases the migration advisory lock with fixed statements; no table is read or written.",
         ["DisputeQueue.cs"] = "Selects and locks the next case's id with FOR UPDATE SKIP LOCKED; the claim itself goes through "
             + "the domain and the change tracker, so it is audited.",
+        ["DisputeLocks.cs"] = "Reads and locks one dispute's version with FOR UPDATE; the change made while it is held goes "
+            + "through the domain and the change tracker, so it is audited.",
         ["SlaSweeper.cs"] = "Takes and releases the sweep advisory lock with fixed statements; the sweep's changes go through "
             + "the domain and the change tracker.",
         ["NotificationSender.cs"] = "Sends the notifications outbox. Its role can update a message's delivery columns only, in "
