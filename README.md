@@ -73,8 +73,8 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 | Shared state | Valkey for what every instance must agree on: one rate-limit budget per client across gateways (falling back to each gateway's own count if Valkey is down, never to none), session keys every gateway can read, and a short cache of core banking reads shared by API instances; a Valkey user per service that reaches only its own keys and no dangerous commands ([ADR-0028](docs/adr/0028-valkey-for-shared-state.md)). The demo image keeps all three per instance | Built |
 | Core banking | A versioned gRPC contract, and an adapter with a total and a per-attempt timeout, jittered retries for these read-only calls and a circuit breaker; an outage is a 503 with Retry-After on the transaction list while disputes keep working; the bank simulator serves it in the compose stack with switchable faults ([ADR-0027](docs/adr/0027-core-banking-over-grpc.md)). The demo image simulates it in-process | Built |
 | Staff workbench | Work queue with "take the next case" (claimed with `SKIP LOCKED`, so two people never get the same case), the case with the client's words, their other payments to the merchant and the full history, ask the client, uphold, decline, move the date, record the money returned, supervisor approval with four eyes, and a sweep that declines unanswered questions and closes expired appeal windows; demo personas until sign-in ([ADR-0023](docs/adr/0023-staff-workbench.md)) | Built |
-| Notifications | A separate service reads the events and records the client's SMS and push message for each change they should hear about, once and only while still true, from templates with the reference and a date only; nothing for hardship; unreadable events to a dead-letter topic ([ADR-0019](docs/adr/0019-notifications-service.md)) | Built (sending simulated) |
-| Notifications | Calling real SMS and push providers, through an outbox with timeouts, retries and a circuit breaker | Designed |
+| Notifications | A separate service reads the events and records the client's SMS and push message for each change they should hear about, once and only while still true, from templates with the reference and a date only; nothing for hardship; unreadable events to a dead-letter topic ([ADR-0019](docs/adr/0019-notifications-service.md)) | Built |
+| Notifications | Sending through the bank's messaging gateway from an outbox: leased with `SKIP LOCKED` so instances share the work, a timeout per call and a circuit breaker, retries kept in the database with capped back-off, the message's id as the idempotency key so a lost answer never sends twice, and nothing stale (a replaced message is superseded, a day-old one expires); the bank simulator serves the gateway with switchable faults ([ADR-0029](docs/adr/0029-sending-notifications-from-an-outbox.md)) | Built (gateway simulated) |
 | Platform | Helm chart: the four services, migrations as hooks, a daily partition job, autoscaling, disruption budgets, default-deny network policies, non-root read-only pods; installed on a throwaway kind cluster in CI and proven end to end ([chart](deploy/helm/dispute-portal/README.md), [ADR-0020](docs/adr/0020-kubernetes-with-helm.md)) | Built |
 | Platform | Terraform for AWS in Cape Town: VPC over three zones, EKS, RDS for PostgreSQL 18, MSK (Kafka 4.1, SCRAM over TLS), ECR, WAF, KMS and every credential written to Secrets Manager without entering state; outputs the chart's values; fmt, validate, tflint and Checkov in CI; the RDS bootstrap order proven against an empty PostgreSQL with no superuser ([infra/terraform](infra/terraform/README.md), [ADR-0021](docs/adr/0021-aws-with-terraform.md)) | Configured (validated in CI, not applied) |
 | Platform | Argo Rollouts canaries, ExternalSecret objects, ElastiCache for Valkey in Terraform, an evidence bucket (S3 Object Lock) | Designed |
@@ -206,7 +206,8 @@ flowchart LR
   migrate[Migrate job<br/>runs once per release] -- schema owner --> postgres
   worker[Worker x2<br/>outbox relay,<br/>one active] -- reads the outbox --> postgres
   worker -- dispute events, in order --> kafka[(Kafka)]
-  kafka -- consumer group --> notifications[Notifications x2<br/>SMS and push,<br/>simulated]
+  kafka -- consumer group --> notifications[Notifications x2<br/>SMS and push<br/>from an outbox]
+  notifications -- HTTP --> messaging[Messaging gateway<br/>bank simulator locally]
   notifications -- own schema --> postgres
   gateway -. traces, metrics, logs .-> lgtm[(Grafana LGTM)]
   api -. traces, metrics, logs .-> lgtm
@@ -315,8 +316,8 @@ storage" promise is checked on every kind of response and in the web app's code.
 - **Sign-in.** Step-up authentication for approving large credits.
 - **Valkey in AWS.** The chart takes Valkey's address and users already; next is the ElastiCache resource in
   Terraform, with a replica, so a failover doesn't sign everyone out.
-- **Notifications.** The service records each message today. Next is sending through real SMS and push providers,
-  from an outbox of its own, so a slow provider delays only notifications, never a dispute.
+- **Notifications.** A retention job for sent messages, and a delivery receipt from the gateway (delivered, not just
+  accepted) shown to staff on the case.
 - **Staff.** Roles from sign-in instead of the demo persona picker; team leader views of the queue by SLA; bulk
   reassignment when someone is away.
 - **Platform.** The Helm chart is proven on kind, and the Terraform for AWS is validated in CI. Next are a first apply
