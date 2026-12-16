@@ -25,6 +25,16 @@ spec:
   value: {{ join ";" .hosts | quote }}
 - name: ReverseProxy__Clusters__api__Destinations__primary__Address
   value: {{ printf "http://%s-api:8080/" (include "dispute-portal.fullname" .root) | quote }}
+{{- if .root.Values.valkey.address }}
+# Valkey as the gateway user, which reaches only dp:gateway:* keys (ADR-0028).
+- name: VALKEY_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "dispute-portal.secretName" .root }}
+      key: {{ .root.Values.secrets.keys.valkeyGatewayPassword }}
+- name: ConnectionStrings__Valkey
+  value: {{ printf "%s,user=gateway,password=$(VALKEY_PASSWORD),ssl=%t,abortConnect=false" .root.Values.valkey.address .root.Values.valkey.tls | quote }}
+{{- end }}
 # Signs the identity the gateway sends; the API refuses identity headers without it.
 - name: IdentitySigning__Key
   valueFrom:
@@ -43,7 +53,7 @@ spec:
     secretKeyRef:
       name: {{ include "dispute-portal.secretName" $.root }}
       key: {{ $.root.Values.secrets.keys.signInClientSecret }}
-{{- if .dataProtection.existingClaim }}
+{{- if and .dataProtection.existingClaim (not $.root.Values.valkey.address) }}
 # Session cookies are encrypted with keys every gateway pod must share.
 - name: DataProtection__KeyDirectory
   value: /var/lib/dispute-portal/keys

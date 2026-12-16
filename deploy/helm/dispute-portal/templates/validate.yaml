@@ -38,9 +38,12 @@ Refuses combinations that would be unsafe to deploy. Renders nothing.
 {{- if not .Values.signIn.clientId }}
 {{- fail "signIn.clientId is required with signIn.authority" }}
 {{- end }}
-{{- if and (or .Values.gateway.autoscaling.enabled (gt (int .Values.gateway.replicas) 1)) (not .Values.signIn.dataProtection.existingClaim) }}
-{{- fail "signIn.dataProtection.existingClaim is required when more than one gateway runs: every pod must read the session cookies the others write" }}
+{{- if and (or .Values.gateway.autoscaling.enabled (gt (int .Values.gateway.replicas) 1)) (not .Values.signIn.dataProtection.existingClaim) (not .Values.valkey.address) }}
+{{- fail "valkey.address or signIn.dataProtection.existingClaim is required when more than one gateway runs: every pod must read the session cookies the others write" }}
 {{- end }}
+{{- end }}
+{{- if and .Values.valkey.address (not .Values.demo.enabled) (not .Values.valkey.tls) }}
+{{- fail "valkey.tls is required outside demo mode: the cache holds personal data" }}
 {{- end }}
 {{- if and .Values.gateway.httpRoute.enabled (not .Values.gateway.httpRoute.hostnames) }}
 {{- fail "gateway.httpRoute.hostnames is required: a route without host names matches every host on the listener" }}

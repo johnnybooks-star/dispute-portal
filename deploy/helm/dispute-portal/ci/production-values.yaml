@@ -34,8 +34,9 @@ coreBanking:
 signIn:
   authority: https://login.example.co.za/realms/disputes
   clientId: dispute-portal-gateway
-  dataProtection:
-    existingClaim: dispute-portal-gateway-keys
+
+valkey:
+  address: master.dispute-portal.example.cache.amazonaws.com:6379
 
 telemetry:
   otlpEndpoint: http://otel-collector.observability:4317

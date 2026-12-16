@@ -38,6 +38,16 @@ spec:
 - name: CoreBanking__Address
   value: {{ .Values.coreBanking.address | quote }}
 {{- end }}
+{{- if .Values.valkey.address }}
+# Valkey as the api user, which reaches only dp:api:* keys (ADR-0028).
+- name: VALKEY_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "dispute-portal.secretName" . }}
+      key: {{ .Values.secrets.keys.valkeyApiPassword }}
+- name: ConnectionStrings__Valkey
+  value: {{ printf "%s,user=api,password=$(VALKEY_PASSWORD),ssl=%t,abortConnect=false" .Values.valkey.address .Values.valkey.tls | quote }}
+{{- end }}
 - name: IdentitySigning__Key
   valueFrom:
     secretKeyRef:

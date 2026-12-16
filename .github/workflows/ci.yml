@@ -122,6 +122,8 @@ jobs:
           echo "NOTIFICATIONS_PASSWORD=$(openssl rand -hex 16)" >> .env
           echo "AUDIT_FINGERPRINT_KEY=$(openssl rand -hex 32)" >> .env
           echo "IDENTITY_SIGNING_KEY=$(openssl rand -hex 32)" >> .env
+          echo "VALKEY_GATEWAY_PASSWORD=$(openssl rand -hex 16)" >> .env
+          echo "VALKEY_API_PASSWORD=$(openssl rand -hex 16)" >> .env
           echo "KEYCLOAK_ADMIN_PASSWORD=$(openssl rand -hex 16)" >> .env
           echo "SIGNIN_CLIENT_SECRET=$(openssl rand -hex 16)" >> .env
           echo "DEMO_USER_PASSWORD=$(openssl rand -hex 16)" >> .env
@@ -353,6 +355,20 @@ jobs:
           set -a && . ./.env && set +a
           scripts/sign-in-smoke.sh
 
+      # After the load test and real sign-in, each service's data is in Valkey under its own prefix: the gateway's
+      # session keys and rate-limit counters, the API's core banking cache. The API's user can't read the gateway's
+      # session keys, and neither can run dangerous commands.
+      - name: Valkey holds each service's data, and each user reaches only its own
+        run: |
+          set -a && . ./.env && set +a
+          as() { user="$1"; shift; docker compose exec -T valkey valkey-cli --no-auth-warning --user "$user" --pass "$(eval echo "\$VALKEY_$(echo "$user" | tr a-z A-Z)_PASSWORD")" "$@"; }
+          test "$(as gateway EXISTS dp:gateway:data-protection-keys)" = 1
+          test -n "$(as gateway --scan --pattern 'dp:gateway:rate:*' | head -n 1)"
+          test -n "$(as api --scan --pattern 'dp:api:core-banking:*' | head -n 1)"
+          as api GET dp:gateway:data-protection-keys | grep -q NOPERM
+          as gateway FLUSHALL | grep -q NOPERM
+          echo "Each service's data is in Valkey, and each user reaches only its own."
+
       # The .NET console logger marks errors "fail:" and "crit:"; the runtime prints "Error:" when it cannot load a
       # native library. None should appear after a normal start and the checks above.
       - name: No service logged an error
@@ -467,7 +483,8 @@ jobs:
           refuses "signIn.authority is required outside demo mode" --set signIn.authority=
           refuses "signIn.authority must use https" --set signIn.authority=http://login.example.co.za/realms/disputes
           refuses "signIn.clientId is required" --set signIn.clientId=
-          refuses "signIn.dataProtection.existingClaim is required when more than one gateway runs" --set signIn.dataProtection.existingClaim=
+          refuses "valkey.address or signIn.dataProtection.existingClaim is required when more than one gateway runs" --set valkey.address=
+          refuses "valkey.tls is required outside demo mode" --set valkey.tls=false
           refuses "demo.enabled and signIn.authority cannot be combined" --set demo.enabled=true --set gateway.httpRoute.enabled=false
 
       - name: Install on kind and prove it end to end
