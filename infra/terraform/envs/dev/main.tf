@@ -51,6 +51,8 @@ module "platform" {
   sign_in_client_secret = var.sign_in_client_secret
   core_banking_address  = var.core_banking_address
 
-  messaging_address      = var.messaging_address
-  messaging_provider_key = var.messaging_provider_key
+  messaging_address = var.messaging_address
+
+  malware_scanner_address = var.malware_scanner_address
+  messaging_provider_key  = var.messaging_provider_key
 }

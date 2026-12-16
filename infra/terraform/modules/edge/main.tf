@@ -42,16 +42,83 @@ resource "aws_wafv2_web_acl" "this" {
       none {}
     }
 
+    # Every route but the document upload, which has its own instance below.
     statement {
       managed_rule_group_statement {
         vendor_name = "AWS"
         name        = "AWSManagedRulesCommonRuleSet"
+
+        scope_down_statement {
+          not_statement {
+            statement {
+              regex_match_statement {
+                regex_string = local.upload_path
+                field_to_match {
+                  uri_path {}
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+              }
+            }
+          }
+        }
       }
     }
 
     visibility_config {
       cloudwatch_metrics_enabled = true
       metric_name                = "AWSManagedRulesCommonRuleSet"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # The document upload (ADR-0030): the same rules, except that the ones reading the body only count. A PDF or a
+  # photo is binary, often bigger than the 8 KB the size rule allows, and trips the cross-site scripting and file
+  # inclusion patterns by chance. The headers, path and query are still checked; the file itself is checked by the
+  # API (its real type, active content in a PDF, a malware scan, 5 MB at most).
+  rule {
+    name     = "AWSManagedRulesCommonRuleSetForUploads"
+    priority = 21
+
+    override_action {
+      none {}
+    }
+
+    statement {
+      managed_rule_group_statement {
+        vendor_name = "AWS"
+        name        = "AWSManagedRulesCommonRuleSet"
+
+        dynamic "rule_action_override" {
+          for_each = local.body_rules
+          content {
+            name = rule_action_override.value
+            action_to_use {
+              count {}
+            }
+          }
+        }
+
+        scope_down_statement {
+          regex_match_statement {
+            regex_string = local.upload_path
+            field_to_match {
+              uri_path {}
+            }
+            text_transformation {
+              priority = 0
+              type     = "NONE"
+            }
+          }
+        }
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "AWSManagedRulesCommonRuleSetForUploads"
       sampled_requests_enabled   = true
     }
   }
@@ -91,6 +158,24 @@ resource "aws_wafv2_web_acl" "this" {
       managed_rule_group_statement {
         vendor_name = "AWS"
         name        = "AWSManagedRulesSQLiRuleSet"
+
+        # A document's bytes are never read as SQL, and binary content matches these patterns by chance.
+        scope_down_statement {
+          not_statement {
+            statement {
+              regex_match_statement {
+                regex_string = local.upload_path
+                field_to_match {
+                  uri_path {}
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+              }
+            }
+          }
+        }
       }
     }
 
@@ -161,4 +246,18 @@ resource "aws_wafv2_web_acl_logging_configuration" "this" {
       name = "cookie"
     }
   }
+}
+
+locals {
+  # The one route that carries a file: adding a document to a dispute.
+  upload_path = "^/api/v1/disputes/[0-9a-fA-F-]{36}/evidence$"
+
+  # The common rule set's rules that read the request body.
+  body_rules = [
+    "SizeRestrictions_BODY",
+    "CrossSiteScripting_BODY",
+    "GenericLFI_BODY",
+    "GenericRFI_BODY",
+    "EC2MetaDataSSRF_BODY",
+  ]
 }

@@ -72,3 +72,8 @@ variable "messaging_provider_key" {
   sensitive   = true
   ephemeral   = true
 }
+
+variable "malware_scanner_address" {
+  description = "The ClamAV daemon that scans supporting documents in this environment, as host:port."
+  type        = string
+}

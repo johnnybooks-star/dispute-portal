@@ -106,3 +106,12 @@ module "edge" {
   logs_key_arn       = module.keys.logs_key_arn
   log_retention_days = var.log_retention_days
 }
+
+module "evidence" {
+  source = "../evidence"
+
+  name           = var.name
+  data_key_arn   = module.keys.data_key_arn
+  cluster_name   = module.eks.cluster_name
+  retention_days = var.evidence_retention_days
+}

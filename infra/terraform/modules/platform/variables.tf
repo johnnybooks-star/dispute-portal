@@ -136,6 +136,22 @@ variable "messaging_address" {
   }
 }
 
+variable "evidence_retention_days" {
+  description = "How long each supporting document is locked in compliance mode. See ADR-0030."
+  type        = number
+  default     = 2557
+}
+
+variable "malware_scanner_address" {
+  description = "The ClamAV daemon the API scans documents with, as host:port, run by the bank's security team. See ADR-0030."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9.-]+:[0-9]+$", var.malware_scanner_address))
+    error_message = "malware_scanner_address must be host:port, for example clamav.security.svc.cluster.local:3310."
+  }
+}
+
 variable "gateway_keys_claim" {
   description = "A ReadWriteMany PersistentVolumeClaim (EFS) in the cluster where gateway pods share the keys for session cookies."
   type        = string

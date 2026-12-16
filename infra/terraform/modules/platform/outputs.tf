@@ -55,6 +55,12 @@ output "helm_values" {
     }
     coreBanking = { address = var.core_banking_address }
     messaging   = { address = var.messaging_address }
+    evidence = {
+      bucket        = module.evidence.bucket_name
+      region        = var.region
+      clamAv        = var.malware_scanner_address
+      retentionDays = var.evidence_retention_days
+    }
     signIn = {
       authority      = var.sign_in.authority
       clientId       = var.sign_in.client_id
@@ -66,4 +72,9 @@ output "helm_values" {
       kafkaPeers    = [{ ipBlock = { cidr = module.network.data_cidr } }]
     }
   })
+}
+
+output "evidence_bucket" {
+  description = "The supporting-documents bucket, locked in compliance mode."
+  value       = module.evidence.bucket_name
 }
