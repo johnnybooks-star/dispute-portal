@@ -188,3 +188,12 @@ loopback (`-p 127.0.0.1:8080:8080`).
 | What happened to one request? | Grafana, Explore, Tempo: search traces from the `gateway` service. The audit record of every change carries the same trace id, and so does its event, through the worker's publish span |
 | Are events going out? | `outbox.lag` and `outbox.failed`; the worker's log names the active relay |
 | Why was a request refused? | The problem details body: 401 no identity, 404 not yours, 409 conflict, 412 changed since read, 422 a rule, 428 no version, 429 rate limit |
+
+
+## Running behind a load balancer
+
+The gateway counts rate limits per client, and with no signed-in client, per address. Behind a load balancer every
+connection comes from the load balancer, so set `TrustedProxies__Networks__0` (and `__1` and so on) to the network
+the load balancer runs in, for example the VPC range. Only then does the gateway read the caller's address from
+X-Forwarded-For, and only from those networks. Leave it empty when the gateway is reached directly: a header a caller
+writes is then never believed.

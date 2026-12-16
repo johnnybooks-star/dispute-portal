@@ -102,3 +102,6 @@ textarea.input { min-height: 7rem; resize: vertical; }
 .details dd { margin: 0 0 var(--space-2); white-space: pre-wrap; }
 
 .nav { display: flex; gap: var(--space-2); justify-content: center; padding: var(--space-3) var(--space-4) 0; }
+
+/* A field that still needs something, said in words next to it; colour is a second cue only. */
+.fieldError { color: var(--cp-danger-700); font-weight: 600; }

@@ -286,15 +286,15 @@ namespace DisputePortal.Disputes.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_disputes_reference");
 
-                    b.HasIndex("TransactionId")
-                        .IsUnique()
-                        .HasDatabaseName("ux_disputes_open_per_transaction")
-                        .HasFilter("status NOT IN ('Withdrawn', 'Closed')");
-
                     b.HasIndex("CustomerId", "IdempotencyKey")
                         .IsUnique()
                         .HasDatabaseName("ux_disputes_idempotency_key")
                         .HasFilter("idempotency_key IS NOT NULL");
+
+                    b.HasIndex("CustomerId", "TransactionId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_disputes_open_per_client_transaction")
+                        .HasFilter("status NOT IN ('Withdrawn', 'Closed')");
 
                     b.HasIndex(new[] { "Priority", "SlaDueAt" }, "Queue")
                         .IsDescending(true, false)

@@ -46,6 +46,7 @@ services:
       # demo client; see docs/slo.md.
       RateLimits__ReadsPerMinute: ${GATEWAY_READS_PER_MINUTE:-300}
       RateLimits__ChangesPerMinute: ${GATEWAY_CHANGES_PER_MINUTE:-30}
+      RateLimits__LodgingsPerMinute: ${GATEWAY_LODGINGS_PER_MINUTE:-10}
     # The gateway only needs the API process to be running. It keeps serving the web app even while the API is down.
     depends_on:
       api:

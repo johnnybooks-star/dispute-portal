@@ -63,7 +63,7 @@ internal sealed class DisputeStore(DisputesDbContext db) : IDisputeStore
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
             {
                 SqlState: PostgresErrorCodes.UniqueViolation,
-                ConstraintName: "ux_disputes_open_per_transaction",
+                ConstraintName: "ux_disputes_open_per_client_transaction",
             })
         {
             // Two submissions raced and the other one won. Tell the client which dispute is already open.

@@ -9,14 +9,17 @@ public sealed class StatusEndpointTests(ApiFactory api) : IClassFixture<ApiFacto
     private readonly HttpClient _client = api.CreateClient();
 
     [Fact]
-    public async Task Status_reports_the_service_and_its_version()
+    public async Task Status_reports_the_service_but_never_the_build_it_runs()
     {
         var response = await GetAsync("/api/v1/status");
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         using var body = await ReadJsonAsync(response);
         body.RootElement.GetProperty("service").GetString().ShouldBe("disputes-api");
-        body.RootElement.GetProperty("version").GetString().ShouldNotBeNullOrWhiteSpace();
+        // Anyone can call it, so it must not say which commit is deployed: that helps match a deployment to known
+        // flaws. Operators read the version from the image labels and the telemetry instead.
+        body.RootElement.TryGetProperty("version", out _).ShouldBeFalse();
+        body.RootElement.GetRawText().ShouldNotContain(DisputePortal.BuildingBlocks.Hosting.AppVersion.Abbreviated);
         response.Headers.GetValues("api-supported-versions").ShouldContain("1.0");
     }
 

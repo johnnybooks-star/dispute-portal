@@ -5,7 +5,8 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace DisputePortal.Gateway;
 
 /// <summary>
-/// Limits how often one client can call the API: a small budget for changes, a larger one for reads. Every change
+/// Limits how often one client can call the API: the smallest budget for lodging a dispute, a small one for other
+/// changes, and a larger one for reads. Every change
 /// writes timeline and audit rows that are never deleted, so without a limit one client, or a bug in a client, could
 /// flood them. The web app's own files are not limited.
 /// </summary>
@@ -21,6 +22,7 @@ internal static class RateLimits
     {
         var changesPerMinute = configuration.GetValue("RateLimits:ChangesPerMinute", 30);
         var readsPerMinute = configuration.GetValue("RateLimits:ReadsPerMinute", 300);
+        var lodgingsPerMinute = configuration.GetValue("RateLimits:LodgingsPerMinute", 10);
         var customerId = configuration["DemoIdentity:CustomerId"];
 
         return services.AddRateLimiter(options =>
@@ -33,12 +35,26 @@ internal static class RateLimits
                     return RateLimitPartition.GetNoLimiter("web-app");
                 }
 
+                // RemoteIpAddress is the caller's address, or the address a trusted proxy reported (see
+                // TrustedProxies); a header the caller writes is never believed on its own.
                 var client = customerId ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
                 var isChange = !(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method));
-                var limit = isChange ? changesPerMinute : readsPerMinute;
+                var isLodging = HttpMethods.IsPost(http.Request.Method)
+                    && http.Request.Path.Equals("/api/v1/disputes", StringComparison.OrdinalIgnoreCase);
+                var (kind, limit) = isLodging ? ("lodge", lodgingsPerMinute)
+                    : isChange ? ("change", changesPerMinute)
+                    : ("read", readsPerMinute);
 
-                return RateLimitPartition.GetFixedWindowLimiter($"{(isChange ? "change" : "read")}:{client}", _ =>
-                    new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
+                // A sliding window in six ten-second segments: a fixed window would let a client spend a whole budget
+                // at the end of one minute and another at the start of the next.
+                return RateLimitPartition.GetSlidingWindowLimiter($"{kind}:{client}", _ =>
+                    new SlidingWindowRateLimiterOptions
+                    {
+                        PermitLimit = limit,
+                        Window = TimeSpan.FromMinutes(1),
+                        SegmentsPerWindow = 6,
+                        QueueLimit = 0,
+                    });
             });
 
             options.OnRejected = async (context, cancellationToken) =>

@@ -1,5 +1,5 @@
 import { api, type Transaction } from '../api.ts'
-import { Alert, Loading } from '../components/Common.tsx'
+import { LoadFailed, Loading } from '../components/Common.tsx'
 import styles from '../components/ui.module.css'
 import { day, money } from '../format.ts'
 import { href } from '../router.ts'
@@ -7,7 +7,7 @@ import { useLoad } from '../useLoad.ts'
 
 /** The client's recent transactions, each showing whether it can be disputed and, if not, why. */
 export function TransactionsPage() {
-  const { load } = useLoad(() => api.transactions().then((r) => r.data), 'transactions')
+  const { load, reload } = useLoad(() => api.transactions().then((r) => r.data), 'transactions')
 
   return (
     <section className={styles.stack} aria-labelledby="transactions-title">
@@ -17,7 +17,7 @@ export function TransactionsPage() {
       <p className={styles.muted}>Does something look wrong? Choose Dispute next to the transaction and we'll look into it.</p>
 
       {load.state === 'loading' && <Loading />}
-      {load.state === 'failed' && <Alert kind="error" title="We couldn't load your transactions">{load.message}</Alert>}
+      {load.state === 'failed' && <LoadFailed title="We couldn't load your transactions" message={load.message} onRetry={reload} />}
       {load.state === 'ready' && (
         <ul className={styles.list}>
           {load.data.map((t) => (

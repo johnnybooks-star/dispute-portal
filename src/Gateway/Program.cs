@@ -18,11 +18,16 @@ builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
     .RemoveUntrustedRequestHeaders()
     .AddCustomerIdentity(builder.Configuration);
+builder.Services.AddTrustedProxies(builder.Configuration);
 builder.Services.AddClientRateLimits(builder.Configuration);
 
 var app = builder.Build();
 
 app.UseServiceDefaults();
+if (TrustedProxies.AnyConfigured(app.Configuration))
+{
+    app.UseForwardedHeaders();
+}
 app.UseRateLimiter();
 app.UseWebAppStaticFiles();
 
