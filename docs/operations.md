@@ -8,10 +8,14 @@ The targets these runbooks protect, and how they are measured, are in [SLOs](slo
 
 ## Releasing
 
-1. CI builds and tests every pull request; `main` is released only when CI is green.
+1. CI builds and tests every pull request; `main` is released only when CI is green. The Images workflow then
+   publishes each service's image, scanned and signed, and lists the digests for the chart.
 2. The migrate job runs once per release, as the schema owner, before the new API starts
    ([ADR-0013](adr/0013-migrations-as-a-one-off-job.md)). In compose, the `migrate` service does this.
 3. The API instances start with their least-privilege login and report ready only once PostgreSQL answers.
+4. In Kubernetes with canaries on, the gateway and the API reach 25% of pods, then 50%, then all, about ten minutes
+   in all. Watch it with `kubectl argo rollouts get rollout dispute-portal-api --watch`. Don't pass `--wait` to Helm 4
+   with canaries on: it can't read a Rollout's status and times out on a healthy release.
 
 Every schema change after the first release is forward-only and must work with the previous API version as well as
 the new one (add a column, deploy, then use it; never rename or drop in the same release). That is what makes a
@@ -19,7 +23,12 @@ rollback safe.
 
 ## Rolling back
 
-Redeploy the previous images. Do not roll back the database: migrations have no `Down`, by design, because undoing
+With canaries on, a release whose pods don't become ready, or whose service fails more than 2% of requests, is
+aborted by Argo Rollouts and every pod stays on the version that was running; nothing to do but fix and release
+again. To stop a release by hand: `kubectl argo rollouts abort dispute-portal-api`. After an abort, the Rollout shows
+Degraded until a new release, or until `helm rollback` puts the previous version back.
+
+Otherwise, redeploy the previous images. Do not roll back the database: migrations have no `Down`, by design, because undoing
 the first one would delete the audit trail. Because every change is backwards compatible, the previous API runs on
 the newer schema. If a migration itself is wrong, fix it forward with a new migration.
 

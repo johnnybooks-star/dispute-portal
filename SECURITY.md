@@ -17,6 +17,22 @@ Reports are acknowledged within five working days.
 
 Only the latest commit on `main` is supported.
 
+## Verifying an image
+
+Every image published from `main` is signed keyless by the Images workflow, with a signed CycloneDX bill of materials
+and SLSA provenance (ADR-0031). To check one before running it:
+
+```bash
+image=ghcr.io/johnnybooks-star/dispute-portal-api@sha256:<digest>
+signer=https://github.com/johnnybooks-star/dispute-portal/.github/workflows/images.yml@refs/heads/main
+cosign verify --certificate-identity "$signer" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$image"
+cosign verify-attestation --type cyclonedx --certificate-identity "$signer" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com "$image"
+gh attestation verify "oci://$image" --repo johnnybooks-star/dispute-portal
+```
+
+A cluster enforces the same with `deploy/policies/require-signed-images.yaml`.
+
 ## Accepted risks
 
 A known vulnerability is accepted only with a reason, an owner and an expiry date of no more than 14 days. Each one is

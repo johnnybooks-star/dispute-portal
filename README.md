@@ -78,7 +78,9 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 | Platform | Helm chart: the four services, migrations as hooks, a daily partition job, autoscaling, disruption budgets, default-deny network policies, non-root read-only pods; installed on a throwaway kind cluster in CI and proven end to end ([chart](deploy/helm/dispute-portal/README.md), [ADR-0020](docs/adr/0020-kubernetes-with-helm.md)) | Built |
 | Platform | Terraform for AWS in Cape Town: VPC over three zones, EKS, RDS for PostgreSQL 18, MSK (Kafka 4.1, SCRAM over TLS), ECR, WAF, KMS and every credential written to Secrets Manager without entering state; outputs the chart's values; fmt, validate, tflint and Checkov in CI; the RDS bootstrap order proven against an empty PostgreSQL with no superuser ([infra/terraform](infra/terraform/README.md), [ADR-0021](docs/adr/0021-aws-with-terraform.md)) | Configured (validated in CI, not applied) |
 | Supporting documents | Clients add up to five documents (PDF, JPEG, PNG, 5 MB) to an open dispute and download them; staff open them on the case. The type is read from the bytes, a PDF that can run code is refused, ClamAV scans each one before it is kept, and it is stored write-once in S3 with Object Lock in compliance mode (SeaweedFS in compose and kind), served only if its SHA-256 still matches ([ADR-0030](docs/adr/0030-supporting-documents.md)) | Built |
-| Platform | Argo Rollouts canaries, ExternalSecret objects, ElastiCache for Valkey in Terraform | Designed |
+| Releases | The gateway and the API released as Argo Rollouts canaries (25%, then 50%) that abort by themselves, leaving every pod on the old version, if new pods aren't ready in time or the service's 5xx share passes 2%; the services' Secrets filled from AWS Secrets Manager by the External Secrets Operator; both run for real on kind in CI ([ADR-0031](docs/adr/0031-canaries-platform-secrets-and-signed-images.md)) | Built |
+| Supply chain | CodeQL data-flow analysis of C#, TypeScript and the workflows on every change, failing on high findings; images from main scanned, pushed by digest, signed keyless with cosign, with a signed bill of materials and SLSA provenance, verified in the pipeline; a Kyverno policy that admits only those images | Built |
+| Platform | ElastiCache for Valkey in Terraform | Designed |
 
 **Stack in use:** C# and .NET 10, ASP.NET Core minimal APIs, EF Core 10 with Npgsql, PostgreSQL 18, React 19 with
 TypeScript and Vite, YARP, Apache Kafka 4 (KRaft) with Confluent.Kafka, OpenTelemetry, Docker, Kubernetes with Helm,
@@ -307,6 +309,10 @@ Each control links to where it is implemented and how it is proven.
 | What shipped is on record: a CycloneDX bill of materials for every image, kept with each build for 90 days, so a vulnerability announced later can be checked without rebuilding | Trivy in the stack job of [CI](.github/workflows/ci.yml) | Each bill must list a package its service really uses (Npgsql, YARP, Confluent.Kafka), or the job fails; signing the images waits on a registry to push them to |
 | Packages come only from nuget.org; npm install scripts are disabled | [`nuget.config`](nuget.config), [`web/.npmrc`](web/.npmrc) | Restore in [CI](.github/workflows/ci.yml); `npm run verify:npm-settings` installs [a package with an install script](web/npm-fixtures/runs-install-script/package.json) and fails if it runs, and checks it does run without `.npmrc` |
 | Reproducible builds | SDK, analyser rules and Node.js pinned; CI's Python tools installed from hash-locked files ([`.github/requirements`](.github/requirements)) and Terraform checked against a hash pinned in the workflow; container images pinned by version and digest; central package versions; committed lock files | Locked-mode restore in [CI](.github/workflows/ci.yml); [`ImagePinTests`](tests/Architecture.Tests/ImagePinTests.cs) fails if an image or CI action loses its digest |
+| A bad release stops by itself at a quarter of the pods, and the version already running keeps serving | [Rollouts in the chart](deploy/helm/dispute-portal/templates/_helpers.tpl), [`rollouts.yaml`](deploy/helm/dispute-portal/templates/rollouts.yaml), the recording rule in [`slo-rules.yaml`](deploy/helm/dispute-portal/files/slo-rules.yaml) | [`kind-smoke.sh`](scripts/kind-smoke.sh) aborts a release whose pods never become ready while the client is served; [`slo-rules.test.yaml`](ops/monitoring/slo-rules.test.yaml) |
+| Credentials come from the platform's secret manager, never from a hand-made copy | [`external-secrets.yaml`](deploy/helm/dispute-portal/templates/external-secrets.yaml), Terraform's [`helm_values`](infra/terraform/modules/platform/outputs.tf) | [`kind-smoke.sh`](scripts/kind-smoke.sh) runs the External Secrets Operator; the Terraform test checks the wiring |
+| Data-flow analysis on every change, failing on high or critical findings | [`codeql.yml`](.github/workflows/codeql.yml), [`high-severity.py`](.github/codeql/high-severity.py) | CodeQL in CI; the gate tested on clean, high, suppressed and pack-defined findings |
+| Only images CI built and scanned can run: signed keyless by the release workflow, with a signed bill of materials and provenance | [`images.yml`](.github/workflows/images.yml), [`require-signed-images.yaml`](deploy/policies/require-signed-images.yaml) | The workflow verifies every signature and attestation it makes; the policy is checked against Kyverno's schema in CI |
 | No secrets in the repository | `.gitignore`, `.env.example` | gitleaks over full history in [CI](.github/workflows/ci.yml), binary verified by a pinned hash |
 | The project's standards hold in every change: time from `TimeProvider`, UUIDv7 IDs, money in whole cents, no SQL built from strings, no weak hashes or predictable randomness, no client text (descriptions, answers, merchants, amounts, card or contact details) in log templates; plus the public rule packs for C#, TypeScript, React, Dockerfiles, workflows, Kubernetes (the chart as rendered) and Terraform | [`.semgrep/dispute-portal.yaml`](.semgrep/dispute-portal.yaml) | Semgrep in [CI](.github/workflows/ci.yml), failing on any finding; each project rule has examples that must and must not match, tested first ([`.semgrep/dispute-portal.cs`](.semgrep/dispute-portal.cs)) |
 
@@ -327,13 +333,13 @@ storage" promise is checked on every kind of response and in the web app's code.
   accepted) shown to staff on the case.
 - **Staff.** Roles from sign-in instead of the demo persona picker; team leader views of the queue by SLA; bulk
   reassignment when someone is away.
-- **Platform.** The Helm chart is proven on kind, and the Terraform for AWS is validated in CI. Next are a first apply
-  in a sandbox account, Argo Rollouts canaries that roll back on error rate, and rotation functions for the
-  credentials. Nothing is deployed to a cloud, deliberately: no cloud spend for an assessment.
+- **Platform.** The Helm chart is proven on kind, canaries and secrets from the platform included, and the Terraform
+  for AWS is validated in CI. Next are a first apply in a sandbox account, canaries judged by their own error rate
+  with a service mesh, and rotation functions for the credentials. Nothing is deployed to a cloud, deliberately: no
+  cloud spend for an assessment.
 - **Open review findings** are tracked, not hidden: the audit table still needs a retention path, which is in the
   [threat model](docs/threat-model.md)'s residual risks with what closes it. CI runs Semgrep, with the project's own
-  rules; CodeQL's data-flow analysis waits on the repository's visibility (GitHub offers it free for public
-  repositories). There are no accepted image vulnerabilities; the last one was closed when a patched runtime image
+  rules, and CodeQL's data-flow analysis. There are no accepted image vulnerabilities; the last one was closed when a patched runtime image
   was published ([SECURITY.md](SECURITY.md#accepted-risks)).
 
 ## Decisions and further reading

@@ -2,7 +2,7 @@
 # for the bank's messaging gateway, and SeaweedFS standing in for the S3 evidence bucket. Same images, pinned by digest (the simulator is built from this checkout), and
 # the same database set-up script as docker compose. Hardened like the chart's own pods: no root, no privilege
 # escalation, no capabilities, the runtime's default seccomp profile, and a read-only root file system wherever the
-# image allows one.
+# image allows one. Their credentials are in the Secret kind-fixtures, which kind-smoke.sh makes before they start.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -30,15 +30,15 @@ spec:
             - { name: POSTGRES_USER, value: disputes }
             - { name: POSTGRES_DB, value: disputes }
             - name: POSTGRES_PASSWORD
-              valueFrom: { secretKeyRef: { name: dispute-portal-secrets, key: owner-password } }
+              valueFrom: { secretKeyRef: { name: kind-fixtures, key: owner-password } }
             - name: DISPUTES_APP_PASSWORD
-              valueFrom: { secretKeyRef: { name: dispute-portal-secrets, key: api-password } }
+              valueFrom: { secretKeyRef: { name: kind-fixtures, key: api-password } }
             - name: DISPUTES_WORKER_PASSWORD
-              valueFrom: { secretKeyRef: { name: dispute-portal-secrets, key: worker-password } }
+              valueFrom: { secretKeyRef: { name: kind-fixtures, key: worker-password } }
             - name: NOTIFICATIONS_PASSWORD
-              valueFrom: { secretKeyRef: { name: dispute-portal-secrets, key: notifications-password } }
+              valueFrom: { secretKeyRef: { name: kind-fixtures, key: notifications-password } }
             - name: MAINTENANCE_PASSWORD
-              valueFrom: { secretKeyRef: { name: dispute-portal-secrets, key: maintenance-password } }
+              valueFrom: { secretKeyRef: { name: kind-fixtures, key: maintenance-password } }
           ports:
             - { name: postgres, containerPort: 5432 }
           readinessProbe:
@@ -199,7 +199,7 @@ spec:
           env:
             - name: Messaging__ApiKey
               valueFrom:
-                secretKeyRef: { name: dispute-portal-secrets, key: messaging-provider-key }
+                secretKeyRef: { name: kind-fixtures, key: messaging-provider-key }
           ports:
             - { name: messaging, containerPort: 8082 }
             - { name: management, containerPort: 8081 }

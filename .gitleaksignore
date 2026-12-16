@@ -1,0 +1,5 @@
+# Findings gitleaks reports that are not secrets, by fingerprint (commit:file:rule:line). Each says why.
+#
+# The SHA-256 of the External Secrets Operator's Helm chart, which kind-smoke.sh checks the download against. Its
+# variable was named external_secrets_sha256, which reads as a key; it was renamed in the next commit.
+4a023f48aff093c452b27aa6d3b8c33a887744fd:scripts/kind-smoke.sh:generic-api-key:57

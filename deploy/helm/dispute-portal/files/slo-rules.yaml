@@ -207,6 +207,16 @@ groups:
           summary: "Lodging a dispute is slow: the error budget is burning 6 times too fast"
           description: "Objective: 95% of lodgings answered within 500 ms. At this rate the month's budget is gone in about five days. See docs/slo.md."
 
+  # What Argo Rollouts judges a canary of the gateway or the API by (templates/rollouts.yaml): each service's share of
+  # requests failing with a 5xx, over a window short enough to stop a bad release at its first step.
+  - name: dispute-portal-releases
+    rules:
+      - record: release:requests_failing:ratio_rate2m
+        expr: |
+          sum by (job) (rate(http_server_request_duration_seconds_count{job=~"gateway|disputes-api", http_response_status_code=~"5.."}[2m]))
+          /
+          sum by (job) (rate(http_server_request_duration_seconds_count{job=~"gateway|disputes-api"}[2m]))
+
   - name: dispute-portal-events
     rules:
       # Thresholds from docs/operations.md, which says what each one usually means and what to do.

@@ -331,13 +331,19 @@ jobs:
           curl --silent --get "$prometheus/label/__name__/values" | jq -r '.data[]' | grep -E '^(http_server|outbox|notifications|slo:)' >&2
           exit 1
 
-      # Resilience on the real stack: core banking fails every call. The transaction list must answer 503 with
-      # Retry-After well within the API's total timeout, the client's disputes must keep loading, and once core banking
-      # is back the list must recover by itself (after the circuit breaker's pause) with no restart.
+      # Resilience on the real stack: core banking fails every call. The transaction list is cached for a minute
+      # (ADR-0028), so it may still answer from the cache at first, which is right. Once that has expired it must
+      # answer 503 with Retry-After well within the API's total timeout, the client's disputes must keep loading,
+      # and once core banking is back the list must recover by itself (after the circuit breaker's pause) with no
+      # restart.
       - name: A core banking outage degrades the transaction list, not the disputes
         run: |
           CHAOS_FAILURE_RATE=1 docker compose up --detach --wait --no-deps --force-recreate bank-simulator
-          status=$(curl --silent --output /dev/null --dump-header headers.txt --write-out '%{http_code} %{time_total}' http://localhost:8080/api/v1/transactions)
+          for attempt in $(seq 1 30); do
+            status=$(curl --silent --output /dev/null --dump-header headers.txt --write-out '%{http_code} %{time_total}' http://localhost:8080/api/v1/transactions)
+            [ "${status%% *}" = 503 ] && break
+            sleep 3
+          done
           echo "Transactions during the outage: $status"
           test "${status%% *}" = 503
           awk -v t="${status##* }" 'BEGIN { exit !(t < 5) }' || { echo "The outage took too long to report" >&2; exit 1; }
@@ -355,8 +361,6 @@ jobs:
           echo "Transactions did not recover after core banking came back" >&2
           exit 1
 
-      # The messaging gateway goes down while a dispute is lodged. The dispute is saved and answered as usual; its
-      # messages wait in the outbox with the failure recorded, and are sent once the gateway is back (ADR-0029).
       # A client adds a supporting document to the dispute lodged above (ADR-0030). It goes through the gateway's one
       # route for files, is scanned by ClamAV and kept in SeaweedFS's locked bucket, and downloads byte for byte.
       - name: A client's document is scanned, kept write-once and downloads unchanged
@@ -389,6 +393,8 @@ jobs:
             | docker compose exec -T clamav clamdscan --no-summary --stream - | grep FOUND
           echo "The document was scanned clean, kept in the locked bucket and downloaded unchanged; EICAR was found."
 
+      # The messaging gateway goes down while a dispute is lodged. The dispute is saved and answered as usual; its
+      # messages wait in the outbox with the failure recorded, and are sent once the gateway is back (ADR-0029).
       - name: A messaging outage delays the client's messages, and loses none
         run: |
           query() { docker compose exec -T postgres psql -U "${POSTGRES_USER:-disputes}" -d "${POSTGRES_DB:-disputes}" -tAc "$1"; }
@@ -517,7 +523,7 @@ jobs:
           helm version
 
       # kubeconform checks every rendered object against the Kubernetes schema; the CRD catalogue covers the KEDA
-      # ScaledObject and the Gateway API route. Installed from its Go module, which the checksum database verifies.
+      # ScaledObject, the Gateway API route, the Argo Rollouts canaries and analysis, and the External Secrets objects. Installed from its Go module, which the checksum database verifies.
       - name: Lint and validate the chart
         run: |
           go install github.com/yannh/kubeconform/cmd/kubeconform@v0.7.0
@@ -538,6 +544,11 @@ jobs:
             | "$kubeconform" -strict -summary -kubernetes-version 1.33.0 \
                 -schema-location default \
                 -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+          # The cluster's admission policy that admits only images signed by the Images workflow.
+          echo "--- deploy/policies"
+          "$kubeconform" -strict -summary -kubernetes-version 1.33.0 \
+              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+              deploy/policies
           # The chart refuses unsafe combinations. Each case must fail with its own message, so a case cannot pass
           # because something else failed first.
           refuses() {
@@ -569,6 +580,12 @@ jobs:
           refuses "messaging.address is required" --set messaging.address=
           refuses "messaging.address must use https outside demo mode" --set messaging.address=http://messaging:80
           refuses "demo.enabled and signIn.authority cannot be combined" --set demo.enabled=true --set gateway.httpRoute.enabled=false
+          refuses "rollouts.analysis.enabled is required outside demo mode" --set rollouts.analysis.enabled=false
+          refuses "rollouts.analysis.prometheusAddress is required" --set rollouts.analysis.prometheusAddress=
+          refuses "rollouts.analysis.prometheusAddress must use https outside demo mode" --set rollouts.analysis.prometheusAddress=http://prometheus:9090
+          refuses "rollouts.analysis reads the recording rules" --set monitoring.prometheusRule.enabled=false
+          refuses "externalSecrets.applicationKey is required" --set externalSecrets.applicationKey=
+          refuses "secrets.ownerSecret is required with externalSecrets.ownerKey" --set secrets.ownerSecret=
 
       - name: Install on kind and prove it end to end
         run: scripts/kind-smoke.sh

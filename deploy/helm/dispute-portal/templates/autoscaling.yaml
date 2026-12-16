@@ -11,8 +11,13 @@ metadata:
     {{- include "dispute-portal.labels" (dict "root" $ "component" $component) | nindent 4 }}
 spec:
   scaleTargetRef:
+    {{- if include "dispute-portal.isCanary" (dict "root" $ "component" $component) }}
+    apiVersion: argoproj.io/v1alpha1
+    kind: Rollout
+    {{- else }}
     apiVersion: apps/v1
     kind: Deployment
+    {{- end }}
     name: {{ include "dispute-portal.fullname" $ }}-{{ $component }}
   minReplicas: {{ $values.replicas }}
   maxReplicas: {{ $values.autoscaling.maxReplicas }}

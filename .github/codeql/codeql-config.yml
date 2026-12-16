@@ -1,0 +1,12 @@
+# What CodeQL analyses. The shipped code only: tests use made-up credentials and hostile inputs on purpose, and would
+# bury real findings. For C#, which CodeQL watches being compiled, the workflow builds src/ only to the same effect.
+# The query suite (security-extended) is set in the workflow.
+name: Dispute Portal
+paths:
+  - src
+  - web/src
+  - .github/workflows
+paths-ignore:
+  - "**/bin/**"
+  - "**/obj/**"
+  - "**/node_modules/**"

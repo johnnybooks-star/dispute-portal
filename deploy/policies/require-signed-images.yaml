@@ -1,0 +1,47 @@
+# A Kyverno admission policy for the cluster: a pod may run the Dispute Portal's images only if they were signed by
+# the Images workflow on main of this repository (.github/workflows/images.yml), carry a bill of materials signed by
+# it too, and are named by digest. Anything else is refused before it starts, including an image pushed by someone
+# holding registry credentials, because they can't sign as that workflow.
+#
+# It belongs to the platform, not the chart: it is cluster-wide and needs Kyverno installed. If the bank copies the
+# images to its own registry (ECR), `cosign copy` takes the signatures and attestations along; add that registry to
+# imageReferences. CI checks this file against Kyverno's schema.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: dispute-portal-signed-images
+  annotations:
+    policies.kyverno.io/title: Dispute Portal images are signed by their release workflow
+    policies.kyverno.io/severity: high
+spec:
+  webhookTimeoutSeconds: 30
+  rules:
+    - name: signed-by-the-images-workflow
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      verifyImages:
+        - imageReferences:
+            - "ghcr.io/johnnybooks-star/dispute-portal-*"
+          failureAction: Enforce
+          # A tag can be moved to another image after it was checked; a digest can't.
+          verifyDigest: true
+          mutateDigest: false
+          required: true
+          attestors:
+            - entries:
+                - keyless:
+                    subject: "https://github.com/johnnybooks-star/dispute-portal/.github/workflows/images.yml@refs/heads/main"
+                    issuer: "https://token.actions.githubusercontent.com"
+                    rekor:
+                      url: https://rekor.sigstore.dev
+          attestations:
+            - type: https://cyclonedx.org/bom
+              attestors:
+                - entries:
+                    - keyless:
+                        subject: "https://github.com/johnnybooks-star/dispute-portal/.github/workflows/images.yml@refs/heads/main"
+                        issuer: "https://token.actions.githubusercontent.com"
+                        rekor:
+                          url: https://rekor.sigstore.dev

@@ -34,6 +34,30 @@ Refuses combinations that would be unsafe to deploy. Renders nothing.
 {{- if and (not .Values.demo.enabled) .Values.evidence.serviceUrl (not (hasPrefix "https://" .Values.evidence.serviceUrl)) }}
 {{- fail "evidence.serviceUrl must use https outside demo mode: documents carry clients' personal information" }}
 {{- end }}
+{{- with .Values.rollouts }}
+{{- if .enabled }}
+{{- if and (not $.Values.demo.enabled) (not .analysis.enabled) }}
+{{- fail "rollouts.analysis.enabled is required outside demo mode: without it a canary only proves the new pods start" }}
+{{- end }}
+{{- if and .analysis.enabled (not .analysis.prometheusAddress) }}
+{{- fail "rollouts.analysis.prometheusAddress is required: the canary is judged by the service's error rate there" }}
+{{- end }}
+{{- if and .analysis.enabled .analysis.prometheusAddress (not (hasPrefix "https://" .analysis.prometheusAddress)) (not $.Values.demo.enabled) }}
+{{- fail "rollouts.analysis.prometheusAddress must use https outside demo mode" }}
+{{- end }}
+{{- if and .analysis.enabled (not $.Values.monitoring.prometheusRule.enabled) }}
+{{- fail "rollouts.analysis reads the recording rules: monitoring.prometheusRule.enabled is required" }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- with .Values.externalSecrets }}
+{{- if and .enabled (not .applicationKey) }}
+{{- fail "externalSecrets.applicationKey is required: it names the secret that fills secrets.existingSecret" }}
+{{- end }}
+{{- if and .enabled .ownerKey (not $.Values.secrets.ownerSecret) }}
+{{- fail "secrets.ownerSecret is required with externalSecrets.ownerKey: it names the Secret the owner's password goes to" }}
+{{- end }}
+{{- end }}
 {{- if not .Values.messaging.address }}
 {{- fail "messaging.address is required: the notifications service sends the client's messages through it" }}
 {{- end }}

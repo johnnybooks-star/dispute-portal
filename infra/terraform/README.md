@@ -31,8 +31,8 @@ standby; development has one NAT gateway, no standby and shorter backups. Every 
 - **ElastiCache for Valkey, CloudFront, a read replica.** The chart already takes Valkey's address (ADR-0028); the
   ElastiCache resource comes next. The others come with the feature that needs them.
 - **ClamAV in AWS.** The bank's security team runs the scanner; the API takes its address (`malware_scanner_address`).
-- **What runs inside the cluster:** the AWS Load Balancer Controller, the External Secrets Operator, KEDA, a node
-  autoscaler and the OpenTelemetry collector. They are the platform's, installed with their own charts. This code
+- **What runs inside the cluster:** the AWS Load Balancer Controller, the External Secrets Operator, Argo Rollouts,
+  Kyverno, KEDA, a node autoscaler and the OpenTelemetry collector. They are the platform's, installed with their own charts. This code
   gives AWS access to two of them only: the External Secrets Operator (the two application secrets and nothing else)
   and the one-off bootstrap pod. The load balancer controller and the node autoscaler need Pod Identity roles of
   their own, with the policies their projects publish, before they can work.
@@ -135,8 +135,9 @@ remove `AmazonMSK_<name>_admin` from the SCRAM association until it is needed ag
 everything.
 
 **5. The cluster's platform pieces:** the AWS Load Balancer Controller (with the web ACL from the output
-`web_acl_arn`), the External Secrets Operator (two ExternalSecrets: `dispute-portal` from the application secret and
-`dispute-portal-owner` from the owner secret), KEDA, a node autoscaler and the OpenTelemetry collector. Also a
+`web_acl_arn`), the External Secrets Operator (the chart makes the ExternalSecrets, from `helm_values`), Argo Rollouts
+and a Prometheus that loads the chart's rules (for the canaries), Kyverno with
+`deploy/policies/require-signed-images.yaml`, KEDA, a node autoscaler and the OpenTelemetry collector. Also a
 ConfigMap `rds-ca-bundle` with the Cape Town RDS CA bundle under `ca.pem`.
 
 **6. The chart:**

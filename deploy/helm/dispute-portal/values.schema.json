@@ -38,15 +38,32 @@
         },
         "staff": {
           "type": "object",
-          "propertyNames": { "pattern": "^[a-z]{1,20}$" },
+          "propertyNames": {
+            "pattern": "^[a-z]{1,20}$"
+          },
           "additionalProperties": {
             "type": "object",
             "properties": {
-              "id": { "type": "string", "format": "uuid" },
-              "role": { "enum": ["Agent", "Supervisor"] },
-              "name": { "type": "string", "pattern": "^[A-Za-z][A-Za-z' -]{0,29}$" }
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "role": {
+                "enum": [
+                  "Agent",
+                  "Supervisor"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z' -]{0,29}$"
+              }
             },
-            "required": ["id", "role", "name"],
+            "required": [
+              "id",
+              "role",
+              "name"
+            ],
             "additionalProperties": false
           }
         }
@@ -492,50 +509,161 @@
     "evidence": {
       "type": "object",
       "properties": {
-        "bucket": { "type": "string" },
-        "region": { "type": "string" },
-        "retentionDays": { "type": "integer", "minimum": 1 },
-        "serviceUrl": { "type": "string" },
-        "accessKey": { "type": "string" },
-        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-        "clamAv": { "type": "string" },
-        "clamAvPort": { "type": "integer", "minimum": 1, "maximum": 65535 }
+        "bucket": {
+          "type": "string"
+        },
+        "region": {
+          "type": "string"
+        },
+        "retentionDays": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "serviceUrl": {
+          "type": "string"
+        },
+        "accessKey": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "clamAv": {
+          "type": "string"
+        },
+        "clamAvPort": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
       },
       "additionalProperties": false
     },
     "messaging": {
       "type": "object",
       "properties": {
-        "address": { "type": "string" },
-        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+        "address": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
       },
       "additionalProperties": false
     },
     "valkey": {
       "type": "object",
       "properties": {
-        "address": { "type": "string" },
-        "tls": { "type": "boolean" },
-        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+        "address": {
+          "type": "string"
+        },
+        "tls": {
+          "type": "boolean"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
       },
       "additionalProperties": false
     },
     "coreBanking": {
       "type": "object",
       "properties": {
-        "address": { "type": "string" },
-        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+        "address": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
       },
       "additionalProperties": false
     },
     "signIn": {
       "type": "object",
       "properties": {
-        "authority": { "type": "string" },
-        "clientId": { "type": "string" },
+        "authority": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
         "dataProtection": {
           "type": "object",
-          "properties": { "existingClaim": { "type": "string" } },
+          "properties": {
+            "existingClaim": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "externalSecrets": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "refreshInterval": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h)$"
+        },
+        "provider": {
+          "type": "object",
+          "minProperties": 1
+        },
+        "applicationKey": {
+          "type": "string"
+        },
+        "ownerKey": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "rollouts": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "progressDeadlineSeconds": {
+          "type": "integer",
+          "minimum": 60
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "minProperties": 1,
+            "maxProperties": 1
+          }
+        },
+        "analysis": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "prometheusAddress": {
+              "type": "string"
+            },
+            "maxErrorRatio": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 0.5
+            }
+          },
           "additionalProperties": false
         }
       },
@@ -547,16 +675,30 @@
         "prometheusRule": {
           "type": "object",
           "properties": {
-            "enabled": { "type": "boolean" },
-            "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+            "enabled": {
+              "type": "boolean"
+            },
+            "labels": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
           },
           "additionalProperties": false
         },
         "dashboard": {
           "type": "object",
           "properties": {
-            "enabled": { "type": "boolean" },
-            "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+            "enabled": {
+              "type": "boolean"
+            },
+            "labels": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
           },
           "additionalProperties": false
         }

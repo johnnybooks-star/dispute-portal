@@ -50,3 +50,25 @@ networkPolicy:
     - podSelector:
         matchLabels:
           app: seaweedfs
+
+# The secrets arrive the way they do in AWS, through the External Secrets Operator, which kind-smoke.sh installs. Its
+# fake provider stands in for Secrets Manager (null removes the chart's default AWS provider); the script fills it with
+# the generated secret, a JSON map shaped as Terraform writes it.
+externalSecrets:
+  enabled: true
+  applicationKey: dispute-portal/application
+  provider:
+    aws: null
+    fake:
+      data: []
+
+# Canary releases with Argo Rollouts, which kind-smoke.sh installs. kind has no Prometheus, so the canary is judged by
+# its pods becoming ready in time (allowed in demo mode only), and the steps are short.
+rollouts:
+  enabled: true
+  progressDeadlineSeconds: 60
+  steps:
+    - setWeight: 50
+    - pause: { duration: 10s }
+  analysis:
+    enabled: false

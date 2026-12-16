@@ -1,0 +1,116 @@
+# Publishes the four production images from main and proves who built them:
+#   1. build each service's image from this commit;
+#   2. scan it with Trivy, with the same rules as ci.yml, before it leaves the runner: only a scanned image is pushed;
+#   3. push it to GitHub Container Registry, and from then on refer to it by digest only;
+#   4. sign it with Sigstore cosign, keyless: the signature is bound to this workflow's identity on this repository,
+#      through GitHub's OIDC token, so there is no signing key to store, leak or rotate;
+#   5. attach its CycloneDX bill of materials as a signed attestation, and SLSA build provenance;
+#   6. verify all three as a cluster would, so a signature that doesn't check out fails here and not in production.
+# The digests are listed in the run's summary for the chart's <service>.image.digest values.
+#
+# Pull requests don't publish: ci.yml builds and scans the same images there. Actions are pinned to a full commit SHA.
+
+name: Images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One publish at a time per branch; a newer commit's run waits rather than cancelling one that may be half-signed.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # Pushing to GitHub Container Registry, and the signatures and attestations stored beside the image.
+      packages: write
+      # The OIDC token cosign and the provenance action sign with.
+      id-token: write
+      # Recording the build provenance with GitHub.
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api, gateway, worker, notifications]
+    env:
+      SERVICE: ${{ matrix.service }}
+      # Who may have signed: this workflow, on this repository, at this ref. Anything else fails verification.
+      SIGNER: https://github.com/${{ github.repository }}/.github/workflows/images.yml@${{ github.ref }}
+      ISSUER: https://token.actions.githubusercontent.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build
+        run: |
+          repository="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dispute-portal-$SERVICE"
+          echo "REPOSITORY=$repository" >> "$GITHUB_ENV"
+          docker build --target "$SERVICE" --build-arg SOURCE_REVISION="$GITHUB_SHA" --tag "$repository:sha-$GITHUB_SHA" .
+
+      - name: Scan before publishing
+        run: |
+          docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock \
+            --volume "$PWD/.trivyignore.yaml:/trivyignore.yaml:ro" \
+            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --ignorefile /trivyignore.yaml --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 --no-progress \
+            "$REPOSITORY:sha-$GITHUB_SHA"
+
+      # The tag is for people browsing the registry; everything after this uses the digest the registry returned.
+      - name: Push
+        run: |
+          docker push --quiet "$REPOSITORY:sha-$GITHUB_SHA"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$REPOSITORY:sha-$GITHUB_SHA" | cut -d@ -f2)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No digest for the pushed image: $digest" >&2; exit 1; }
+          echo "DIGEST=$digest" >> "$GITHUB_ENV"
+
+      - name: Bill of materials
+        run: |
+          docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock --volume "$PWD:/out" \
+            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --format cyclonedx --output /out/sbom.cdx.json --no-progress "$REPOSITORY:sha-$GITHUB_SHA"
+          jq -e '.components | length > 0' sbom.cdx.json > /dev/null
+
+      - name: Sign and attest
+        run: |
+          cosign sign --yes "$REPOSITORY@$DIGEST"
+          cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$REPOSITORY@$DIGEST"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REPOSITORY }}
+          subject-digest: ${{ env.DIGEST }}
+          push-to-registry: true
+
+      # As a cluster's admission policy would check (deploy/policies/require-signed-images.yaml): signed by this
+      # workflow, with a bill of materials signed by it too, and provenance from this repository.
+      - name: Verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cosign verify --certificate-identity "$SIGNER" --certificate-oidc-issuer "$ISSUER" "$REPOSITORY@$DIGEST" > /dev/null
+          cosign verify-attestation --type cyclonedx --certificate-identity "$SIGNER" --certificate-oidc-issuer "$ISSUER" \
+            "$REPOSITORY@$DIGEST" > /dev/null
+          gh attestation verify "oci://$REPOSITORY@$DIGEST" --repo "$GITHUB_REPOSITORY" > /dev/null
+          echo "| $SERVICE | \`$DIGEST\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "$SERVICE $REPOSITORY@$DIGEST: signature, bill of materials and provenance verified"

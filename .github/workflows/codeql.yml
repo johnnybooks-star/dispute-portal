@@ -1,0 +1,81 @@
+# Data-flow analysis with CodeQL for the C# services, the React app and these workflows. Semgrep (ci.yml) matches
+# patterns within a file; CodeQL follows a value from where it enters, such as an HTTP request, to where it is used,
+# such as a query or a log, across methods and files. Free for public repositories.
+#
+# Results go to the repository's code scanning alerts, and the job fails on any high or critical finding, so the rule
+# holds without depending on repository settings. Actions are pinned to a full commit SHA, as in ci.yml.
+
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Weekly, so new queries run against code nobody has changed.
+  schedule:
+    - cron: "41 3 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  analyse:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # Uploading results to code scanning.
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Built by hand so CodeQL sees exactly the shipped projects compile.
+          - language: csharp
+            build-mode: manual
+          - language: javascript-typescript
+            build-mode: none
+          - language: actions
+            build-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: matrix.language == 'csharp'
+        with:
+          global-json-file: global.json
+
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          config-file: .github/codeql/codeql-config.yml
+          queries: security-extended
+
+      # Every project under src/, and nothing under tests/.
+      - name: Build the services
+        if: matrix.language == 'csharp'
+        run: |
+          find src -name '*.csproj' -print0 | sort -z | while IFS= read -r -d '' project; do
+            dotnet build "$project" --configuration Release
+          done
+
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+          output: sarif
+
+      - name: No high or critical findings
+        run: python3 .github/codeql/high-severity.py sarif
