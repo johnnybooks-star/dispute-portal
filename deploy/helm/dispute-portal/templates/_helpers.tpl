@@ -186,15 +186,37 @@ tolerations:
 {{- end -}}
 
 {{/*
+Whether a component is released as an Argo Rollouts canary: the gateway and the API, which take requests and so can
+be judged by their error rate, when rollouts.enabled. The worker and notifications always roll as Deployments.
+*/}}
+{{- define "dispute-portal.isCanary" -}}
+{{- if and .root.Values.rollouts.enabled (has .component (list "gateway" "api")) }}true{{ end }}
+{{- end -}}
+
+{{/*
+The name each service reports its telemetry under, which becomes the job label in Prometheus.
+*/}}
+{{- define "dispute-portal.telemetryName" -}}
+{{- if eq . "api" }}disputes-api{{ else }}{{ . }}{{ end }}
+{{- end -}}
+
+{{/*
 A long-running service. Pass a dict with "root", "component", "ports" (a list of name and port), "env" (rendered YAML)
 and "drain" (true for services behind a Kubernetes Service, which need a moment to leave its endpoints before stopping).
+The gateway and the API become a Rollout with the same pod template when rollouts are on.
 */}}
 {{- define "dispute-portal.deployment" -}}
 {{- $root := .root -}}
 {{- $values := index $root.Values .component -}}
 {{- $context := dict "root" $root "component" .component -}}
+{{- $canary := include "dispute-portal.isCanary" $context -}}
+{{- if $canary }}
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+{{- else }}
 apiVersion: apps/v1
 kind: Deployment
+{{- end }}
 metadata:
   name: {{ include "dispute-portal.fullname" $root }}-{{ .component }}
   labels:
@@ -207,11 +229,15 @@ spec:
   selector:
     matchLabels:
       {{- include "dispute-portal.selectorLabels" $context | nindent 6 }}
+  {{- if $canary }}
+  {{- include "dispute-portal.canaryStrategy" $context | nindent 2 }}
+  {{- else }}
   strategy:
     type: RollingUpdate
     rollingUpdate:
       maxSurge: 25%
       maxUnavailable: 0
+  {{- end }}
   template:
     metadata:
       labels:
@@ -265,4 +291,33 @@ spec:
           persistentVolumeClaim:
             claimName: {{ $root.Values.signIn.dataProtection.existingClaim }}
         {{- end }}
+{{- end -}}
+
+
+{{/*
+The canary for the gateway or the API. A share of the pods runs the new version while the old one keeps the rest;
+without a service mesh the share is by pod count. If new pods don't become ready within the deadline, or the error
+analysis fails, Argo Rollouts aborts and every pod stays on the version that was already running.
+*/}}
+{{- define "dispute-portal.canaryStrategy" -}}
+{{- $rollouts := .root.Values.rollouts -}}
+progressDeadlineSeconds: {{ $rollouts.progressDeadlineSeconds }}
+progressDeadlineAbort: true
+strategy:
+  canary:
+    # Never fewer ready pods than asked for: the canary's pods are added, then the old ones removed.
+    maxSurge: 25%
+    maxUnavailable: 0
+    {{- if $rollouts.analysis.enabled }}
+    analysis:
+      templates:
+        - templateName: {{ include "dispute-portal.fullname" .root }}-error-ratio
+      args:
+        - name: service
+          value: {{ include "dispute-portal.telemetryName" .component }}
+      # From the first step, so a bad version is caught while it has the smallest share.
+      startingStep: 0
+    {{- end }}
+    steps:
+      {{- toYaml $rollouts.steps | nindent 6 }}
 {{- end -}}

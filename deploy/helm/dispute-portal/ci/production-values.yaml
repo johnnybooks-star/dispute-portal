@@ -96,3 +96,19 @@ serviceAccount:
 
 nodeSelector:
   kubernetes.io/os: linux
+
+# The secrets from AWS Secrets Manager, as Terraform's secrets module writes them.
+externalSecrets:
+  enabled: true
+  applicationKey: dispute-portal-prod/application
+  ownerKey: dispute-portal-prod/owner
+
+# Canary releases judged by the platform's Prometheus, which loads the chart's rules.
+rollouts:
+  enabled: true
+  analysis:
+    prometheusAddress: https://prometheus.monitoring.example.co.za
+
+monitoring:
+  prometheusRule:
+    enabled: true

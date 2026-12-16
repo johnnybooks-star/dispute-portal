@@ -218,3 +218,25 @@ tests:
       exp_annotations:
         summary: A client message was refused by the messaging gateway, or expired unsent
         description: A client was not told about a change. The notifications log says which message and why. See docs/operations.md.
+# A canary of the API that fails a fifth of its requests shows as a fifth of the API's requests failing; the gateway's
+# own ratio is kept apart, so one service's bad release never blocks the other's.
+- interval: 1m
+  input_series:
+  - series: http_server_request_duration_seconds_count{job="disputes-api", http_route="/api/v{version:apiVersion}/disputes", http_request_method="GET", http_response_status_code="200"}
+    values: 0+80x10
+  - series: http_server_request_duration_seconds_count{job="disputes-api", http_route="/api/v{version:apiVersion}/disputes", http_request_method="GET", http_response_status_code="500"}
+    values: 0+20x10
+  - series: http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", http_response_status_code="200"}
+    values: 0+100x10
+  promql_expr_test:
+  - expr: release:requests_failing:ratio_rate2m
+    eval_time: 5m
+    exp_samples:
+    - labels: 'release:requests_failing:ratio_rate2m{job="disputes-api"}'
+      value: 0.2
+  # The gateway has no 5xx series at all, so it has no ratio; the analysis reads that as nothing failing.
+  - expr: sum(release:requests_failing:ratio_rate2m{job="gateway"}) or vector(0)
+    eval_time: 5m
+    exp_samples:
+    - labels: '{}'
+      value: 0

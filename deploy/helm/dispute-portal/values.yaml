@@ -252,6 +252,48 @@ signIn:
 
 # Alerting and the dashboard for the service level objectives (docs/slo.md). Both read files/, as the compose stack
 # does. Turn them on where the cluster runs the Prometheus Operator and a Grafana that loads labelled ConfigMaps.
+# The Secrets above, filled by the External Secrets Operator instead of created by hand (it must be installed). The
+# chart makes a SecretStore in its namespace and an ExternalSecret for each Secret, as hooks before the migrations,
+# which need the owner's password. Each AWS secret is a JSON map whose keys are the names in secrets.keys, as
+# Terraform's secrets module writes them. Changed values reach running pods only when they restart.
+externalSecrets:
+  enabled: false
+  refreshInterval: 1h
+  # The SecretStore's provider, as the operator's SecretStore spec.provider. In AWS the operator signs in with its own
+  # Pod Identity role (Terraform's eks module), so there are no credentials here.
+  provider:
+    aws:
+      service: SecretsManager
+      region: af-south-1
+  # The Secrets Manager secret that fills secrets.existingSecret, for example dispute-portal-prod/application.
+  applicationKey: ""
+  # The one that fills secrets.ownerSecret, for example dispute-portal-prod/owner. Empty: the owner's password comes
+  # from the application secret.
+  ownerKey: ""
+
+# Canary releases of the gateway and the API with Argo Rollouts (it must be installed): they become Rollouts, a share
+# of pods runs the new version first, and the release stops by itself, with every pod left on the old version, if the
+# new pods don't become ready by the deadline or the service's 5xx share passes the limit. The worker and
+# notifications keep rolling as Deployments: they take no requests to judge them by.
+rollouts:
+  enabled: false
+  # How long the new pods have to become ready before the release is aborted.
+  progressDeadlineSeconds: 600
+  # Argo Rollouts canary steps. Without a mesh the weight is a share of pods, rounded up.
+  steps:
+    - setWeight: 25
+    - pause: { duration: 5m }
+    - setWeight: 50
+    - pause: { duration: 5m }
+  analysis:
+    # Required outside demo mode. Reads the recording rule release:requests_failing:ratio_rate2m, so the rules must
+    # be loaded (monitoring.prometheusRule.enabled).
+    enabled: true
+    prometheusAddress: ""
+    # The share of the service's requests that may fail with a 5xx while the canary runs. The objective is 0.1%; 2%
+    # leaves room for a blip in the old pods, and a canary that fails most of its share passes it at the first step.
+    maxErrorRatio: 0.02
+
 monitoring:
   prometheusRule:
     enabled: false

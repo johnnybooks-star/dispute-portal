@@ -1,0 +1,31 @@
+{{- /*
+How Argo Rollouts judges a canary of the gateway or the API: the share of that service's requests failing with a
+5xx over the last two minutes, from the recording rule release:requests_failing:ratio_rate2m in files/slo-rules.yaml.
+Every pod of the service counts, not only the canary's: without a mesh, metrics carry no version label. A canary that
+fails everything still pushes the service past the limit at its first step, which is the failure this is for.
+*/}}
+{{- if and .Values.rollouts.enabled .Values.rollouts.analysis.enabled }}
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ include "dispute-portal.fullname" . }}-error-ratio
+  labels:
+    {{- include "dispute-portal.labels" (dict "root" . "component" "rollouts") | nindent 4 }}
+spec:
+  args:
+    - name: service
+  metrics:
+    - name: error-ratio
+      interval: 1m
+      # Two bad minutes abort the release; one could be a blip that the old pods share.
+      failureLimit: 1
+      # A Prometheus that doesn't answer is not a reason to release: after a few errors the analysis fails too.
+      consecutiveErrorLimit: 3
+      successCondition: result[0] <= {{ .Values.rollouts.analysis.maxErrorRatio }}
+      provider:
+        prometheus:
+          address: {{ .Values.rollouts.analysis.prometheusAddress | quote }}
+          # A quiet service has no series at all; that counts as nothing failing rather than as an error.
+          query: |
+            sum(release:requests_failing:ratio_rate2m{job="{{ "{{" }}args.service{{ "}}" }}"}) or vector(0)
+{{- end }}
