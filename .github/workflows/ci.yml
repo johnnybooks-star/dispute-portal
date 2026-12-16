@@ -369,7 +369,8 @@ jobs:
             | jq -r --arg ref "$LODGED_REFERENCE" '.[] | select(.reference == $ref) | .id')
           etag=$(curl --fail --silent --show-error --dump-header - --output /dev/null "http://localhost:8080/api/v1/disputes/$id" \
             | tr -d '\r' | awk -F': ' 'tolower($1) == "etag" {print $2}')
-          printf '\211PNG\r\n\032\n\000\000\000\rIHDRtill-slip' > "$RUNNER_TEMP/till-slip.png"
+          # The shape of a PNG: its signature, a header chunk's start and the IEND chunk every PNG ends with.
+          printf '\211PNG\r\n\032\n\000\000\000\rIHDRtill-slip\000\000\000\000IEND\256B`\202' > "$RUNNER_TEMP/till-slip.png"
           document=$(curl --fail --silent --show-error -X POST "http://localhost:8080/api/v1/disputes/$id/evidence" \
             -H "If-Match: $etag" -F "file=@$RUNNER_TEMP/till-slip.png;type=image/png" | jq -r '.documents[0].id')
           echo "Added document $document to $LODGED_REFERENCE"

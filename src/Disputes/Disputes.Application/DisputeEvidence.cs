@@ -51,6 +51,12 @@ public sealed class DisputeEvidence(
             ?? throw new DocumentNotAcceptedException(DocumentProblem.UnsupportedType,
                 "Please add a PDF, or a photo or screenshot as a JPEG or PNG.");
 
+        if (!EvidenceRules.EndsAsItShould(bytes, contentType))
+        {
+            throw new DocumentNotAcceptedException(DocumentProblem.UnsupportedType,
+                "This picture looks damaged or has something added to it. Please take a new photo or screenshot.");
+        }
+
         if (contentType == EvidenceRules.Pdf && EvidenceRules.InspectPdf(bytes) is { } concern)
         {
             throw new DocumentNotAcceptedException(DocumentProblem.Unsafe, concern switch

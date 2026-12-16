@@ -126,6 +126,22 @@ public static class EvidenceRules
     private static readonly byte[] JpegSignature = [0xFF, 0xD8, 0xFF];
 
     /// <summary>
+    /// Whether a picture ends where its format says it must: a PNG with its IEND chunk, a JPEG with its end-of-image
+    /// marker. Anything after that, such as a whole other file appended to pass it off as a picture, means it is
+    /// refused. This is a check of shape, not a full decode: data hidden inside a picture's own sections is left to the
+    /// malware scan, and every document is only ever downloaded, never shown in the app. Other types pass.
+    /// </summary>
+    public static bool EndsAsItShould(ReadOnlySpan<byte> content, string contentType) => contentType switch
+    {
+        Png => content.EndsWith(PngEnd),
+        Jpeg => content.Length > JpegSignature.Length + 1 && content.EndsWith(JpegEnd),
+        _ => true,
+    };
+
+    private static readonly byte[] PngEnd = [0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82];
+    private static readonly byte[] JpegEnd = [0xFF, 0xD9];
+
+    /// <summary>
     /// The most an inspection inflates, across all of a PDF's object streams. Object streams hold the document's
     /// dictionaries, not its pictures, so a real statement needs a small fraction of this; anything past it is refused
     /// unread rather than inflated in full.

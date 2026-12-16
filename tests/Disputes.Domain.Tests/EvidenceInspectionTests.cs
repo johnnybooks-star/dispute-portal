@@ -23,6 +23,29 @@ public sealed class EvidenceInspectionTests
         EvidenceRules.ContentTypeOf([.. JpegHeader, 0, 16]).ShouldBe(EvidenceRules.Jpeg);
     }
 
+    // The last chunk of every PNG (length 0, IEND, its CRC), and the marker that ends every JPEG.
+    private static readonly byte[] PngEnd = [0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82];
+    private static readonly byte[] JpegEnd = [0xFF, 0xD9];
+
+    [Fact]
+    public void A_picture_that_ends_where_a_picture_ends_is_accepted()
+    {
+        EvidenceRules.EndsAsItShould([.. PngHeader, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, .. PngEnd], EvidenceRules.Png).ShouldBeTrue();
+        EvidenceRules.EndsAsItShould([.. JpegHeader, 0, 16, 1, 2, .. JpegEnd], EvidenceRules.Jpeg).ShouldBeTrue();
+        EvidenceRules.EndsAsItShould(Pdf("anything"), EvidenceRules.Pdf).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_picture_with_something_after_it_or_cut_short_is_refused()
+    {
+        // A picture's first bytes followed by a whole other file is the usual way to pass one off as the other.
+        var hidden = Pdf("1 0 obj << /S /JavaScript /JS (x) >> endobj");
+        EvidenceRules.EndsAsItShould([.. PngHeader, .. PngEnd, .. hidden], EvidenceRules.Png).ShouldBeFalse();
+        EvidenceRules.EndsAsItShould([.. JpegHeader, .. JpegEnd, .. hidden], EvidenceRules.Jpeg).ShouldBeFalse();
+        EvidenceRules.EndsAsItShould([.. PngHeader, 0, 0, 0, 13], EvidenceRules.Png).ShouldBeFalse();
+        EvidenceRules.EndsAsItShould([.. JpegHeader, 0, 16], EvidenceRules.Jpeg).ShouldBeFalse();
+    }
+
     [Theory]
     [InlineData("4D5A90000300")] // A Windows program, whatever its name says
     [InlineData("3C68746D6C3E")] // <html>

@@ -20,7 +20,12 @@ namespace DisputePortal.Disputes.Api.Tests;
 /// </summary>
 public sealed class EvidenceApiTests(PostgresDatabase database) : IAsyncDisposable
 {
-    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 1, 2, 3];
+    // The shape of a PNG: its signature, the start of a header chunk and the IEND chunk every PNG ends with.
+    private static readonly byte[] Png =
+    [
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 1, 2, 3,
+        0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
     private static readonly byte[] Statement = Encoding.ASCII.GetBytes("%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n");
 
     private readonly CustomerApiFactory _api = new(database);
@@ -60,6 +65,18 @@ public sealed class EvidenceApiTests(PostgresDatabase database) : IAsyncDisposab
         byte[] program = [0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00, 0x00, 0x00];
 
         var response = await AddAsync(client, dispute, program, "receipt.pdf", await CurrentAsync(client, dispute), "application/pdf");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.UnsupportedMediaType);
+        await NothingKeptAsync(dispute);
+    }
+
+    [Fact]
+    public async Task A_picture_with_another_file_after_it_is_turned_away()
+    {
+        var (client, dispute) = await OwnDisputeAsync();
+        byte[] polyglot = [.. Png, .. Statement];
+
+        var response = await AddAsync(client, dispute, polyglot, "slip.png", await CurrentAsync(client, dispute), "image/png");
 
         response.StatusCode.ShouldBe(HttpStatusCode.UnsupportedMediaType);
         await NothingKeptAsync(dispute);

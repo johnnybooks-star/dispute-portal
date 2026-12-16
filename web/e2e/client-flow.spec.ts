@@ -240,7 +240,10 @@ test('a client adds a receipt to their dispute and can download exactly what the
   await expect(page.getByRole('button', { name: 'Add document' })).toBeDisabled()
 
   // A real PNG: its first bytes are what the server checks, not the name.
-  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 7, 7, 7])
+  const png = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 7, 7, 7,
+    0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82, // IEND: where every PNG ends
+  ])
   await page.getByLabel('Add a document', { exact: false }).setInputFiles({ name: 'till slip.png', mimeType: 'image/png', buffer: png })
   await page.getByRole('button', { name: 'Add document' }).click()
 
