@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Tests for the notifications service, against a real PostgreSQL and a real Kafka: what the client is told, that a
-    repeated or late event changes nothing, and that an unreadable one is kept aside while the rest carry on.
+    Tests for the notifications service, against a real PostgreSQL, a real Kafka and the simulated messaging provider:
+    what the client is told, that a repeated or late event changes nothing, that an unreadable one is kept aside while
+    the rest carry on, and that sending survives a slow or failing provider without ever sending a message twice.
   -->
 
   <PropertyGroup>
@@ -30,5 +31,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Notifications\Notifications.csproj" />
+    <!--
+      The bank simulator, hosted in memory as the messaging provider. Under an alias, because both it and the service
+      declare the top-level Program class.
+    -->
+    <ProjectReference Include="..\..\src\BankSimulator\BankSimulator.csproj" Aliases="simulator" />
   </ItemGroup>
 </Project>
