@@ -18,7 +18,7 @@ and an environment that exists only to be screenshotted proves less than code th
 | `kafka` | MSK, Kafka 4.1 in KRaft mode, a broker per zone | SASL/SCRAM over TLS only, replication 3, `min.insync.replicas` 2, no topics or access on demand |
 | `secrets` | Every credential the services use | Generated ephemerally and written write-only: never in state or a plan |
 | `registry` | ECR, a repository per service | Immutable tags, scan on push, encrypted, lifecycle rules |
-| `edge` | WAF for the gateway's load balancer | AWS managed rules (common, known bad inputs including Log4j, SQL injection, IP reputation), a per-address rate limit, logs without cookies, authorisation headers or query strings. On the document upload route alone, the rules that read the body only count (the API checks the file itself) |
+| `edge` | WAF for the gateway's load balancer | AWS managed rules (common, known bad inputs including Log4j, SQL injection, IP reputation), a per-address rate limit, logs without cookies, authorisation headers or query strings. On a document upload alone (POST), the rules that read the body do not block (the API checks the file itself) |
 | `evidence` | S3 bucket for clients' supporting documents | Object Lock in compliance mode for seven years, versioning, encrypted with the data key, public access blocked, TLS only; the API's Pod Identity role can put, set retention and read, never delete (ADR-0030) |
 | `platform` | All of the above, wired together | Outputs the chart's values for the environment |
 
@@ -167,6 +167,8 @@ password is rotated by RDS itself.
 
 - Cluster administrators have standing access through their IAM roles. The bank's single sign-on should grant those
   roles for a limited time only, so no one holds it by default.
-- On the document upload route, the WAF only counts the body rules (size, cross-site scripting, file inclusion) and
-  skips the SQL injection rules, because a binary file trips them by chance. The API checks each document's real
-  type, refuses PDFs that can run code, scans it with ClamAV and limits it to 5 MB.
+- On a document upload (POST to the upload route only), the WAF does not act on the rules that read the body (size,
+  cross-site scripting, file inclusion, SQL injection), because a binary file trips them by chance. Each managed group
+  runs once with those rules counting, and one rule blocks on their labels for every other request. The headers,
+  path and query of an upload are still checked, and the API checks each document's real type, refuses PDFs that can
+  run code, scans it with ClamAV and limits it to 5 MB.

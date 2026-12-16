@@ -34,70 +34,12 @@ resource "aws_wafv2_web_acl" "this" {
     }
   }
 
+  # The common rules. The ones that read the request body only count here and add a label; the rule further down
+  # blocks on those labels for everything except a document upload. One instance of the group keeps the web ACL
+  # inside the 1,500 capacity units AWS includes (the group costs 700, a second copy would not fit).
   rule {
     name     = "AWSManagedRulesCommonRuleSet"
     priority = 20
-
-    override_action {
-      none {}
-    }
-
-    # Every request but a document upload (POST to the upload path), which has its own instance below.
-    statement {
-      managed_rule_group_statement {
-        vendor_name = "AWS"
-        name        = "AWSManagedRulesCommonRuleSet"
-
-        scope_down_statement {
-          not_statement {
-            statement {
-              and_statement {
-                statement {
-                  regex_match_statement {
-                    regex_string = local.upload_path
-                    field_to_match {
-                      uri_path {}
-                    }
-                    text_transformation {
-                      priority = 0
-                      type     = "NONE"
-                    }
-                  }
-                }
-                statement {
-                  byte_match_statement {
-                    search_string         = "POST"
-                    positional_constraint = "EXACTLY"
-                    field_to_match {
-                      method {}
-                    }
-                    text_transformation {
-                      priority = 0
-                      type     = "NONE"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "AWSManagedRulesCommonRuleSet"
-      sampled_requests_enabled   = true
-    }
-  }
-
-  # A document upload (ADR-0030), POST to the upload path only: the same rules, except that the ones reading the body
-  # only count. A PDF or a photo is binary, often bigger than the 8 KB the size rule allows, and trips the cross-site
-  # scripting and file inclusion patterns by chance. The headers, path and query are still checked; the file itself is
-  # checked by the API (its real type, active content in a PDF, a malware scan, 5 MB at most).
-  rule {
-    name     = "AWSManagedRulesCommonRuleSetForUploads"
-    priority = 21
 
     override_action {
       none {}
@@ -109,41 +51,11 @@ resource "aws_wafv2_web_acl" "this" {
         name        = "AWSManagedRulesCommonRuleSet"
 
         dynamic "rule_action_override" {
-          for_each = local.body_rules
+          for_each = local.common_body_rules
           content {
             name = rule_action_override.value
             action_to_use {
               count {}
-            }
-          }
-        }
-
-        scope_down_statement {
-          and_statement {
-            statement {
-              regex_match_statement {
-                regex_string = local.upload_path
-                field_to_match {
-                  uri_path {}
-                }
-                text_transformation {
-                  priority = 0
-                  type     = "NONE"
-                }
-              }
-            }
-            statement {
-              byte_match_statement {
-                search_string         = "POST"
-                positional_constraint = "EXACTLY"
-                field_to_match {
-                  method {}
-                }
-                text_transformation {
-                  priority = 0
-                  type     = "NONE"
-                }
-              }
             }
           }
         }
@@ -152,7 +64,7 @@ resource "aws_wafv2_web_acl" "this" {
 
     visibility_config {
       cloudwatch_metrics_enabled = true
-      metric_name                = "AWSManagedRulesCommonRuleSetForUploads"
+      metric_name                = "AWSManagedRulesCommonRuleSet"
       sampled_requests_enabled   = true
     }
   }
@@ -193,8 +105,53 @@ resource "aws_wafv2_web_acl" "this" {
         vendor_name = "AWS"
         name        = "AWSManagedRulesSQLiRuleSet"
 
-        # Every request but a document upload, which has its own instance below.
-        scope_down_statement {
+        dynamic "rule_action_override" {
+          for_each = local.sqli_body_rules
+          content {
+            name = rule_action_override.value
+            action_to_use {
+              count {}
+            }
+          }
+        }
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "AWSManagedRulesSQLiRuleSet"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # Blocks the body rules that were only counted above, for every request except a document upload (POST to the upload
+  # path, ADR-0030). A PDF or a photo is binary, often bigger than the 8 KB the size rule allows, and trips the cross-site
+  # scripting and file inclusion patterns by chance. An upload is still checked in its headers, path and query, and the
+  # file itself by the API (real type, active content in a PDF, a malware scan, 5 MB at most).
+  rule {
+    name     = "BlockBodyRulesExceptUploads"
+    priority = 37
+
+    action {
+      block {}
+    }
+
+    statement {
+      and_statement {
+        statement {
+          or_statement {
+            dynamic "statement" {
+              for_each = local.body_rule_labels
+              content {
+                label_match_statement {
+                  scope = "LABEL"
+                  key   = statement.value
+                }
+              }
+            }
+          }
+        }
+        statement {
           not_statement {
             statement {
               and_statement {
@@ -232,71 +189,7 @@ resource "aws_wafv2_web_acl" "this" {
 
     visibility_config {
       cloudwatch_metrics_enabled = true
-      metric_name                = "AWSManagedRulesSQLiRuleSet"
-      sampled_requests_enabled   = true
-    }
-  }
-
-  # A document upload: the SQL injection rules for the query, cookies and path still block; only those reading the
-  # body count, because a document's bytes are never read as SQL and binary content matches them by chance.
-  rule {
-    name     = "AWSManagedRulesSQLiRuleSetForUploads"
-    priority = 36
-
-    override_action {
-      none {}
-    }
-
-    statement {
-      managed_rule_group_statement {
-        vendor_name = "AWS"
-        name        = "AWSManagedRulesSQLiRuleSet"
-
-        dynamic "rule_action_override" {
-          for_each = local.sqli_body_rules
-          content {
-            name = rule_action_override.value
-            action_to_use {
-              count {}
-            }
-          }
-        }
-
-        scope_down_statement {
-          and_statement {
-            statement {
-              regex_match_statement {
-                regex_string = local.upload_path
-                field_to_match {
-                  uri_path {}
-                }
-                text_transformation {
-                  priority = 0
-                  type     = "NONE"
-                }
-              }
-            }
-            statement {
-              byte_match_statement {
-                search_string         = "POST"
-                positional_constraint = "EXACTLY"
-                field_to_match {
-                  method {}
-                }
-                text_transformation {
-                  priority = 0
-                  type     = "NONE"
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "AWSManagedRulesSQLiRuleSetForUploads"
+      metric_name                = "BlockBodyRulesExceptUploads"
       sampled_requests_enabled   = true
     }
   }
@@ -367,8 +260,8 @@ locals {
   # The one route that carries a file: adding a document to a dispute (POST only, matched with the method).
   upload_path = "^/api/v1/disputes/[0-9a-fA-F-]{36}/evidence$"
 
-  # The common rule set's rules that read the request body.
-  body_rules = [
+  # The common rule set's rules that read the request body, and the label each adds when it matches.
+  common_body_rules = [
     "SizeRestrictions_BODY",
     "CrossSiteScripting_BODY",
     "GenericLFI_BODY",
@@ -380,5 +273,16 @@ locals {
   sqli_body_rules = [
     "SQLi_BODY",
     "SQLiExtendedPatterns_BODY",
+  ]
+
+  # The labels AWS documents for those rules (the namespace is the rule group's, the name ends in _Body).
+  body_rule_labels = [
+    "awswaf:managed:aws:core-rule-set:SizeRestrictions_Body",
+    "awswaf:managed:aws:core-rule-set:CrossSiteScripting_Body",
+    "awswaf:managed:aws:core-rule-set:GenericLFI_Body",
+    "awswaf:managed:aws:core-rule-set:GenericRFI_Body",
+    "awswaf:managed:aws:core-rule-set:EC2MetaDataSSRF_Body",
+    "awswaf:managed:aws:sql-database:SQLi_Body",
+    "awswaf:managed:aws:sql-database:SQLiExtendedPatterns_Body",
   ]
 }
