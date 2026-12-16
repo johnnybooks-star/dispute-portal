@@ -166,7 +166,7 @@ public sealed class DisputeEventConsumerTests(NotificationsDatabase database, Ka
         var consumer = new DisputeEventConsumer(
             services.GetRequiredService<IServiceScopeFactory>(),
             deadLetters,
-            new NotificationsTelemetry(services.GetRequiredService<IMeterFactory>()),
+            new NotificationsTelemetry(services.GetRequiredService<IMeterFactory>(), TimeProvider.System),
             options,
             TimeProvider.System,
             NullLogger<DisputeEventConsumer>.Instance);

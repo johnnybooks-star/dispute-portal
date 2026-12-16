@@ -1,12 +1,14 @@
-// Notifications: reads dispute events from Kafka and records the client's messages (simulated SMS and push). Runs
-// separately from the disputes service, so a slow provider can never delay a dispute. Its only endpoints are health
-// checks.
+// Notifications: reads dispute events from Kafka, writes the client's messages to its outbox, and sends them to the
+// messaging provider (SMS and push). Runs separately from the disputes service, so a slow provider can never delay a
+// dispute. Its only endpoints are health checks.
 
 using DisputePortal.BuildingBlocks.Hosting;
 using DisputePortal.Notifications;
 using DisputePortal.Notifications.Kafka;
 using DisputePortal.Notifications.Messages;
 using DisputePortal.Notifications.Persistence;
+using DisputePortal.Notifications.Sending;
+using Microsoft.Extensions.Options;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
@@ -43,6 +45,18 @@ builder.Services.AddSingleton<NotificationsTelemetry>();
 builder.Services.AddScoped<DisputeEventHandler>();
 builder.Services.AddSingleton<DeadLetterPublisher>();
 builder.Services.AddHostedService<DisputeEventConsumer>();
+
+// Sending: the provider's address and key are checked before anything is consumed, like Kafka's settings.
+builder.Services.AddOptions<SendingOptions>()
+    .BindConfiguration(SendingOptions.Section)
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+builder.Services.AddSingleton<SendSignal>();
+builder.Services.AddSingleton<MessagingProviderResilience>();
+builder.Services.AddHttpClient<MessagingProviderClient>((services, http) =>
+    MessagingProviderClient.Configure(http, services.GetRequiredService<IOptions<SendingOptions>>().Value));
+builder.Services.AddSingleton<NotificationSender>();
+builder.Services.AddHostedService(services => services.GetRequiredService<NotificationSender>());
 
 builder.Services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddSource(NotificationsTelemetry.Name));
 builder.Services.ConfigureOpenTelemetryMeterProvider(metrics => metrics.AddMeter(NotificationsTelemetry.Name));

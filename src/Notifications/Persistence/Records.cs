@@ -41,8 +41,9 @@ internal sealed class DisputeProgress
 }
 
 /// <summary>
-/// A message for the client on one channel, as handed to the provider. Today the provider is simulated: this record
-/// is what would have been sent. It holds the client's id, never their phone number or address.
+/// A message for the client on one channel, and this service's outbox for it: written with the event that caused it,
+/// then sent to the messaging provider by <c>NotificationSender</c>. It holds the client's id, never their phone number
+/// or address. Once written, who it is for and what it says never change; only its delivery columns move.
 /// </summary>
 internal sealed class Notification
 {
@@ -63,4 +64,40 @@ internal sealed class Notification
     public string Body { get; init; } = string.Empty;
 
     public DateTimeOffset CreatedAt { get; init; }
+
+    /// <summary>Where delivery stands; one of <see cref="NotificationStatus"/>.</summary>
+    public string Status { get; init; } = NotificationStatus.Pending;
+
+    /// <summary>Attempts that reached the provider, or tried to, and failed.</summary>
+    public int Attempts { get; init; }
+
+    /// <summary>When the sender may next pick it up: at once for a new message, later after a failure or while leased.</summary>
+    public DateTimeOffset NextAttemptAt { get; init; }
+
+    public DateTimeOffset? SentAt { get; init; }
+
+    /// <summary>The provider's id for the message once accepted.</summary>
+    public string? ProviderMessageId { get; init; }
+
+    /// <summary>What went wrong last, as a short code such as <c>HTTP 503</c> or <c>Timeout</c>; never a message body.</summary>
+    public string? LastError { get; init; }
+}
+
+/// <summary>Where a notification's delivery stands.</summary>
+internal static class NotificationStatus
+{
+    /// <summary>Waiting to be sent, for the first time or again after a failure.</summary>
+    public const string Pending = "Pending";
+
+    /// <summary>Accepted by the provider.</summary>
+    public const string Sent = "Sent";
+
+    /// <summary>Refused by the provider as invalid; another attempt would be refused too.</summary>
+    public const string Failed = "Failed";
+
+    /// <summary>Not sent in time: news a day old is not worth a client's attention, and may no longer be true.</summary>
+    public const string Expired = "Expired";
+
+    /// <summary>Not sent, because a newer message about the same dispute on the same channel replaced it.</summary>
+    public const string Superseded = "Superseded";
 }
