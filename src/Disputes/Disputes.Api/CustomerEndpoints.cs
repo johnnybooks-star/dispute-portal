@@ -35,11 +35,18 @@ internal static class CustomerEndpoints
         v1.MapPost("/disputes/{id:guid}/appeal", AppealAsync).WithName("AppealDispute");
         v1.MapPut("/disputes/{id:guid}/hardship", SetHardshipAsync).WithName("SetHardship");
         v1.MapPost("/disputes/{id:guid}/evidence", AddDocumentAsync).WithName("AddDocument")
-            .WithMetadata(new LargeRequestBody(MaxUploadBytes, "Please choose a file of up to 5 MB."));
+            .WithMetadata(new LargeRequestBody(MaxUploadBytes, "Please choose a file of up to 5 MB."))
+            .RequireRateLimiting(UploadLimiter);
         v1.MapGet("/disputes/{id:guid}/evidence/{evidenceId:guid}", DownloadDocumentAsync).WithName("DownloadDocument");
 
         return app;
     }
+
+    /// <summary>
+    /// The limit on uploads an instance works on at once. Each holds its file in memory while it is scanned and
+    /// stored, so this, not the number of clients, bounds the memory uploads can take. Set in Program.cs.
+    /// </summary>
+    public const string UploadLimiter = "document-uploads";
 
     private static async Task<Results<Ok<ProfileResponse>, NotFound>> GetProfileAsync(
         HttpContext http, ClientDisputes disputes, CancellationToken cancellationToken) =>
@@ -175,6 +182,10 @@ internal static class CustomerEndpoints
                 statusCode: StatusCodes.Status415UnsupportedMediaType);
         }
 
+        // Whether this client may add a document to this dispute at all, before 5 MB of it is read.
+        var version = ExpectedVersion(http);
+        await evidence.CheckCanAddAsync(CustomerIdentity.Of(http), id, version, cancellationToken);
+
         var form = await http.Request.ReadFormAsync(cancellationToken);
         if (form.Files is not [{ Name: "file" } file])
         {
@@ -184,7 +195,7 @@ internal static class CustomerEndpoints
 
         await using var content = file.OpenReadStream();
         var dispute = await evidence.AddAsync(
-            CustomerIdentity.Of(http), id, ExpectedVersion(http), file.FileName, content, cancellationToken);
+            CustomerIdentity.Of(http), id, version, file.FileName, content, cancellationToken);
         return Respond(http, dispute, disputes);
     }
 

@@ -3,9 +3,13 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using DisputePortal.Disputes.Application;
 using DisputePortal.Disputes.Domain;
 using DisputePortal.Disputes.Infrastructure.Tests;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DisputePortal.Disputes.Api.Tests;
 
@@ -72,6 +76,71 @@ public sealed class EvidenceApiTests(PostgresDatabase database) : IAsyncDisposab
         response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         (await response.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("detail").GetString()!.ShouldContain("scripts");
         await NothingKeptAsync(dispute);
+    }
+
+    [Fact]
+    public async Task Someone_else_s_dispute_or_a_full_one_is_refused_before_the_file_is_read()
+    {
+        // Junk that would be a 415 if it were read: answered 404 and 422 instead, which shows the cheap checks run
+        // first, so nobody can make the service hold 5 MB for a dispute they can't add to.
+        byte[] junk = [1, 2, 3, 4];
+        var (owner, dispute) = await OwnDisputeAsync();
+        var (stranger, _) = await OwnDisputeAsync();
+
+        var foreign = await AddAsync(stranger, dispute, junk, "x.pdf", await CurrentAsync(owner, dispute));
+        foreign.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        for (var i = 0; i < EvidenceRules.MaxFilesPerDispute; i++)
+        {
+            (await AddAsync(owner, dispute, Png, $"slip {i}.png", await CurrentAsync(owner, dispute))).StatusCode.ShouldBe(HttpStatusCode.OK);
+        }
+
+        var full = await AddAsync(owner, dispute, junk, "x.pdf", await CurrentAsync(owner, dispute));
+        full.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await full.Content.ReadAsStringAsync(Token)).ShouldContain("TooManyDocuments");
+    }
+
+    [Fact]
+    public async Task Only_so_many_uploads_run_at_once_and_the_rest_are_asked_to_try_again()
+    {
+        // Each upload holds its file in memory while it is scanned and stored, so an instance takes only so many at a
+        // time (Evidence:ConcurrentUploads). Here one: the first is held at the scanner while the second arrives.
+        var scanner = new HeldScanner();
+        await using var limited = _api.WithWebHostBuilder(builder => builder
+            .UseSetting("Evidence:ConcurrentUploads", "1")
+            .ConfigureTestServices(services => services.AddSingleton<IMalwareScanner>(scanner)));
+        var (_, first) = await OwnDisputeAsync();
+        var owner = await OwnerAsync(first);
+        var (_, second) = await OwnDisputeAsync(owner);
+        var client = CustomerApiFactory.AsClient(limited.CreateClient(), owner);
+
+        var held = AddAsync(client, first, Png, "first.png", await CurrentAsync(client, first));
+        await scanner.Started.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        var refused = await AddAsync(client, second, Png, "second.png", await CurrentAsync(client, second));
+        scanner.Release();
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        refused.Headers.RetryAfter!.Delta.ShouldNotBeNull();
+        (await held).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await NothingKeptAsync(second);
+    }
+
+    [Fact]
+    public async Task Uploads_racing_on_the_same_version_store_one_document_and_leave_nothing_else_behind()
+    {
+        // Documents are kept write-once, so a file stored for an upload that then loses the race could never be
+        // deleted. Only the upload that holds the dispute may store anything; the others are told it has changed.
+        var (client, dispute) = await OwnDisputeAsync();
+        var version = await CurrentAsync(client, dispute);
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 4)
+            .Select(i => AddAsync(client, dispute, Png, $"slip {i}.png", version)));
+
+        responses.Count(r => r.StatusCode == HttpStatusCode.OK).ShouldBe(1);
+        responses.Where(r => r.StatusCode != HttpStatusCode.OK).ShouldAllBe(r => r.StatusCode == HttpStatusCode.PreconditionFailed);
+        await using var context = database.CreateContext();
+        (await context.Set<EvidenceFile>().CountAsync(e => e.DisputeId == dispute, Token)).ShouldBe(1);
+        StoredFiles(dispute).Length.ShouldBe(1);
     }
 
     [Fact]
@@ -203,9 +272,48 @@ public sealed class EvidenceApiTests(PostgresDatabase database) : IAsyncDisposab
         return await client.SendAsync(request, Token);
     }
 
+    private async Task<Guid> OwnerAsync(Guid dispute)
+    {
+        await using var context = database.CreateContext();
+        return await context.Disputes.Where(d => d.Id == dispute).Select(d => d.CustomerId).SingleAsync(Token);
+    }
+
+    /// <summary>A scanner that holds the first scan until released, and passes every scan as clean.</summary>
+    private sealed class HeldScanner : IMalwareScanner
+    {
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Started => _started.Task;
+
+        public void Release() => _released.TrySetResult();
+
+        private int _scans;
+
+        public async Task<MalwareVerdict> ScanAsync(ReadOnlyMemory<byte> content, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref _scans) == 1)
+            {
+                _started.TrySetResult();
+                await _released.Task.WaitAsync(cancellationToken);
+            }
+
+            return MalwareVerdict.Clean;
+        }
+    }
+
+    /// <summary>Neither a record nor a stored file: a refused document leaves nothing behind in either place.</summary>
     private async Task NothingKeptAsync(Guid dispute)
     {
         await using var context = database.CreateContext();
         (await context.Set<EvidenceFile>().CountAsync(e => e.DisputeId == dispute, Token)).ShouldBe(0);
+        StoredFiles(dispute).ShouldBeEmpty();
+    }
+
+    /// <summary>The files the store holds for a dispute, whether or not a record points to them.</summary>
+    private string[] StoredFiles(Guid dispute)
+    {
+        var folder = Path.GetDirectoryName(Path.Combine(_api.EvidenceDirectory, EvidenceFile.KeyFor(dispute, Guid.Empty)))!;
+        return Directory.Exists(folder) ? Directory.GetFiles(folder) : [];
     }
 }

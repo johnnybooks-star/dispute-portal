@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.InteropServices;
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
@@ -18,7 +19,10 @@ internal sealed class S3EvidenceStore(IAmazonS3 s3, EvidenceOptions options, Tim
     public async Task PutAsync(EvidenceFile file, ReadOnlyMemory<byte> content, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(file);
-        using var body = new MemoryStream(content.ToArray(), writable: false);
+        // The document's own bytes, not a copy of them: an upload holds one copy in memory, not several.
+        using var body = MemoryMarshal.TryGetArray(content, out var array)
+            ? new MemoryStream(array.Array!, array.Offset, array.Count, writable: false)
+            : new MemoryStream(content.ToArray(), writable: false);
         var request = new PutObjectRequest
         {
             BucketName = options.Bucket,

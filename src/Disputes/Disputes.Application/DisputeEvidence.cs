@@ -7,7 +7,8 @@ namespace DisputePortal.Disputes.Application;
 /// Supporting documents: a client adds one to their own dispute; the client and staff open them. A document is
 /// checked before anything about it is kept, in this order, cheapest first: its size, its real type from its own
 /// bytes, anything in a PDF that can run code, the dispute's own rules, then the malware scan. Only then is it stored
-/// write-once and recorded on the dispute, whose timeline, audit trail and event follow as for any change.
+/// write-once and recorded on the dispute, whose timeline, audit trail and event follow as for any change. Storing and
+/// recording happen while the dispute is held, so two uploads can never both store a file.
 /// </summary>
 public sealed class DisputeEvidence(
     IDisputeStore store,
@@ -15,6 +16,22 @@ public sealed class DisputeEvidence(
     IMalwareScanner scanner,
     TimeProvider clock)
 {
+    /// <summary>
+    /// The checks that need no file: the dispute is the client's, still at the version they saw, and can take another
+    /// document. Run before the body is read, so nobody can make the service hold a file for a dispute they can't add
+    /// to. <see cref="AddAsync"/> checks all of it again.
+    /// </summary>
+    public async Task CheckCanAddAsync(Guid customerId, Guid disputeId, int expectedVersion, CancellationToken cancellationToken)
+    {
+        var dispute = await store.FindAsync(customerId, disputeId, cancellationToken) ?? throw new NotFoundException();
+        if (dispute.Version != expectedVersion)
+        {
+            throw new DisputeChangedException();
+        }
+
+        dispute.EnsureCanAddEvidence();
+    }
+
     /// <summary>
     /// Adds a document to the client's dispute, made against the version they were looking at. Returns the dispute as
     /// saved.
@@ -55,6 +72,10 @@ public sealed class DisputeEvidence(
                 + "document.");
         }
 
+        // A stored document can never be deleted, so only an upload that holds the dispute, still at the version the
+        // client saw, may store one. Uploads racing on the same version wait here, and every one but the first is
+        // told the dispute has changed before it stores anything.
+        await using var hold = await store.HoldAsync(disputeId, expectedVersion, cancellationToken);
         var upload = new EvidenceUpload(fileName, contentType, bytes.Length, Convert.ToHexStringLower(SHA256.HashData(bytes)), verdict.Scan!.Value);
         var file = dispute.AddEvidence(upload, clock.GetUtcNow());
 
@@ -62,6 +83,7 @@ public sealed class DisputeEvidence(
         // every other; the opposite order could record a document that was never kept.
         await files.PutAsync(file, bytes, cancellationToken);
         await store.SaveAsync(cancellationToken);
+        await hold.CommitAsync(cancellationToken);
         return dispute;
     }
 
@@ -99,9 +121,30 @@ public sealed class DisputeEvidence(
     /// <summary>
     /// Reads the whole document into memory, refusing it as soon as it passes the limit, so a client can never make
     /// the service hold more than one document's worth of bytes. The web server's own body limit stops it earlier.
+    /// A form's file knows its length, so it is read once into an array of exactly that size; anything else is read
+    /// in chunks.
     /// </summary>
     private static async Task<byte[]> ReadAtMostAsync(Stream content, long limit, CancellationToken cancellationToken)
     {
+        if (content.CanSeek)
+        {
+            var length = content.Length - content.Position;
+            if (length > limit)
+            {
+                throw new DocumentNotAcceptedException(DocumentProblem.TooLarge,
+                    "That file is bigger than 5 MB. Please choose a smaller one, or take a photo of the page.");
+            }
+
+            if (length == 0)
+            {
+                throw new DocumentNotAcceptedException(DocumentProblem.UnsupportedType, "That file is empty. Please choose another.");
+            }
+
+            var exact = new byte[length];
+            await content.ReadExactlyAsync(exact, cancellationToken);
+            return exact;
+        }
+
         using var buffer = new MemoryStream();
         var chunk = new byte[81_920];
         int read;
