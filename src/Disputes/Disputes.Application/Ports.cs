@@ -46,6 +46,29 @@ public interface IDisputeStore
 
     void Add(Dispute dispute);
 
+    /// <summary>Any dispute with its timeline, for staff, or null if it does not exist.</summary>
+    Task<Dispute?> FindForStaffAsync(Guid disputeId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// One member of staff's view of the work, without timelines, at most <paramref name="limit"/> cases per list and
+    /// the most urgent first: cases waiting to be picked up, their own cases, credits they may approve (supervisors
+    /// only) and questions waiting on clients.
+    /// </summary>
+    Task<StaffWork> ListWorkAsync(StaffMember staff, int limit, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gives the agent the next unassigned case (clients in hardship first, then the earliest resolution date) and
+    /// saves the claim. Agents claiming at the same moment each get a different case and nobody waits; an appeal is
+    /// never given to an agent who decided the dispute before. Null when there is nothing to claim.
+    /// </summary>
+    Task<Dispute?> ClaimNextAsync(Guid agentId, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Open disputes the SLA sweep may need to act on: a question past its answer date, or a decline whose appeal
+    /// window may have closed. The sweep decides for each, using the rules.
+    /// </summary>
+    Task<IReadOnlyList<Dispute>> ListDueForSweepAsync(DateTimeOffset now, CancellationToken cancellationToken);
+
     /// <summary>
     /// Saves every change made in this request, with its audit records, in one transaction.
     /// </summary>

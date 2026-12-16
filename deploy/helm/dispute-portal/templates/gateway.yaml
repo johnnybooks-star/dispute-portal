@@ -29,5 +29,14 @@ spec:
 # Until sign-in exists, everyone is the fictional demo client. See src/Gateway/DemoIdentity.cs.
 - name: DemoIdentity__CustomerId
   value: {{ .root.Values.demo.customerId | quote }}
+# The staff workbench's fictional personas.
+{{- range $key, $member := .root.Values.demo.staff }}
+- name: DemoIdentity__Staff__{{ $key }}__Id
+  value: {{ $member.id | quote }}
+- name: DemoIdentity__Staff__{{ $key }}__Role
+  value: {{ $member.role | quote }}
+- name: DemoIdentity__Staff__{{ $key }}__Name
+  value: {{ $member.name | quote }}
+{{- end }}
 {{- end }}
 {{- end -}}

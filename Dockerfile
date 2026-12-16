@@ -138,13 +138,23 @@ COPY --from=build /out/gateway /app/gateway
 COPY --from=web-build /web/dist /app/gateway/wwwroot
 COPY --chmod=0755 deploy/demo/start.sh /usr/local/bin/dispute-portal-demo
 
-# Everyone who opens the demo is signed in as its one fictional client (see src/Gateway/DemoIdentity.cs).
+# Everyone who opens the demo is signed in as its one fictional client, and the staff workbench offers three fictional
+# personas (see src/Gateway/DemoIdentity.cs).
 ENV DOTNET_RUNNING_IN_CONTAINER=true \
     DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=true \
     ASPNETCORE_HTTP_PORTS="8080;8081" \
     Management__Port=8081 \
     AllowedHosts="localhost;127.0.0.1" \
-    DemoIdentity__CustomerId=0193f1a2-5a1e-7000-8000-00000000d001
+    DemoIdentity__CustomerId=0193f1a2-5a1e-7000-8000-00000000d001 \
+    DemoIdentity__Staff__lerato__Id=0193f1a2-5a1e-7000-8000-00000000a001 \
+    DemoIdentity__Staff__lerato__Role=Agent \
+    DemoIdentity__Staff__lerato__Name=Lerato \
+    DemoIdentity__Staff__sipho__Id=0193f1a2-5a1e-7000-8000-00000000a002 \
+    DemoIdentity__Staff__sipho__Role=Agent \
+    DemoIdentity__Staff__sipho__Name=Sipho \
+    DemoIdentity__Staff__johan__Id=0193f1a2-5a1e-7000-8000-00000000b001 \
+    DemoIdentity__Staff__johan__Role=Supervisor \
+    DemoIdentity__Staff__johan__Name=Johan
 
 # The entry point starts as root only to start PostgreSQL, the API and the gateway as their own users, and to stop
 # them cleanly; it runs no application code itself. See deploy/demo/start.sh.

@@ -120,7 +120,8 @@ export const offline = {
   detail: "We couldn't reach our service. Please check your connection and try again.",
 }
 
-async function send<T>(path: string, init: RequestInit = {}): Promise<Versioned<T>> {
+/** Sends a request to the API and reads the JSON answer and its ETag. A refusal is thrown as an ApiError. */
+export async function send<T>(path: string, init: RequestInit = {}): Promise<Versioned<T>> {
   let response: Response
   try {
     response = await fetch(path, {

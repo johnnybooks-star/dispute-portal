@@ -62,6 +62,10 @@ public sealed partial class AuditBypassTests
         ["DisputeReferences.cs"] = "Reads the next value of the reference sequence with a fixed query.",
         ["PersistenceRegistration.cs"] = "Takes and releases the migration advisory lock with fixed statements; no table is read or written.",
         ["NotificationsPersistence.cs"] = "Takes and releases the migration advisory lock with fixed statements; no table is read or written.",
+        ["DisputeQueue.cs"] = "Selects and locks the next case's id with FOR UPDATE SKIP LOCKED; the claim itself goes through "
+            + "the domain and the change tracker, so it is audited.",
+        ["SlaSweeper.cs"] = "Takes and releases the sweep advisory lock with fixed statements; the sweep's changes go through "
+            + "the domain and the change tracker.",
         ["OutboxStore.cs"] = "The outbox relay. Its database role can read the outbox and record delivery, and has no right to "
             + "read or change disputes, the timeline or the audit trail (DatabasePermissionTests).",
     };

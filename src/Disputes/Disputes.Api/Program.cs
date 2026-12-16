@@ -49,6 +49,23 @@ var fingerprint = fingerprintKey is { Length: > 0 }
 builder.Services.AddDisputesPersistence(disputesDatabase, fingerprint);
 builder.Services.AddSingleton(new DisputePolicy(new DisputePolicyOptions()));
 builder.Services.AddScoped<ClientDisputes>();
+builder.Services.AddScoped<StaffDisputes>();
+
+// Staff names for the workbench: any configured in StaffDirectory, plus the demo's fictional staff, whose ids only
+// ever appear in demo data.
+var staffNames = new Dictionary<Guid, string>(DemoStaff.Names);
+foreach (var entry in builder.Configuration.GetSection("StaffDirectory").GetChildren())
+{
+    if (Guid.TryParse(entry.Key, out var staffId) && !string.IsNullOrWhiteSpace(entry.Value))
+    {
+        staffNames[staffId] = entry.Value;
+    }
+}
+
+builder.Services.AddSingleton(new StaffDirectory(staffNames));
+
+// The SLA sweep: unanswered questions and closed appeal windows, once a minute, on one instance at a time.
+builder.Services.AddSlaSweeper(builder.Configuration.GetSection(SlaSweeperOptions.Section).Get<SlaSweeperOptions>() ?? new SlaSweeperOptions());
 builder.Services.AddExceptionHandler<ExceptionMapping>();
 
 // Core banking is simulated with one fictional client until a real adapter exists. See SimulatedCoreBanking.
@@ -94,6 +111,7 @@ if (migrate || seedDemo)
 app.UseServiceDefaults();
 app.MapStatusEndpoints();
 app.MapCustomerEndpoints();
+app.MapStaffEndpoints();
 
 await app.RunAsync();
 return 0;

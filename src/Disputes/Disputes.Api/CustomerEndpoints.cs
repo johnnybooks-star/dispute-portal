@@ -153,7 +153,7 @@ internal static class CustomerEndpoints
         return TypedResults.Ok(DisputeResponse.From(dispute, disputes.ActionsFor(dispute)));
     }
 
-    private static string ETagOf(Dispute dispute) => $"\"{dispute.Version}\"";
+    internal static string ETagOf(Dispute dispute) => $"\"{dispute.Version}\"";
 
     private const string IdempotencyKeyHeader = "Idempotency-Key";
     private const string ReplayedHeader = "Idempotent-Replayed";
@@ -181,7 +181,7 @@ internal static class CustomerEndpoints
     }
 
     /// <summary>The version in the If-Match header. Missing or malformed is refused with 428.</summary>
-    private static int ExpectedVersion(HttpContext http)
+    internal static int ExpectedVersion(HttpContext http)
     {
         var header = http.Request.Headers[HeaderNames.IfMatch].ToString();
         // "*" means "any version", which is exactly what this check exists to refuse, so it counts as no version.

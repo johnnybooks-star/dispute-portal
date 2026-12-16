@@ -26,8 +26,21 @@ public sealed class CustomerApiFactory(PostgresDatabase database) : WebApplicati
         return client;
     }
 
+    /// <summary>A member of staff, signed in the way the gateway would sign them in.</summary>
+    public HttpClient StaffFor(Guid staffId, string role, string name = "Colleague")
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Add("X-Staff-Id", staffId.ToString());
+        client.DefaultRequestHeaders.Add("X-Staff-Role", role);
+        client.DefaultRequestHeaders.Add("X-Staff-Name", name);
+        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        return client;
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        // The SLA sweep would act on other tests' cases; its logic is tested directly in StaffWorkTests.
+        builder.UseSetting("SlaSweeper:Enabled", "false");
         builder.UseSetting("ConnectionStrings:Disputes", database.AppConnectionString);
         builder.UseSetting(DisputePortal.Disputes.Infrastructure.Persistence.AuditFingerprint.ConfigurationKey, PostgresDatabase.FingerprintKeyHex);
     }

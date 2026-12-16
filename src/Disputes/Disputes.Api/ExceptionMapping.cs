@@ -38,6 +38,7 @@ internal sealed class ExceptionMapping(IProblemDetailsService problemDetails) : 
                 "Idempotency-Key already used", reused.Message),
             DisputeChangedException changed => Problem(StatusCodes.Status412PreconditionFailed,
                 "Your dispute was updated", changed.Message),
+            StaffNotAllowedException notAllowed => Problem(StatusCodes.Status403Forbidden, "Your role doesn't allow this", notAllowed.Message),
             NotFoundException notFound => Problem(StatusCodes.Status404NotFound, "We couldn't find that", notFound.Message),
             BadHttpRequestException bad => Problem(bad.StatusCode, "Something went wrong with that request", bad.Message),
             _ => null,

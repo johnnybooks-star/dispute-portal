@@ -25,6 +25,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             builder.UseEnvironment(Environment);
         }
 
+        // The SLA sweep would act on other tests' cases; its logic is tested directly in StaffWorkTests.
+        builder.UseSetting("SlaSweeper:Enabled", "false");
         builder.UseSetting("ConnectionStrings:Disputes", UnreachableDatabase);
         if (FingerprintKey is not null)
         {

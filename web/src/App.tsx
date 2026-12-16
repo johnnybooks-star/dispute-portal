@@ -1,13 +1,17 @@
-import { useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { api } from './api.ts'
 import { AppShell } from './components/AppShell.tsx'
+import { Loading } from './components/Common.tsx'
 import styles from './components/ui.module.css'
 import { DisputeFormPage } from './pages/DisputeFormPage.tsx'
 import { DisputePage } from './pages/DisputePage.tsx'
 import { DisputesPage } from './pages/DisputesPage.tsx'
 import { TransactionsPage } from './pages/TransactionsPage.tsx'
-import { href, useRoute } from './router.ts'
+import { href, type Route, useRoute } from './router.ts'
 import { useLoad } from './useLoad.ts'
+
+// The staff workbench is its own chunk, so clients never download it.
+const StaffArea = lazy(() => import('./staff/StaffArea.tsx'))
 
 const titles = {
   transactions: 'Transactions',
@@ -18,6 +22,19 @@ const titles = {
 
 export default function App() {
   const route = useRoute()
+  if (route.page === 'staff' || route.page === 'staff-case') {
+    return (
+      <Suspense fallback={<Loading />}>
+        <StaffArea route={route} />
+      </Suspense>
+    )
+  }
+
+  return <ClientApp route={route} />
+}
+
+/** The client's side of the portal: their transactions and disputes. */
+function ClientApp({ route }: { route: Exclude<Route, { page: 'staff' | 'staff-case' }> }) {
 
   // Each screen change updates the browser title and moves focus to the main content, so screen reader users hear
   // that the screen changed and keyboard users start from the top of it. The first screen keeps the browser's focus.
@@ -37,7 +54,11 @@ export default function App() {
 
   return (
     <AppShell title="Dispute Portal">
-      {profile.state === 'ready' && <p className={styles.muted}>Signed in as {profile.data.firstName} (demo client)</p>}
+      {profile.state === 'ready' && (
+        <p className={styles.muted}>
+          Signed in as {profile.data.firstName} (demo client). <a href={href.staff()}>Open the staff workbench</a>
+        </p>
+      )}
       <nav className={styles.tabs} aria-label="Main" style={{ marginBottom: 'var(--space-6)' }}>
         <a className={styles.tab} href={href.transactions()} aria-current={inDisputes ? undefined : 'page'}>
           Transactions

@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <Compile Include="..\Disputes.Infrastructure.Tests\PostgresDatabase.cs" Link="PostgresDatabase.cs" />
+    <Compile Include="..\Disputes.Infrastructure.Tests\TestDisputes.cs" Link="TestDisputes.cs" />
   </ItemGroup>
 
   <ItemGroup>

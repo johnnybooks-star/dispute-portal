@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-// A small hash router: the app has four screens, so a routing library would add more than it saves. Hash routes also
+// A small hash router: the app has six screens, so a routing library would add more than it saves. Hash routes also
 // survive a refresh without any server configuration.
 
 export type Route =
@@ -8,11 +8,17 @@ export type Route =
   | { page: 'dispute-form'; transactionId: string }
   | { page: 'disputes'; view: 'active' | 'history' }
   | { page: 'dispute'; id: string }
+  | { page: 'staff' }
+  | { page: 'staff-case'; id: string }
 
 export function parse(hash: string): Route {
-  const [, page, raw] = hash.replace(/^#/, '').split('/')
+  const [, page, raw, rest] = hash.replace(/^#/, '').split('/')
   const value = decode(raw)
   switch (page) {
+    case 'staff': {
+      const id = raw === 'case' ? decode(rest) : undefined
+      return id ? { page: 'staff-case', id } : { page: 'staff' }
+    }
     case 'dispute-form':
       return value ? { page: 'dispute-form', transactionId: value } : { page: 'transactions' }
     case 'disputes':
@@ -39,6 +45,8 @@ export const href = {
   disputeForm: (transactionId: string) => `#/dispute-form/${encodeURIComponent(transactionId)}`,
   disputes: (view: 'active' | 'history' = 'active') => `#/disputes/${view}`,
   dispute: (id: string) => `#/dispute/${encodeURIComponent(id)}`,
+  staff: () => '#/staff',
+  staffCase: (id: string) => `#/staff/case/${encodeURIComponent(id)}`,
 }
 
 export function navigate(to: string) {

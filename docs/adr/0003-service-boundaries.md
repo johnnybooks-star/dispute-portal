@@ -26,7 +26,7 @@ Five deployable services, each with one job:
 |---|---|---|
 | Gateway | Security edge: routing, sign-in, CSRF, rate limits, security headers, hosts the web app | Requests per second |
 | Disputes API | The fast, synchronous path for clients and agents | CPU and latency |
-| Worker | Slow, retryable background work: outbox relay, resolution saga, SLA sweeper | Kafka consumer lag |
+| Worker | Slow, retryable background work: outbox relay, resolution saga (the SLA sweeper moved into the API, see [ADR-0023](0023-staff-workbench.md)) | Kafka consumer lag |
 | Notifications | Turns events into messages; separate so a slow provider can never delay disputes | Kafka consumer lag |
 | Bank simulator | Stands in for core banking and the card scheme; outside the system boundary | Not scaled |
 

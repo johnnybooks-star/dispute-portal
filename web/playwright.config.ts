@@ -19,10 +19,20 @@ export default defineConfig({
   },
   projects: [
     {
-      // A typical mid-range Android phone: the screens are built mobile first.
+      // A typical mid-range Android phone: the client screens are built mobile first.
       name: 'mobile',
+      testIgnore: /staff-.*\.spec\.ts/,
       use: {
         ...devices['Pixel 7'],
+        launchOptions: process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {},
+      },
+    },
+    {
+      // Staff work at a desk, so the workbench is tested on a laptop screen.
+      name: 'desktop',
+      testMatch: /staff-.*\.spec\.ts/,
+      use: {
+        ...devices['Desktop Chrome'],
         launchOptions: process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {},
       },
     },

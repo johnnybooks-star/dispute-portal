@@ -41,6 +41,64 @@ internal sealed class DisputeStore(DisputesDbContext db) : IDisputeStore
 
     public void Add(Dispute dispute) => db.Disputes.Add(dispute);
 
+    public Task<Dispute?> FindForStaffAsync(Guid disputeId, CancellationToken cancellationToken) =>
+        db.Disputes.Include(d => d.Events).SingleOrDefaultAsync(d => d.Id == disputeId, cancellationToken);
+
+    public async Task<StaffWork> ListWorkAsync(StaffMember staff, int limit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(staff);
+        var open = db.Disputes.AsNoTracking();
+
+        // The same order and filter as the queue index (ix_disputes_queue), so the list matches what "take the next
+        // case" hands out.
+        var unassigned = await open
+            .Where(d => d.AssignedAgentId == null && (d.Status == DisputeStatus.Submitted || d.Status == DisputeStatus.Appealed))
+            .OrderByDescending(d => d.Priority).ThenBy(d => d.SlaDueAt)
+            .Take(limit).ToListAsync(cancellationToken);
+        var mine = await open
+            .Where(d => d.AssignedAgentId == staff.Id && d.Status == DisputeStatus.InReview)
+            .OrderBy(d => d.SlaDueAt)
+            .Take(limit).ToListAsync(cancellationToken);
+
+        // Four eyes: a supervisor is not shown a credit they asked for or worked on. Approving checks this again.
+        var approvals = staff.Role != StaffRole.Supervisor
+            ? []
+            : await open
+                .Where(d => d.Status == DisputeStatus.PendingApproval
+                    && d.ApprovalRequestedBy != staff.Id && d.AssignedAgentId != staff.Id)
+                .OrderBy(d => d.SlaDueAt)
+                .Take(limit).ToListAsync(cancellationToken);
+        var waiting = await open
+            .Where(d => d.Status == DisputeStatus.AwaitingClientInfo)
+            .OrderBy(d => d.ClientInfoDueAt)
+            .Take(limit).ToListAsync(cancellationToken);
+
+        return new StaffWork(unassigned, mine, approvals, waiting);
+    }
+
+    public async Task<Dispute?> ClaimNextAsync(Guid agentId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        // The row stays locked until the claim is saved, so agents claiming at once skip it and take the next one.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        if (await DisputeQueue.LockNextAsync(db, agentId, cancellationToken) is not { } id)
+        {
+            return null;
+        }
+
+        var dispute = await db.Disputes.Include(d => d.Events).SingleAsync(d => d.Id == id, cancellationToken);
+        dispute.Claim(agentId, now);
+        await SaveAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return dispute;
+    }
+
+    public async Task<IReadOnlyList<Dispute>> ListDueForSweepAsync(DateTimeOffset now, CancellationToken cancellationToken) =>
+        await db.Disputes
+            .Include(d => d.Events)
+            .Where(d => (d.Status == DisputeStatus.AwaitingClientInfo && d.ClientInfoDueAt < now)
+                || (d.Status == DisputeStatus.Declined && (d.AppealedAt != null || d.DeclinedAt < now.AddDays(-1))))
+            .ToListAsync(cancellationToken);
+
     public async Task SaveAsync(CancellationToken cancellationToken)
     {
         try

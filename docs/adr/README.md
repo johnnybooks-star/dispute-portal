@@ -21,6 +21,7 @@ New records start from [template.md](template.md).
 | [0020](0020-kubernetes-with-helm.md) | Kubernetes with a Helm chart, proven on a throwaway kind cluster in CI | Accepted |
 | [0021](0021-aws-with-terraform.md) | AWS with Terraform, validated in CI and not applied | Accepted |
 | [0022](0022-helping-before-a-consultant.md) | Suggest a better-fitting reason, and check the client's transactions at lodging | Accepted |
+| [0023](0023-staff-workbench.md) | A staff workbench on the same API, with a queue that hands out cases | Accepted |
 
 Numbers 0006 to 0012 and 0014 are reserved for the decisions that follow (sagas, authentication, service-to-service
 calls, realtime, concurrency, caching, ingress and design tokens).
