@@ -54,6 +54,12 @@
     <!-- Timeouts, retries and the circuit breaker around core banking (Polly v8, BSD-3-Clause), with its logs and metrics. -->
     <PackageVersion Include="Polly.Core" Version="8.9.1" />
     <PackageVersion Include="Polly.Extensions" Version="8.9.1" />
+    <!-- Valkey (Redis-compatible): a short cache of core banking reads, the gateway's session keys and its shared
+         rate-limit counter. -->
+    <PackageVersion Include="Microsoft.Extensions.Caching.Hybrid" Version="10.11.1" />
+    <PackageVersion Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.AspNetCore.DataProtection.StackExchangeRedis" Version="10.0.16" />
+    <PackageVersion Include="StackExchange.Redis" Version="3.5.0" />
     <!-- Pulled in by the OpenID Connect handler at 10.0.2, which has a high-severity advisory (GHSA-jhxf-6qff-p2jg);
          pinned to the patched platform release. -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
@@ -61,6 +67,7 @@
     <PackageVersion Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.21.0" />
     <PackageVersion Include="Shouldly" Version="4.3.0" />
+    <PackageVersion Include="Testcontainers" Version="4.17.0" />
     <PackageVersion Include="Testcontainers.Kafka" Version="4.17.0" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <PackageVersion Include="xunit.v3" Version="4.0.4" />

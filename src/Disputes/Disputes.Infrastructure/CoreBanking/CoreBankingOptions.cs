@@ -44,4 +44,15 @@ public sealed record CoreBankingOptions
 
     [Range(typeof(TimeSpan), "00:00:00.500", "00:10:00")]
     public TimeSpan BreakDuration { get; set; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>How long a client's profile (their first name) is kept in the cache. Zero turns the cache off.</summary>
+    [Range(typeof(TimeSpan), "00:00:00", "01:00:00")]
+    public TimeSpan CacheProfileFor { get; set; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// How long a client's transaction list is kept. Short, because a pending payment can post at any moment; the
+    /// transaction a dispute is lodged on is always read fresh. Zero turns the cache off.
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:00:00", "00:10:00")]
+    public TimeSpan CacheTransactionsFor { get; set; } = TimeSpan.FromSeconds(60);
 }

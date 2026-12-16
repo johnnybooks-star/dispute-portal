@@ -10,6 +10,8 @@
     <PackageReference Include="Grpc.Net.ClientFactory" />
     <PackageReference Include="Polly.Core" />
     <PackageReference Include="Polly.Extensions" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" />
+    <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" />
     <!-- Only needed by the dotnet-ef tool at design time; not shipped with the application. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
   </ItemGroup>
