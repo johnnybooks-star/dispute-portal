@@ -17,22 +17,26 @@ groups:
     rules:
       - record: slo:client_requests_failing:ratio_rate5m
         expr: |
-          sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_response_status_code=~"5.."}[5m]))
+          # Until the first 5xx there is no such series; count it as none rather than leave the ratio empty.
+          (sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_response_status_code=~"5.."}[5m])) or vector(0))
           /
           sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}"}[5m]))
       - record: slo:client_requests_failing:ratio_rate30m
         expr: |
-          sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_response_status_code=~"5.."}[30m]))
+          # Until the first 5xx there is no such series; count it as none rather than leave the ratio empty.
+          (sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_response_status_code=~"5.."}[30m])) or vector(0))
           /
           sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}"}[30m]))
       - record: slo:client_requests_failing:ratio_rate1h
         expr: |
-          sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_response_status_code=~"5.."}[1h]))
+          # Until the first 5xx there is no such series; count it as none rather than leave the ratio empty.
+          (sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_response_status_code=~"5.."}[1h])) or vector(0))
           /
           sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}"}[1h]))
       - record: slo:client_requests_failing:ratio_rate6h
         expr: |
-          sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_response_status_code=~"5.."}[6h]))
+          # Until the first 5xx there is no such series; count it as none rather than leave the ratio empty.
+          (sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_response_status_code=~"5.."}[6h])) or vector(0))
           /
           sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}"}[6h]))
       - record: slo:client_reads_slower_than_300ms:ratio_rate5m

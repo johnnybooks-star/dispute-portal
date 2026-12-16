@@ -48,7 +48,7 @@ minute, not exactly one active relay, a message set aside, and a notification de
 | Where | What |
 |---|---|
 | [`slo-rules.yaml`](../deploy/helm/dispute-portal/files/slo-rules.yaml) | Recording rules for each objective's bad-request ratio over 5 minutes, 30 minutes, 1 hour and 6 hours, and the alerts |
-| [`slo-rules.test.yaml`](../ops/monitoring/slo-rules.test.yaml) | Unit tests: a sustained failure rate pages, failures inside the budget and a two-minute blip don't, slow reads page while very slow ones don't, and each event alert fires only after its delay |
+| [`slo-rules.test.yaml`](../ops/monitoring/slo-rules.test.yaml) | Unit tests: the failing ratio reads 0, not nothing, before the first 5xx; a sustained failure rate pages, failures inside the budget and a two-minute blip don't, slow reads page while very slow ones don't, and each event alert fires only after its delay |
 | [`dispute-portal-dashboard.json`](../deploy/helm/dispute-portal/files/dispute-portal-dashboard.json) | The objectives, the budget left, burn rates against the alert lines, traffic by status, latency, and the event pipeline |
 
 Both files are used as they are by the compose stack (Grafana at http://localhost:3000, under Dashboards and

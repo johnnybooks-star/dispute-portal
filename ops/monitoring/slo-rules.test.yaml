@@ -7,6 +7,16 @@ tests:
 - interval: 1m
   input_series:
   - series: http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", http_response_status_code="200"}
+    values: 0+100x20
+  promql_expr_test:
+  - expr: slo:client_requests_failing:ratio_rate5m
+    eval_time: 10m
+    exp_samples:
+    - labels: slo:client_requests_failing:ratio_rate5m
+      value: 0
+- interval: 1m
+  input_series:
+  - series: http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", http_response_status_code="200"}
     values: 0+95x120
   - series: http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", http_response_status_code="500"}
     values: 0+5x120
