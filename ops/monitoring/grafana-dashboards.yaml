@@ -1,0 +1,12 @@
+# Loads the Dispute Portal dashboard into the Grafana LGTM container in docker-compose.yml. The dashboard itself lives
+# with the Helm chart (deploy/helm/dispute-portal/files), so compose and Kubernetes show the same one.
+apiVersion: 1
+
+providers:
+  - name: "Dispute Portal"
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /otel-lgtm/dashboards
+      foldersFromFilesStructure: false

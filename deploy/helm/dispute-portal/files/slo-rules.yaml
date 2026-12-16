@@ -1,0 +1,239 @@
+# Service level objectives for the Dispute Portal, as Prometheus recording and alerting rules (docs/slo.md).
+#
+# One source for every environment: the compose stack loads this file into the Grafana LGTM container's Prometheus,
+# and the Helm chart renders it as a PrometheusRule when monitoring.prometheusRule.enabled is set. CI checks it with
+# promtool and runs the unit tests in ops/monitoring/slo-rules.test.yaml, which prove each alert fires when it should
+# and stays quiet when it shouldn't.
+#
+# The alerts are multi-window burn-rate alerts (Google SRE workbook): a fast one that pages when 2% of a 30-day budget
+# goes in an hour, and a slow one that raises a ticket when 5% goes in six hours. Each needs a short window to agree,
+# so an alert clears soon after the problem stops, and a brief blip never pages anyone.
+#
+# Requests are measured at the gateway, which sees what the client sees. Lodging is measured at the API, because at
+# the gateway every API call shares one proxy route and a lodging can't be told apart from other changes.
+
+groups:
+  - name: dispute-portal-slo-ratios
+    rules:
+      - record: slo:client_requests_failing:ratio_rate5m
+        expr: |
+          sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_response_status_code=~"5.."}[5m]))
+          /
+          sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}"}[5m]))
+      - record: slo:client_requests_failing:ratio_rate30m
+        expr: |
+          sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_response_status_code=~"5.."}[30m]))
+          /
+          sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}"}[30m]))
+      - record: slo:client_requests_failing:ratio_rate1h
+        expr: |
+          sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_response_status_code=~"5.."}[1h]))
+          /
+          sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}"}[1h]))
+      - record: slo:client_requests_failing:ratio_rate6h
+        expr: |
+          sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_response_status_code=~"5.."}[6h]))
+          /
+          sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}"}[6h]))
+      - record: slo:client_reads_slower_than_300ms:ratio_rate5m
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", le="0.3"}[5m]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET"}[5m]))
+          )
+      - record: slo:client_reads_slower_than_300ms:ratio_rate30m
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", le="0.3"}[30m]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET"}[30m]))
+          )
+      - record: slo:client_reads_slower_than_300ms:ratio_rate1h
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", le="0.3"}[1h]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET"}[1h]))
+          )
+      - record: slo:client_reads_slower_than_300ms:ratio_rate6h
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", le="0.3"}[6h]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET"}[6h]))
+          )
+      - record: slo:client_reads_slower_than_1s:ratio_rate5m
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", le="1"}[5m]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET"}[5m]))
+          )
+      - record: slo:client_reads_slower_than_1s:ratio_rate30m
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", le="1"}[30m]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET"}[30m]))
+          )
+      - record: slo:client_reads_slower_than_1s:ratio_rate1h
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", le="1"}[1h]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET"}[1h]))
+          )
+      - record: slo:client_reads_slower_than_1s:ratio_rate6h
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET", le="1"}[6h]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="gateway", http_route="/api/{**catch-all}", http_request_method="GET"}[6h]))
+          )
+      - record: slo:lodgings_slower_than_500ms:ratio_rate5m
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="disputes-api", http_route="/api/v{version:apiVersion}/disputes", http_request_method="POST", le="0.5"}[5m]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="disputes-api", http_route="/api/v{version:apiVersion}/disputes", http_request_method="POST"}[5m]))
+          )
+      - record: slo:lodgings_slower_than_500ms:ratio_rate30m
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="disputes-api", http_route="/api/v{version:apiVersion}/disputes", http_request_method="POST", le="0.5"}[30m]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="disputes-api", http_route="/api/v{version:apiVersion}/disputes", http_request_method="POST"}[30m]))
+          )
+      - record: slo:lodgings_slower_than_500ms:ratio_rate1h
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="disputes-api", http_route="/api/v{version:apiVersion}/disputes", http_request_method="POST", le="0.5"}[1h]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="disputes-api", http_route="/api/v{version:apiVersion}/disputes", http_request_method="POST"}[1h]))
+          )
+      - record: slo:lodgings_slower_than_500ms:ratio_rate6h
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="disputes-api", http_route="/api/v{version:apiVersion}/disputes", http_request_method="POST", le="0.5"}[6h]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="disputes-api", http_route="/api/v{version:apiVersion}/disputes", http_request_method="POST"}[6h]))
+          )
+
+  - name: dispute-portal-slo-alerts
+    rules:
+      - alert: ClientRequestsFailingFastBurn
+        # 2% of the month's error budget in an hour: someone looks now.
+        expr: slo:client_requests_failing:ratio_rate1h > 0.0144 and slo:client_requests_failing:ratio_rate5m > 0.0144
+        for: 2m
+        labels:
+          severity: page
+          slo: slo:client_requests_failing
+        annotations:
+          summary: "Client requests are failing: the error budget is burning 14 times too fast"
+          description: "Objective: 99.9% of client API requests do not fail with a 5xx. At this rate the month's budget is gone in about two days. See docs/slo.md and docs/runbooks."
+      - alert: ClientRequestsFailingSlowBurn
+        # 5% of the budget in six hours: fix it during working hours.
+        expr: slo:client_requests_failing:ratio_rate6h > 0.006 and slo:client_requests_failing:ratio_rate30m > 0.006
+        for: 15m
+        labels:
+          severity: ticket
+          slo: slo:client_requests_failing
+        annotations:
+          summary: "Client requests are failing: the error budget is burning 6 times too fast"
+          description: "Objective: 99.9% of client API requests do not fail with a 5xx. At this rate the month's budget is gone in about five days. See docs/slo.md."
+      - alert: ClientReadsSlowFastBurn
+        # 2% of the month's error budget in an hour: someone looks now.
+        expr: slo:client_reads_slower_than_300ms:ratio_rate1h > 0.72 and slo:client_reads_slower_than_300ms:ratio_rate5m > 0.72
+        for: 2m
+        labels:
+          severity: page
+          slo: slo:client_reads_slower_than_300ms
+        annotations:
+          summary: "Pages are loading slowly: the error budget is burning 14 times too fast"
+          description: "Objective: 95% of reads answered within 300 ms. At this rate the month's budget is gone in about two days. See docs/slo.md and docs/runbooks."
+      - alert: ClientReadsSlowSlowBurn
+        # 5% of the budget in six hours: fix it during working hours.
+        expr: slo:client_reads_slower_than_300ms:ratio_rate6h > 0.3 and slo:client_reads_slower_than_300ms:ratio_rate30m > 0.3
+        for: 15m
+        labels:
+          severity: ticket
+          slo: slo:client_reads_slower_than_300ms
+        annotations:
+          summary: "Pages are loading slowly: the error budget is burning 6 times too fast"
+          description: "Objective: 95% of reads answered within 300 ms. At this rate the month's budget is gone in about five days. See docs/slo.md."
+      - alert: ClientReadsVerySlowFastBurn
+        # 2% of the month's error budget in an hour: someone looks now.
+        expr: slo:client_reads_slower_than_1s:ratio_rate1h > 0.144 and slo:client_reads_slower_than_1s:ratio_rate5m > 0.144
+        for: 2m
+        labels:
+          severity: page
+          slo: slo:client_reads_slower_than_1s
+        annotations:
+          summary: "Some pages take over a second: the error budget is burning 14 times too fast"
+          description: "Objective: 99% of reads answered within 1 s. At this rate the month's budget is gone in about two days. See docs/slo.md and docs/runbooks."
+      - alert: ClientReadsVerySlowSlowBurn
+        # 5% of the budget in six hours: fix it during working hours.
+        expr: slo:client_reads_slower_than_1s:ratio_rate6h > 0.06 and slo:client_reads_slower_than_1s:ratio_rate30m > 0.06
+        for: 15m
+        labels:
+          severity: ticket
+          slo: slo:client_reads_slower_than_1s
+        annotations:
+          summary: "Some pages take over a second: the error budget is burning 6 times too fast"
+          description: "Objective: 99% of reads answered within 1 s. At this rate the month's budget is gone in about five days. See docs/slo.md."
+      - alert: LodgingSlowFastBurn
+        # 2% of the month's error budget in an hour: someone looks now.
+        expr: slo:lodgings_slower_than_500ms:ratio_rate1h > 0.72 and slo:lodgings_slower_than_500ms:ratio_rate5m > 0.72
+        for: 2m
+        labels:
+          severity: page
+          slo: slo:lodgings_slower_than_500ms
+        annotations:
+          summary: "Lodging a dispute is slow: the error budget is burning 14 times too fast"
+          description: "Objective: 95% of lodgings answered within 500 ms. At this rate the month's budget is gone in about two days. See docs/slo.md and docs/runbooks."
+      - alert: LodgingSlowSlowBurn
+        # 5% of the budget in six hours: fix it during working hours.
+        expr: slo:lodgings_slower_than_500ms:ratio_rate6h > 0.3 and slo:lodgings_slower_than_500ms:ratio_rate30m > 0.3
+        for: 15m
+        labels:
+          severity: ticket
+          slo: slo:lodgings_slower_than_500ms
+        annotations:
+          summary: "Lodging a dispute is slow: the error budget is burning 6 times too fast"
+          description: "Objective: 95% of lodgings answered within 500 ms. At this rate the month's budget is gone in about five days. See docs/slo.md."
+
+  - name: dispute-portal-events
+    rules:
+      # Thresholds from docs/operations.md, which says what each one usually means and what to do.
+      - alert: OutboxLagHigh
+        expr: max(outbox_lag_seconds) > 60
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "Dispute events have waited over a minute to reach Kafka"
+          description: "Kafka is down, no relay is active, or a message is being refused. See 'The outbox relay' in docs/operations.md."
+      - alert: OutboxNoActiveRelay
+        expr: sum(outbox_active) != 1 or absent(outbox_active)
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "Not exactly one outbox relay is active"
+          description: "No worker is running, or none holds the relay lock. Events wait in the outbox meanwhile. See docs/operations.md."
+      - alert: OutboxMessageSetAside
+        expr: max(outbox_failed) > 0
+        for: 1m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "A dispute event was set aside and needs a decision"
+          description: "Kafka refused a message after its last attempt. The worker's log says which and why. See docs/operations.md."
+      - alert: NotificationDeadLettered
+        expr: sum(increase(notifications_dead_lettered_total[10m])) > 0
+        labels:
+          severity: ticket
+        annotations:
+          summary: "An event could not be read and went to the dead-letter topic"
+          description: "A client may not have been told about a change. See 'Notifications' in docs/operations.md."

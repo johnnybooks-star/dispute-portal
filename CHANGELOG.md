@@ -12,6 +12,10 @@ The first release: a client can view their transactions, dispute one, follow it 
 - Customer flow: transactions with whether each can be disputed and why not, lodging a dispute with a committed
   resolution date, active and history views, the timeline, and withdraw, answer, appeal and an urgent flag for
   clients who can't cover essentials.
+- Alerts and a dashboard for the service level objectives: multi-window burn-rate alerts on every objective and
+  alerts on the event pipeline, unit-tested with promtool, loaded into the compose stack's Grafana and rendered by
+  the Helm chart for the Prometheus Operator. Request-duration buckets now have an edge at every objective's
+  threshold, so "within 300 ms" is counted rather than estimated.
 - "Why this date?" under every resolution promise: how long this kind of dispute takes and why, whether an appeal
   or a consultant set the date again, and that an urgent case is dealt with first.
 - Staff workbench: a work queue where "take the next case" hands out the most urgent case and never the same one

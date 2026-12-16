@@ -252,10 +252,17 @@ services:
     restart: "no"
 
   # Grafana with Tempo (traces), Prometheus (metrics), Loki (logs) and an OpenTelemetry collector, in one container.
+  # It loads the SLO and event alert rules and the Dispute Portal dashboard, the same files the Helm chart uses
+  # (docs/slo.md). Open http://localhost:3000 and look under Dashboards and Alerting.
   lgtm:
     image: grafana/otel-lgtm:0.42.0@sha256:4985d774edb38c05314eb517b929af7464340d8e025e4aff789d395ca74281f1
     ports:
       - "127.0.0.1:3000:3000"
+    volumes:
+      - ./ops/monitoring/prometheus.yaml:/otel-lgtm/prometheus.yaml:ro
+      - ./deploy/helm/dispute-portal/files/slo-rules.yaml:/otel-lgtm/rules/slo-rules.yaml:ro
+      - ./ops/monitoring/grafana-dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/dispute-portal.yaml:ro
+      - ./deploy/helm/dispute-portal/files/dispute-portal-dashboard.json:/otel-lgtm/dashboards/dispute-portal.json:ro
     restart: unless-stopped
 
 volumes:

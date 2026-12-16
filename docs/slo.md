@@ -24,13 +24,41 @@ changes that are not fixes wait until the service is back within its objective.
 
 - **Requests and latency:** the gateway's `http.server.request.duration` histogram (OpenTelemetry, ASP.NET Core's
   own), by route and status code, exported to the collector. The gateway sees what the client sees, including the
-  API's time and its own.
+  API's time and its own. Its buckets have an edge at every threshold here (300 ms, 500 ms, 1 s), so "within 300 ms"
+  is counted, not estimated (`SloMetricTests`).
+- **Lodging latency** is measured at the API, on its `POST /api/v1/disputes` route: at the gateway every API call
+  shares one proxy route, so a lodging can't be told apart from other changes.
 - **Event freshness:** `outbox.lag`, the age of the oldest unpublished event on the database's own clock
   ([operations](operations.md)).
 - **Messages:** consumer lag of the `notifications` group, and `notifications.handled` by outcome.
 
-Alerting on these is designed, not built: burn-rate alerts (fast, 2% of the budget in an hour; slow, 5% in six hours)
-on the request and latency objectives, and the thresholds in [operations](operations.md) for lag.
+## Alerts and the dashboard
+
+Every objective has two burn-rate alerts (the multi-window method from Google's SRE workbook):
+
+| Alert | Fires when | Severity |
+|---|---|---|
+| Fast burn | 2% of the month's budget goes in an hour: the 1-hour **and** 5-minute rates are both over 14.4 times the budget | Page |
+| Slow burn | 5% of the budget goes in six hours: the 6-hour **and** 30-minute rates are both over 6 times the budget | Ticket |
+
+The short window has to agree, so an alert clears within minutes of the problem stopping, and a brief blip never
+pages anyone. The event pipeline has alerts on the thresholds in [operations](operations.md): events waiting over a
+minute, not exactly one active relay, a message set aside, and a notification dead-lettered.
+
+| Where | What |
+|---|---|
+| [`slo-rules.yaml`](../deploy/helm/dispute-portal/files/slo-rules.yaml) | Recording rules for each objective's bad-request ratio over 5 minutes, 30 minutes, 1 hour and 6 hours, and the alerts |
+| [`slo-rules.test.yaml`](../ops/monitoring/slo-rules.test.yaml) | Unit tests: a sustained failure rate pages, failures inside the budget and a two-minute blip don't, slow reads page while very slow ones don't, and each event alert fires only after its delay |
+| [`dispute-portal-dashboard.json`](../deploy/helm/dispute-portal/files/dispute-portal-dashboard.json) | The objectives, the budget left, burn rates against the alert lines, traffic by status, latency, and the event pipeline |
+
+Both files are used as they are by the compose stack (Grafana at http://localhost:3000, under Dashboards and
+Alerting) and by the Helm chart (`monitoring.prometheusRule.enabled` and `monitoring.dashboard.enabled`, for the
+Prometheus Operator and Grafana's dashboard sidecar). CI checks the rules and every dashboard query with promtool,
+runs the unit tests, and after the load test checks that Grafana loaded the rules and dashboard and that every metric
+the rules read exists under the name they use.
+
+Consumer lag of the `notifications` group has no alert yet: it needs a Kafka exporter, which the compose stack
+doesn't run. The dead-letter alert and `notifications.handled` cover the failures that lose a message.
 
 ## The load test
 
