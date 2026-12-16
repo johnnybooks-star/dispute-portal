@@ -12,6 +12,7 @@ if (await HealthCheckCommand.TryRunAsync(args) is { } exitCode)
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults("gateway");
+builder.AddSignIn();
 builder.AddSecurityHeaders();
 builder.AddTraceContextBoundary();
 builder.Services.AddReverseProxy()
@@ -28,9 +29,11 @@ if (TrustedProxies.AnyConfigured(app.Configuration))
 {
     app.UseForwardedHeaders();
 }
+app.UseSignIn();
 app.UseRateLimiter();
 app.UseWebAppStaticFiles();
 
+app.MapSignInEndpoints(app.Configuration);
 app.MapReverseProxy();
 app.MapWebAppFallback();
 

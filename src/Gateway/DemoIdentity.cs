@@ -42,6 +42,7 @@ internal static class DemoIdentity
         }
 
         var staff = ReadStaff(configuration);
+        var signIn = SignIn.IsEnabled(configuration);
 
         return proxy.AddTransforms(context =>
         {
@@ -55,7 +56,11 @@ internal static class DemoIdentity
             {
                 var request = transform.HttpContext.Request;
                 var headers = transform.ProxyRequest.Headers;
-                if (!request.Path.StartsWithSegments(StaffPathPrefix, StringComparison.OrdinalIgnoreCase))
+                if (signIn)
+                {
+                    AddSignedInIdentity(transform.HttpContext.User, request, headers);
+                }
+                else if (!request.Path.StartsWithSegments(StaffPathPrefix, StringComparison.OrdinalIgnoreCase))
                 {
                     if (customerId is not null)
                     {
@@ -72,6 +77,38 @@ internal static class DemoIdentity
                 return ValueTask.CompletedTask;
             });
         });
+    }
+
+    /// <summary>
+    /// With sign-in on: the client's id on client routes, and the member of staff on the staff area, from the session's
+    /// claims. A claim that isn't a valid id or a known role signs nobody in, so the API answers 401.
+    /// </summary>
+    private static void AddSignedInIdentity(System.Security.Claims.ClaimsPrincipal user, HttpRequest request, System.Net.Http.Headers.HttpRequestHeaders headers)
+    {
+        if (user.Identity?.IsAuthenticated != true)
+        {
+            return;
+        }
+
+        if (!request.Path.StartsWithSegments(StaffPathPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            if (Guid.TryParse(user.FindFirst(SignIn.CustomerIdClaim)?.Value, out var customerId) && customerId != Guid.Empty)
+            {
+                headers.TryAddWithoutValidation(Header, customerId.ToString());
+            }
+
+            return;
+        }
+
+        var role = user.FindFirst(SignIn.StaffRoleClaim)?.Value;
+        if (Guid.TryParse(user.FindFirst(SignIn.StaffIdClaim)?.Value, out var staffId) && staffId != Guid.Empty
+            && role is not null && Roles.Contains(role, StringComparer.Ordinal))
+        {
+            var name = user.FindFirst(SignIn.FirstNameClaim)?.Value;
+            headers.TryAddWithoutValidation(StaffIdHeader, staffId.ToString());
+            headers.TryAddWithoutValidation(StaffRoleHeader, role);
+            headers.TryAddWithoutValidation(StaffNameHeader, string.IsNullOrWhiteSpace(name) || name.Any(char.IsControl) ? "Colleague" : name.Trim());
+        }
     }
 
     /// <summary>The configured demo staff by persona key. A persona that is half set up stops the gateway starting.</summary>
