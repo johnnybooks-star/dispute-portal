@@ -84,7 +84,8 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 
 **Stack in use:** C# and .NET 10, ASP.NET Core minimal APIs, EF Core 10 with Npgsql, PostgreSQL 18, React 19 with
 TypeScript and Vite, YARP, Apache Kafka 4 (KRaft) with Confluent.Kafka, OpenTelemetry, Docker, Kubernetes with Helm,
-GitHub Actions, Terraform for AWS, Valkey with StackExchange.Redis and HybridCache, gRPC with Polly.
+GitHub Actions, Terraform for AWS, Valkey with StackExchange.Redis and HybridCache, gRPC with Polly, S3 with Object
+Lock (SeaweedFS locally) and ClamAV, Argo Rollouts, the External Secrets Operator, CodeQL, and cosign with Kyverno.
 
 ## Run the full stack with Docker Compose
 
@@ -125,16 +126,23 @@ Stop with `docker compose down` (keeps the database) or `docker compose down --v
 
 The Helm chart in [deploy/helm/dispute-portal](deploy/helm/dispute-portal/README.md) deploys the gateway, API, relay
 and notifications, and runs the migrations before each release. To see it work end to end on your own machine, with
-docker, kind, kubectl, helm, curl, jq and openssl installed:
+docker, kind, kubectl, helm, curl, jq, openssl and sha256sum installed:
 
 ```bash
 make kind                     # or scripts/kind-smoke.sh --keep, to leave the cluster running and look around
 ```
 
-It builds the images, creates a throwaway kind cluster with the same PostgreSQL and Kafka images as compose, installs
-the chart, lodges a dispute through the gateway, waits for the client's SMS, runs the partition job, checks that the
-management port serves health only and that the network policies hold, and upgrades the release so every service
-rolls. CI runs the same on every pull request. It refuses to touch a kind cluster it did not create. The chart's
+It builds the images and creates a throwaway kind cluster with the same PostgreSQL, Kafka and SeaweedFS images as
+compose, and with Argo Rollouts and the External Secrets Operator installed. Then it:
+
+- installs the chart, with the services' Secret filled by the operator as it would be from AWS Secrets Manager;
+- lodges a dispute through the gateway, waits for the client's SMS, and adds a document and downloads it unchanged;
+- runs the partition job, and checks that the management port serves health only and that the network policies hold;
+- upgrades the release, so the gateway and the API go out as canaries and the other services roll;
+- releases an API version whose pods never become ready, and checks it is aborted by itself while the client keeps
+  being served.
+
+CI runs the same on every pull request. It refuses to touch a kind cluster it did not create. The chart's
 README lists what a real environment must provide first (the Secrets, the logins, the topics and Kafka users), and
 the chart is safe by default: demo mode is off, and it refuses to render an unsafe combination.
 
@@ -170,19 +178,21 @@ change.
 | Tests | What they prove |
 |---|---|
 | `tests/Disputes.Domain.Tests` | Every rule, every action from every status, the calendar, and that the client terms match the rules |
-| `tests/Disputes.Infrastructure.Tests` | Against real PostgreSQL: migrations, constraints, triggers, roles, partitions, the audit trail and the outbox |
-| `tests/Disputes.Api.Tests` | The client flow over HTTP against PostgreSQL as the least-privilege login: identity, ownership, versions, errors |
-| `tests/Gateway.Tests` | Routing, security headers, the identity header, forwarding headers, rate limits, trace boundary, caching, no cookies, and health on the management port only (on real ports) |
+| `tests/Disputes.Infrastructure.Tests` | Against real PostgreSQL: migrations, constraints, triggers, roles, partitions, the audit trail and the outbox. Also the core banking adapter's timeouts, retries and circuit breaker, the Valkey cache, ClamAV against a stand-in daemon, and the evidence store against SeaweedFS with Object Lock |
+| `tests/Disputes.Api.Tests` | The client and staff flows over HTTP against PostgreSQL as the least-privilege login: identity, ownership, roles, four eyes, versions, documents, errors |
+| `tests/Gateway.Tests` | Routing, security headers, the identity header, sign-in and sessions, forwarding headers, rate limits shared through Valkey, request size limits, trace boundary, caching, no cookies, and health on the management port only (on real ports) |
 | `tests/BuildingBlocks.Tests` | The audit hash chain and its shared test vectors |
 | `tests/Contracts.Tests` | Integration events on the wire match the published examples, and carry nothing personal |
-| `tests/Notifications.Tests` | Against real PostgreSQL and real Kafka: message text, once per event, late events only while still true, untrustworthy values refused, two consumers racing, staying in the group through an outage, the dead-letter topic, committing only after handling, the service's database rights and start-up checks |
+| `tests/Notifications.Tests` | Against real PostgreSQL and real Kafka: message text, once per event, late events only while still true, untrustworthy values refused, two consumers racing, staying in the group through an outage, the dead-letter topic, committing only after handling, sending through the messaging gateway without ever sending twice, the service's database rights and start-up checks |
 | `tests/Worker.Tests` | The outbox relay against real PostgreSQL and real Kafka: order per dispute, retries, setting aside, one active relay, failover, clean-up, trace context, and the whole path to the topic |
 | `tests/Architecture.Tests` | Layer rules, banned packages, lock files, no writes around the audit trail, every image and CI action pinned by digest |
 | `web/e2e` | The client flow in a real browser at phone size, keyboard access, and no WCAG 2.2 A or AA violations on any screen |
 
 CI also builds the service images and scans them for vulnerabilities, starts the compose stack and the demo container,
 runs the browser tests against the demo, and checks the client flow, the users each process runs as, and the
-least-privilege login in each. The demo image itself is not scanned: it is for local evaluation, not deployment.
+least-privilege login in each. It runs Semgrep and CodeQL, gitleaks over the whole history, the SLO rule tests,
+Terraform's checks and the kind install. From main, the Images workflow publishes the four service images, signed
+and verified. The demo image itself is not scanned: it is for local evaluation, not deployment.
 
 ## Develop locally
 
@@ -208,6 +218,10 @@ flowchart LR
   gateway -- /api + X-Customer-Id --> api[Disputes API<br/>x2 instances]
   api -- gRPC --> core[Core banking<br/>bank simulator locally]
   api --> postgres[(PostgreSQL)]
+  api -- documents, write-once --> s3[(S3 with Object Lock<br/>SeaweedFS locally)]
+  api -- scan before keeping --> clamav[ClamAV]
+  gateway -- rate limits, session keys --> valkey[(Valkey)]
+  api -- core banking cache --> valkey
   migrate[Migrate job<br/>runs once per release] -- schema owner --> postgres
   worker[Worker x2<br/>outbox relay,<br/>one active] -- reads the outbox --> postgres
   worker -- dispute events, in order --> kafka[(Kafka)]
@@ -237,6 +251,13 @@ All under `/api/v1`, for the signed-in client only. Errors are RFC 9457 problem 
 | `GET /disputes?view=active\|history` | The client's disputes still open, or ended |
 | `GET /disputes/{id}` | One dispute with its timeline and the actions available now; 404 if it is not the client's |
 | `POST /disputes/{id}/withdraw`, `/answer`, `/appeal`; `PUT /disputes/{id}/hardship` | Act on a dispute; need `If-Match` with the ETag: 428 without it, 412 if the dispute has changed |
+| `POST /disputes/{id}/evidence` | Add a supporting document (multipart, one `file`; PDF, JPEG or PNG up to 5 MB, five per dispute); needs `If-Match`. 415 or 422 for a file that is refused, 503 if it can't be scanned or kept right now |
+| `GET /disputes/{id}/evidence/{evidenceId}` | Download one of the client's documents, as an attachment, only if it still matches its SHA-256 |
+
+Staff routes are under `/api/v1/staff`, for staff signed in through the gateway only: `GET /work` and
+`POST /work/claim-next` for the queue; `GET /disputes/{id}` and the document download for a case; and `POST
+/disputes/{id}/` `claim`, `request-info`, `uphold`, `decline`, `resolution-date`, `complete`, `approve` and `reject`,
+each with `If-Match`. Which roles may do what is in [ADR-0023](docs/adr/0023-staff-workbench.md).
 
 ## Controls
 
