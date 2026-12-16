@@ -31,6 +31,20 @@
         "resolved": "10.2.1",
         "contentHash": "jMBztsVim+rYVrkNY23dMuOjTGXGQ9+je1xb3i17KgUof7OcBZtMMDduEWoCQ52SpTlYqKsuzgJyUMCMOFCBfg=="
       },
+      "AWSSDK.Core": {
+        "type": "Transitive",
+        "resolved": "4.1.100",
+        "contentHash": "wxD2Nvym47/wPcUzMRljyO/N27sJmNU7zJnxRMdFbNLboP8yxbFscFS2J97gabsQNSSHT1Hp8TAT1dCZfF1Syw==",
+        "dependencies": {
+          "AWSSDK.Extensions.Numerics": "[4.1.100, 5.0.0)",
+          "System.IO.Hashing": "11.0.0"
+        }
+      },
+      "AWSSDK.Extensions.Numerics": {
+        "type": "Transitive",
+        "resolved": "4.1.100",
+        "contentHash": "NrBfkUSdDNYI3HmFqPiK0RDVbEnTaXiu29JIPUCqftLhLxaFAy1DaZCzSMQeMSYPI22u+C6mUW6GVOSp7L+lRA=="
+      },
       "Grpc.Net.Client": {
         "type": "Transitive",
         "resolved": "2.85.0",
@@ -102,8 +116,8 @@
       },
       "System.IO.Hashing": {
         "type": "Transitive",
-        "resolved": "10.0.13",
-        "contentHash": "ZlcywyQ7FJmgOV2nctdfOEPGS0kRK8T2CdOoPr6F4HPYpmjSo6GQfj3yTyOzNO6B+2U84/JKSPkJJMWqLmVsMw=="
+        "resolved": "11.0.0",
+        "contentHash": "U+Bv2qCYt6eONi+arSP0QIp4uTO6os6uceBsqiAwruZ+Wo2HrRhO/0tj38M9URJtS+4DhAtT3ka2TGNFYsnhyQ=="
       },
       "DisputePortal.BuildingBlocks": {
         "type": "Project",
@@ -134,6 +148,7 @@
       "DisputePortal.Disputes.Infrastructure": {
         "type": "Project",
         "dependencies": {
+          "AWSSDK.S3": "[4.1.100, )",
           "DisputePortal.BuildingBlocks": "[1.0.0, )",
           "DisputePortal.Contracts": "[1.0.0, )",
           "DisputePortal.Disputes.Application": "[1.0.0, )",
@@ -144,6 +159,15 @@
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.4, )",
           "Polly.Core": "[8.9.1, )",
           "Polly.Extensions": "[8.9.1, )"
+        }
+      },
+      "AWSSDK.S3": {
+        "type": "CentralTransitive",
+        "requested": "[4.1.100, )",
+        "resolved": "4.1.100",
+        "contentHash": "ZkZ/mOeBGMn4WYURSEjTQ2Hit4tKP6rWgNA0mqqt+CImdJbEfOTSLHlCboGtXPc6xDJPqNKwNL82TE8kVTo/VQ==",
+        "dependencies": {
+          "AWSSDK.Core": "[4.1.100, 5.0.0)"
         }
       },
       "EFCore.NamingConventions": {

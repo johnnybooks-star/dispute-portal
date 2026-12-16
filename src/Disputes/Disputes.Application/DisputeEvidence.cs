@@ -1,0 +1,126 @@
+using System.Security.Cryptography;
+using DisputePortal.Disputes.Domain;
+
+namespace DisputePortal.Disputes.Application;
+
+/// <summary>
+/// Supporting documents: a client adds one to their own dispute; the client and staff open them. A document is
+/// checked before anything about it is kept, in this order, cheapest first: its size, its real type from its own
+/// bytes, anything in a PDF that can run code, the dispute's own rules, then the malware scan. Only then is it stored
+/// write-once and recorded on the dispute, whose timeline, audit trail and event follow as for any change.
+/// </summary>
+public sealed class DisputeEvidence(
+    IDisputeStore store,
+    IEvidenceStore files,
+    IMalwareScanner scanner,
+    TimeProvider clock)
+{
+    /// <summary>
+    /// Adds a document to the client's dispute, made against the version they were looking at. Returns the dispute as
+    /// saved.
+    /// </summary>
+    public async Task<Dispute> AddAsync(
+        Guid customerId,
+        Guid disputeId,
+        int expectedVersion,
+        string? fileName,
+        Stream content,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+
+        var bytes = await ReadAtMostAsync(content, EvidenceRules.MaxSizeBytes, cancellationToken);
+        var contentType = EvidenceRules.ContentTypeOf(bytes)
+            ?? throw new DocumentNotAcceptedException(DocumentProblem.UnsupportedType,
+                "Please add a PDF, or a photo or screenshot as a JPEG or PNG.");
+
+        if (contentType == EvidenceRules.Pdf && EvidenceRules.HasActiveContent(bytes))
+        {
+            throw new DocumentNotAcceptedException(DocumentProblem.Unsafe,
+                "This PDF contains scripts or attached files, which we can't accept. Please save it as a new PDF "
+                + "(Print, then Save as PDF), or add a photo of the page instead.");
+        }
+
+        var dispute = await store.FindAsync(customerId, disputeId, cancellationToken) ?? throw new NotFoundException();
+        if (dispute.Version != expectedVersion)
+        {
+            throw new DisputeChangedException();
+        }
+
+        var verdict = await scanner.ScanAsync(bytes, cancellationToken);
+        if (verdict.IsInfected)
+        {
+            throw new DocumentNotAcceptedException(DocumentProblem.Unsafe,
+                "Our security check couldn't accept this file. Please add a different copy, such as a photo of the "
+                + "document.");
+        }
+
+        var upload = new EvidenceUpload(fileName, contentType, bytes.Length, Convert.ToHexStringLower(SHA256.HashData(bytes)), verdict.Scan!.Value);
+        var file = dispute.AddEvidence(upload, clock.GetUtcNow());
+
+        // Stored before it is recorded. If saving the record then fails, the file stays behind unreferenced, locked like
+        // every other; the opposite order could record a document that was never kept.
+        await files.PutAsync(file, bytes, cancellationToken);
+        await store.SaveAsync(cancellationToken);
+        return dispute;
+    }
+
+    /// <summary>One of the client's own documents, with its bytes, checked against the fingerprint taken when it was added.</summary>
+    public async Task<(EvidenceFile File, byte[] Content)> OpenForClientAsync(
+        Guid customerId, Guid disputeId, Guid evidenceId, CancellationToken cancellationToken)
+    {
+        var dispute = await store.FindAsync(customerId, disputeId, cancellationToken) ?? throw new NotFoundException();
+        return await OpenAsync(dispute, evidenceId, cancellationToken);
+    }
+
+    /// <summary>A document on any dispute, for staff working the case.</summary>
+    public async Task<(EvidenceFile File, byte[] Content)> OpenForStaffAsync(
+        Guid disputeId, Guid evidenceId, CancellationToken cancellationToken)
+    {
+        var dispute = await store.FindForStaffAsync(disputeId, cancellationToken) ?? throw new NotFoundException();
+        return await OpenAsync(dispute, evidenceId, cancellationToken);
+    }
+
+    private async Task<(EvidenceFile File, byte[] Content)> OpenAsync(Dispute dispute, Guid evidenceId, CancellationToken cancellationToken)
+    {
+        var file = dispute.Evidence.SingleOrDefault(e => e.Id == evidenceId) ?? throw new NotFoundException();
+        var content = await files.GetAsync(file, cancellationToken);
+
+        // Write-once storage should make this impossible. If it ever happens, the document is not served: what the
+        // client or a consultant opens is always exactly what was added.
+        if (!string.Equals(Convert.ToHexStringLower(SHA256.HashData(content)), file.Sha256, StringComparison.Ordinal))
+        {
+            throw new EvidenceIntegrityException($"Document {file.Id} on dispute {dispute.Id} does not match its recorded SHA-256.");
+        }
+
+        return (file, content);
+    }
+
+    /// <summary>
+    /// Reads the whole document into memory, refusing it as soon as it passes the limit, so a client can never make
+    /// the service hold more than one document's worth of bytes. The web server's own body limit stops it earlier.
+    /// </summary>
+    private static async Task<byte[]> ReadAtMostAsync(Stream content, long limit, CancellationToken cancellationToken)
+    {
+        using var buffer = new MemoryStream();
+        var chunk = new byte[81_920];
+        int read;
+        while ((read = await content.ReadAsync(chunk, cancellationToken)) > 0)
+        {
+            if (buffer.Length + read > limit)
+            {
+                throw new DocumentNotAcceptedException(DocumentProblem.TooLarge,
+                    "That file is bigger than 5 MB. Please choose a smaller one, or take a photo of the page.");
+            }
+
+            buffer.Write(chunk, 0, read);
+        }
+
+        if (buffer.Length == 0)
+        {
+            throw new DocumentNotAcceptedException(DocumentProblem.UnsupportedType, "That file is empty. Please choose another.");
+        }
+
+        return buffer.ToArray();
+    }
+}

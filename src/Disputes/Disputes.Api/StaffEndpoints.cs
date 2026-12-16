@@ -24,6 +24,11 @@ internal static class StaffEndpoints
         staff.MapGet("/work", GetWorkAsync).WithName("GetStaffWork");
         staff.MapPost("/work/claim-next", ClaimNextAsync).WithName("ClaimNextCase");
         staff.MapGet("/disputes/{id:guid}", GetCaseAsync).WithName("GetStaffCase");
+        staff.MapGet("/disputes/{id:guid}/evidence/{evidenceId:guid}", async (HttpContext h, Guid id, Guid evidenceId, DisputeEvidence evidence, CancellationToken ct) =>
+        {
+            var (file, content) = await evidence.OpenForStaffAsync(id, evidenceId, ct);
+            return CustomerEndpoints.Download(h, file, content);
+        }).WithName("DownloadStaffDocument");
         staff.MapPost("/disputes/{id:guid}/claim", (HttpContext h, Guid id, StaffDisputes s, StaffDirectory d, DisputePolicy p, TimeProvider c, CancellationToken ct) =>
             ChangeAsync(h, s, d, p, c, (who, v) => s.ClaimAsync(who, id, v, ct), ct)).WithName("ClaimCase");
         staff.MapPost("/disputes/{id:guid}/request-info", (HttpContext h, Guid id, StaffTextRequest body, StaffDisputes s, StaffDirectory d, DisputePolicy p, TimeProvider c, CancellationToken ct) =>

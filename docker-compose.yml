@@ -86,8 +86,19 @@ services:
       # Core banking over gRPC, through the same adapter (timeouts, retries, circuit breaker) a bank deployment uses.
       CoreBanking__Address: http://bank-simulator:8080
       ConnectionStrings__Valkey: valkey:6379,user=api,password=${VALKEY_API_PASSWORD:?Set VALKEY_API_PASSWORD in .env (see .env.example)},abortConnect=false
+      # Supporting documents (ADR-0030): scanned by ClamAV, then kept write-once in SeaweedFS with Object Lock, as the
+      # api identity, which can reach the evidence bucket only.
+      Evidence__Bucket: dispute-portal-evidence
+      Evidence__ServiceUrl: http://seaweedfs:8333
+      Evidence__AccessKey: dispute-portal-api
+      Evidence__SecretKey: ${EVIDENCE_API_SECRET:?Set EVIDENCE_API_SECRET in .env (see .env.example)}
+      Evidence__ClamAv: clamav:3310
     depends_on:
       valkey:
+        condition: service_healthy
+      evidence-bucket:
+        condition: service_completed_successfully
+      clamav:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
@@ -95,6 +106,71 @@ services:
         condition: service_healthy
       lgtm:
         condition: service_started
+    restart: unless-stopped
+
+  # SeaweedFS as the evidence store: S3 with Object Lock (ADR-0030), standing in for S3 itself. The api identity may
+  # read and write the evidence bucket only; the admin identity exists for operators and for CI to prove that even it
+  # can't delete a locked document. The entry point fixes /data's owner and drops to its own user, so it keeps only
+  # the three capabilities that needs.
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
+    command: ["server", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-volume.max=8", "-master.volumeSizeLimitMB=256"]
+    configs:
+      - source: seaweedfs-identities
+        target: /etc/seaweedfs/s3.json
+    volumes:
+      - evidence-data:/data
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+  # Creates the evidence bucket with Object Lock, once; on later starts it finds it there and does nothing.
+  evidence-bucket:
+    image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
+    <<: *hardened
+    user: "65534:65534"
+    environment:
+      HOME: /tmp
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        weed_shell() { echo "$$1" | weed shell -master=seaweedfs:9333 -filer=seaweedfs:8888; }
+        weed_shell s3.bucket.list | grep -q dispute-portal-evidence \
+          || weed_shell "s3.bucket.create -name dispute-portal-evidence -withLock -owner api"
+        weed_shell s3.bucket.list | grep -q dispute-portal-evidence
+        echo "The evidence bucket is ready, with Object Lock."
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+
+  # ClamAV scans every document before it is kept. It downloads its signatures when it starts (a minute or two on
+  # first start, kept in a volume after that) and needs about 1.5 GB of memory. The single-container demo has no
+  # scanner and marks documents as not checked.
+  clamav:
+    image: clamav/clamav:1.5.5-debian13-slim@sha256:e079692100c1c8b4d615dcecf9f198f192193cd384c66575680859823868676a
+    volumes:
+      - clamav-signatures:/var/lib/clamav
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 180s
     restart: unless-stopped
 
   # Valkey: the gateway's session keys and shared rate-limit counter, and the API's short cache of core banking reads
@@ -359,3 +435,19 @@ services:
 
 volumes:
   postgres-data:
+  evidence-data:
+  clamav-signatures:
+
+configs:
+  # The evidence store's identities, with secrets from .env. Like the API's role in AWS, the api identity may store and
+  # read documents, set their retention and read the bucket's lock setting, but can't change the bucket's settings.
+  seaweedfs-identities:
+    content: |
+      {
+        "identities": [
+          { "name": "admin", "credentials": [ { "accessKey": "dispute-portal-admin", "secretKey": "${EVIDENCE_ADMIN_SECRET:?Set EVIDENCE_ADMIN_SECRET in .env (see .env.example)}" } ], "actions": [ "Admin" ] },
+          { "name": "api", "credentials": [ { "accessKey": "dispute-portal-api", "secretKey": "${EVIDENCE_API_SECRET:?Set EVIDENCE_API_SECRET in .env (see .env.example)}" } ],
+            "actions": [ "Read:dispute-portal-evidence", "Write:dispute-portal-evidence", "PutObjectRetention:dispute-portal-evidence",
+                         "GetBucketObjectLockConfiguration:dispute-portal-evidence" ] }
+        ]
+      }

@@ -9,6 +9,11 @@ The first release: a client can view their transactions, dispute one, follow it 
 
 ### Added
 
+- Clients add supporting documents to a dispute (PDF, JPEG or PNG, up to five of 5 MB each) and download them; staff
+  open them on the case. Each document's type is read from its bytes, a PDF that can run code is refused, ClamAV scans
+  it before it is kept, and it is stored write-once in S3 with Object Lock in compliance mode (SeaweedFS in compose
+  and kind) and served only if its SHA-256 still matches. Only the upload route takes a large body. Terraform adds the
+  locked bucket and a role that can't delete, and scopes the WAF's body rules on the upload route.
 - The client's SMS and push messages are sent through the bank's messaging gateway, from an outbox in the
   notifications service: instances share the work with `SKIP LOCKED` and a lease, each call has a timeout and a
   circuit breaker, retries wait in the database with capped back-off, and the message's id is the idempotency key, so a

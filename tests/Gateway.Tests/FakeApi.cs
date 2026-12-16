@@ -52,6 +52,14 @@ public sealed class FakeApi : IAsyncDisposable
 
         app.MapPost(EchoPath, () => Results.Ok());
 
+        // Stands in for the document upload: reads the whole body and says how much arrived.
+        app.MapPost("/api/v1/disputes/{disputeId:guid}/evidence", async (HttpRequest request) =>
+        {
+            using var copy = new MemoryStream();
+            await request.Body.CopyToAsync(copy);
+            return Results.Ok(new { received = copy.Length });
+        });
+
         // Every request header that arrived, with names in lower case, so tests can check what was not forwarded.
         app.MapGet(HeadersPath, (HttpRequest request) => Results.Ok(
             request.Headers.ToDictionary(header => header.Key.ToLowerInvariant(), header => header.Value.ToString())));

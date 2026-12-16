@@ -35,7 +35,7 @@ app.UseRateLimiter();
 app.UseWebAppStaticFiles();
 
 app.MapSignInEndpoints(app.Configuration);
-app.MapReverseProxy();
+app.MapReverseProxy().ConfigureEndpoints(DocumentUploads.AllowLargerBodies);
 app.MapWebAppFallback();
 
 await app.RunAsync();

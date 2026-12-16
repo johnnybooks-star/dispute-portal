@@ -40,6 +40,9 @@ public sealed class CustomerApiFactory(PostgresDatabase database) : WebApplicati
         return client;
     }
 
+    /// <summary>Where this factory's API keeps documents.</summary>
+    public string EvidenceDirectory { get; } = Path.Combine(Path.GetTempPath(), "dispute-portal-evidence", Guid.NewGuid().ToString("N"));
+
     /// <summary>The key the gateway signs identities with; null leaves it out, as in development.</summary>
     public string? SigningKeyHex { get; init; }
 
@@ -61,6 +64,10 @@ public sealed class CustomerApiFactory(PostgresDatabase database) : WebApplicati
         // The SLA sweep would act on other tests' cases; its logic is tested directly in StaffWorkTests.
         builder.UseSetting("SlaSweeper:Enabled", "false");
         builder.UseSetting("ConnectionStrings:Disputes", database.AppConnectionString);
+
+        // Documents in a folder of this factory's own; scanning is tested on its own (ClamAvScannerTests).
+        builder.UseSetting("Evidence:Directory", EvidenceDirectory);
+        builder.UseSetting("Evidence:AllowUnscanned", "true");
         builder.UseSetting(DisputePortal.Disputes.Infrastructure.Persistence.AuditFingerprint.ConfigurationKey, PostgresDatabase.FingerprintKeyHex);
     }
 }

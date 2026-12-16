@@ -63,7 +63,7 @@ public sealed class DisputeEvent
     /// </summary>
     public static IReadOnlySet<string> FreeTextKeys { get; } =
         new HashSet<string>(StringComparer.Ordinal) {
-            "question", "answer", "explanation", "considered", "grounds", "changeReason", "checks",
+            "question", "answer", "explanation", "considered", "grounds", "changeReason", "checks", "fileName",
         };
 
     /// <summary>Schema version of <see cref="Data"/>, so older events can still be read after the shape changes.</summary>
@@ -90,4 +90,5 @@ public static class DisputeEventTypes
     public const string HardshipDeclared = "HardshipDeclared";
     public const string HardshipRemoved = "HardshipRemoved";
     public const string AutomaticChecksCompleted = "AutomaticChecksCompleted";
+    public const string EvidenceAdded = "EvidenceAdded";
 }

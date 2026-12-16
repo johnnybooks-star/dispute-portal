@@ -28,6 +28,7 @@ New records start from [template.md](template.md).
 | [0027](0027-core-banking-over-grpc.md) | Core banking over gRPC, behind a resilient adapter | Accepted |
 | [0028](0028-valkey-for-shared-state.md) | Valkey for state the instances share | Accepted |
 | [0029](0029-sending-notifications-from-an-outbox.md) | Sending notifications from an outbox, through a resilient client | Accepted |
+| [0030](0030-supporting-documents.md) | Supporting documents, scanned and kept write-once | Accepted |
 
 Numbers 0006 to 0012 and 0014 are reserved for the decisions that follow (sagas, authentication, service-to-service
 calls, realtime, concurrency, caching, ingress and design tokens).

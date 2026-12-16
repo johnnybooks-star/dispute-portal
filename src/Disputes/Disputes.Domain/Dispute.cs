@@ -23,6 +23,7 @@ public sealed class Dispute
     public const int MaxNoteLength = 2000;
 
     private readonly List<DisputeEvent> _events = [];
+    private readonly List<EvidenceFile> _evidence = [];
 
     // Used by the persistence layer when loading disputes.
     private Dispute()
@@ -113,6 +114,9 @@ public sealed class Dispute
 
     /// <summary>The timeline, oldest first. Includes events loaded from storage and any added since.</summary>
     public IReadOnlyList<DisputeEvent> Events => _events;
+
+    /// <summary>The client's supporting documents, in the order they were added.</summary>
+    public IReadOnlyList<EvidenceFile> Evidence => _evidence;
 
     /// <summary>
     /// Lodges a new dispute, online by the client or by a consultant for them. The transaction must pass every
@@ -485,6 +489,48 @@ public sealed class Dispute
 
         RecordChange(DisputeEventTypes.AutomaticChecksCompleted, Actor.System("automatic-checks"), now,
             new() { ["checks"] = findings });
+    }
+
+    /// <summary>
+    /// The client adds a supporting document while the dispute is open, a declined one included, since the document
+    /// may be what an appeal rests on. At most <see cref="EvidenceRules.MaxFilesPerDispute"/>; the application has
+    /// already checked the file's real type, scanned it and stored it nowhere yet. Returns the record of the document,
+    /// whose <see cref="EvidenceFile.ObjectKey"/> says where to store it.
+    /// </summary>
+    public EvidenceFile AddEvidence(EvidenceUpload upload, DateTimeOffset now, ClientContact? contact = null)
+    {
+        ArgumentNullException.ThrowIfNull(upload);
+        EnsureActionAllowed(!DisputeTransitions.InactiveStatuses.Contains(Status), "Adding a document");
+
+        if (upload.Sha256 is not { Length: 64 } || !upload.Sha256.All(char.IsAsciiHexDigitLower))
+        {
+            throw new ArgumentException("A document needs its SHA-256 as 64 lower-case hex characters.", nameof(upload));
+        }
+
+        if (EvidenceRules.Problem(upload) is { } problem)
+        {
+            throw new DisputeRuleViolationException(problem);
+        }
+
+        if (_evidence.Count >= EvidenceRules.MaxFilesPerDispute)
+        {
+            throw new DisputeRuleViolationException(new RuleViolation(
+                "TooManyDocuments",
+                $"A dispute can hold up to {EvidenceRules.MaxFilesPerDispute} documents, and this one has them all. If you "
+                + "need to share more, a consultant can ask you for it."));
+        }
+
+        var file = new EvidenceFile(Guid.CreateVersion7(now), Id, upload, EvidenceRules.DisplayName(upload.FileName, upload.ContentType), now);
+        contact ??= ClientContact.Online;
+        RecordChange(DisputeEventTypes.EvidenceAdded, contact.ActorFor(CustomerId), now, new()
+        {
+            ["evidenceId"] = file.Id.ToString(),
+            ["fileName"] = file.FileName,
+            ["contentType"] = file.ContentType,
+            ["sizeBytes"] = file.SizeBytes.ToString(CultureInfo.InvariantCulture),
+        }, contact.Channel);
+        _evidence.Add(file);
+        return file;
     }
 
     /// <summary>

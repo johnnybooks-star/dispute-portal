@@ -23,8 +23,11 @@ cd "$root"
 
 forward_pid=""
 created=false
+# Scratch files (the evidence store's identities, test documents), removed whatever happens.
+work=$(mktemp -d)
 cleanup() {
   status=$?
+  rm -rf "$work"
   [ -n "$forward_pid" ] && kill "$forward_pid" 2>/dev/null || true
   if [ "$status" -ne 0 ]; then
     echo "--- failed; cluster state follows ---" >&2
@@ -64,6 +67,12 @@ done
 
 step "Secrets, PostgreSQL and Kafka"
 kubectl create namespace "$namespace" --dry-run=client --output yaml | kubectl apply --filename -
+# The evidence store's identities: an admin, and the API's, which may only read and write the evidence bucket.
+evidence_secret=$(openssl rand -hex 24)
+printf '{"identities":[{"name":"admin","credentials":[{"accessKey":"dispute-portal-admin","secretKey":"%s"}],"actions":["Admin"]},{"name":"api","credentials":[{"accessKey":"dispute-portal-api","secretKey":"%s"}],"actions":["Read:dispute-portal-evidence","Write:dispute-portal-evidence","PutObjectRetention:dispute-portal-evidence","GetBucketObjectLockConfiguration:dispute-portal-evidence"]}]}' \
+  "$(openssl rand -hex 24)" "$evidence_secret" > "$work/s3.json"
+kubectl --namespace "$namespace" create secret generic seaweedfs-identities --from-file=s3.json="$work/s3.json" \
+  --dry-run=client --output yaml | kubectl apply --filename -
 kubectl --namespace "$namespace" create secret generic dispute-portal-secrets \
   --from-literal=owner-password="$(openssl rand -hex 16)" \
   --from-literal=api-password="$(openssl rand -hex 16)" \
@@ -73,6 +82,7 @@ kubectl --namespace "$namespace" create secret generic dispute-portal-secrets \
   --from-literal=audit-fingerprint-key="$(openssl rand -hex 32)" \
   --from-literal=identity-signing-key="$(openssl rand -hex 32)" \
   --from-literal=messaging-provider-key="$(openssl rand -hex 24)" \
+  --from-literal=evidence-secret-key="$evidence_secret" \
   --dry-run=client --output yaml | kubectl apply --filename -
 kubectl --namespace "$namespace" create configmap postgres-initdb \
   --from-file=deploy/postgres/initdb/10-application-login.sh \
@@ -83,6 +93,8 @@ kubectl --namespace "$namespace" rollout status deployment/postgres --timeout=18
 kubectl --namespace "$namespace" rollout status deployment/kafka --timeout=300s
 kubectl --namespace "$namespace" wait --for=condition=complete job/kafka-topics --timeout=300s
 kubectl --namespace "$namespace" rollout status deployment/bank-simulator --timeout=120s
+kubectl --namespace "$namespace" rollout status deployment/seaweedfs --timeout=180s
+kubectl --namespace "$namespace" wait --for=condition=complete job/evidence-bucket --timeout=180s
 
 # The timeout is longer than the migration jobs' deadline, so Helm never gives up on a job that is still running.
 install() {
@@ -128,6 +140,18 @@ for _ in $(seq 1 30); do
 done
 [ "$sent" = "Push,Sms" ] || { echo "$reference was never sent as a client message" >&2; exit 1; }
 echo "$reference sent as an SMS and a push message through the messaging gateway"
+
+step "A client's document is kept in the locked bucket and downloads unchanged"
+id=$(curl --fail --silent --show-error 'http://localhost:18080/api/v1/disputes?view=active' \
+  | jq -r --arg ref "$reference" '.[] | select(.reference == $ref) | .id')
+etag=$(curl --fail --silent --show-error --dump-header - --output /dev/null "http://localhost:18080/api/v1/disputes/$id" \
+  | tr -d '\r' | awk -F': ' 'tolower($1) == "etag" {print $2}')
+printf '%%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n%%%%EOF\n' > "$work/statement.pdf"
+document=$(curl --fail --silent --show-error -X POST "http://localhost:18080/api/v1/disputes/$id/evidence" \
+  -H "If-Match: $etag" -F "file=@$work/statement.pdf;type=application/pdf" | jq -r '.documents[0].id')
+curl --fail --silent --show-error --output "$work/downloaded.pdf" "http://localhost:18080/api/v1/disputes/$id/evidence/$document"
+cmp "$work/statement.pdf" "$work/downloaded.pdf"
+echo "Document $document kept in SeaweedFS and downloaded unchanged"
 
 step "The partition job runs as its own login"
 kubectl --namespace "$namespace" delete job partitions-now --ignore-not-found

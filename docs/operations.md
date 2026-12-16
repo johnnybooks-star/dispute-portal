@@ -266,6 +266,29 @@ The gateway and the API share state through Valkey (ADR-0028), each as its own u
 - **Rotating a password:** the users are defined on the server's command line in compose and by the platform in AWS.
   Add the new password to the user, update the secret, restart the service, then remove the old password.
 
+## Supporting documents
+
+Clients add documents to their disputes; each is checked, scanned by ClamAV and kept write-once (ADR-0030).
+
+- **Settings** (`Evidence:*`): `Bucket`, `Region` and `RetentionDays` (2557, seven years); `ServiceUrl`, `AccessKey`
+  and `SecretKey` for an S3-compatible store only (in AWS the API's Pod Identity role is used, and no key exists);
+  `ClamAv` as host:port; `Timeout` (15 s) for each scan and storage call. `Directory` and `AllowUnscanned` are for the
+  single-container demo only.
+- **The API won't start** and logs "does not have Object Lock enabled": the bucket was made without Object Lock. It
+  can't be added later; make a new bucket with it (Terraform's `evidence` module does) and point `Evidence:Bucket` at it.
+- **The API won't start** and logs "not allowed to read the Object Lock setting": its role or identity is missing
+  `s3:GetBucketObjectLockConfiguration` on the bucket. It can't prove documents are kept write-once, so it won't take
+  any. If the store can't be reached at all, the API starts and only warns: uploads wait for the store.
+- **Clients are told "We can't take documents right now"** (503): ClamAV or the store didn't answer. Nothing is kept,
+  and the client is asked to try again in a minute; their dispute is unaffected. Check `clamav` (its health check runs
+  `clamdcheck.sh`) and the store. ClamAV downloads signatures on start and refuses scans until it has them.
+- **A document can't be opened** (500, "does not match its recorded SHA-256" in the log): the stored file differs
+  from what the client added. This should be impossible with Object Lock. Treat it as a security incident: the
+  document is not served, and the earlier version is still in the bucket.
+- **A client asks for a document to be deleted.** It can't be, before its retention ends: the bank must keep dispute
+  records, as the privacy notice says. Explain that, and offer to note on the case that the client asked.
+- **Locally**, SeaweedFS keeps documents in the `evidence-data` volume; `make nuke` removes it with everything else.
+
 ## The identity signing key
 
 The gateway signs the identity it sends the API with `IdentitySigning:Key`, which only the gateway and the API hold

@@ -29,7 +29,7 @@ up-signin: env-secrets ## Start the stack with real sign-in through Keycloak ins
 # that is missing or empty, and leaves every other line, and every value already set, as it is.
 .PHONY: env-secrets
 env-secrets: .env
-	@for key in IDENTITY_SIGNING_KEY VALKEY_GATEWAY_PASSWORD VALKEY_API_PASSWORD MESSAGING_PROVIDER_KEY; do \
+	@for key in IDENTITY_SIGNING_KEY VALKEY_GATEWAY_PASSWORD VALKEY_API_PASSWORD MESSAGING_PROVIDER_KEY EVIDENCE_API_SECRET EVIDENCE_ADMIN_SECRET; do \
 		if ! grep -q "^$$key=." .env; then \
 			value=$$(openssl rand -hex 32) && test -n "$$value" || { echo "openssl could not generate a secret" >&2; exit 1; }; \
 			sed -i.bak "/^$$key=/d" .env && rm -f .env.bak && echo "$$key=$$value" >> .env; \

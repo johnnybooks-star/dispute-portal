@@ -41,6 +41,8 @@ secrets:
     identitySigningPreviousKey: identity-signing-previous-key
     # The notifications service's key at the messaging gateway.
     messagingProviderKey: messaging-provider-key
+    # Only read when evidence.serviceUrl is set: the API's secret key at an S3-compatible store.
+    evidenceSecretKey: evidence-secret-key
     # Only read when valkey.address is set: the passwords of Valkey's gateway and api users.
     valkeyGatewayPassword: valkey-gateway-password
     valkeyApiPassword: valkey-api-password
@@ -186,12 +188,16 @@ networkPolicy:
   coreBankingPeers: []
   # Where the messaging gateway is. Empty allows any destination on messaging.port only.
   messagingPeers: []
+  # Where the evidence store and the malware scanner are. Empty allows any destination on their ports only.
+  evidencePeers: []
+  malwareScannerPeers: []
   # Where Valkey is. Empty allows any destination on valkey.port only.
   valkeyPeers: []
 
 serviceAccount:
   # Annotations per service account, for example an IAM role for one service only: annotations.api: {...}. Keys are
-  # gateway, api, worker, notifications, migrate and maintenance. None needs AWS access yet.
+  # gateway, api, worker, notifications, migrate and maintenance. Only the API needs AWS access (the evidence
+  # bucket), through EKS Pod Identity, which needs no annotation.
   annotations: {}
 
 # The bank's core banking system, over gRPC with TLS (src/Contracts/Protos/CoreBanking/V1). Required outside demo
@@ -205,6 +211,25 @@ coreBanking:
 messaging:
   address: ""
   port: 443
+
+# Supporting documents (ADR-0030): kept write-once in an S3 bucket with Object Lock (Terraform's evidence module) and
+# scanned by ClamAV before they are kept.
+evidence:
+  # Required. The API refuses to start against a bucket without Object Lock.
+  bucket: ""
+  region: af-south-1
+  # How long each document is locked in compliance mode.
+  retentionDays: 2557
+  # An S3-compatible endpoint instead of AWS, such as SeaweedFS in the kind test. Empty in AWS, where the API's Pod
+  # Identity role reaches the bucket. HTTPS outside demo mode.
+  serviceUrl: ""
+  # For serviceUrl only: the access key; the secret key comes from the Secret (secrets.keys.evidenceSecretKey).
+  accessKey: ""
+  # The port the API reaches the store on: 443 for S3.
+  port: 443
+  # The ClamAV daemon, as host:port. Required outside demo mode; in demo mode, documents are kept unscanned.
+  clamAv: ""
+  clamAvPort: 3310
 
 # Valkey (ElastiCache for Valkey in AWS): the gateway's session keys and shared rate-limit counter, and the API's short
 # cache of core banking reads (ADR-0028). Each service connects as its own user, limited to its own keys.

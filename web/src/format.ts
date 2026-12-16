@@ -70,3 +70,7 @@ function isDateOnly(value: string) {
 export function beingWorkedOn(status: string) {
   return ['Submitted', 'InReview', 'PendingApproval', 'AwaitingClientInfo', 'Appealed'].includes(status)
 }
+
+/** A file's size the way people say it: 820 KB, 1.4 MB. */
+export const fileSize = (bytes: number) =>
+  bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`

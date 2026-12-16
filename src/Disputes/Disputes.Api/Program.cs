@@ -6,7 +6,9 @@ using DisputePortal.Disputes.Api;
 using DisputePortal.Disputes.Application;
 using DisputePortal.Disputes.Domain;
 using DisputePortal.Disputes.Infrastructure.CoreBanking;
+using DisputePortal.Disputes.Infrastructure.Evidence;
 using DisputePortal.Disputes.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Http.Features;
 
 if (await HealthCheckCommand.TryRunAsync(args) is { } exitCode)
 {
@@ -64,6 +66,19 @@ builder.Services.AddDisputesPersistence(disputesDatabase, fingerprint);
 builder.Services.AddSingleton(new DisputePolicy(new DisputePolicyOptions()));
 builder.Services.AddScoped<ClientDisputes>();
 builder.Services.AddScoped<StaffDisputes>();
+
+// Supporting documents, unless this run only migrates. A form is read in memory, never spilled to disk, and may hold
+// one document and nothing else of size.
+if (!migrate)
+{
+    builder.Services.AddEvidence(builder.Configuration);
+    builder.Services.Configure<FormOptions>(options =>
+    {
+        options.MemoryBufferThreshold = (int)CustomerEndpoints.MaxUploadBytes;
+        options.MultipartBodyLengthLimit = CustomerEndpoints.MaxUploadBytes;
+        options.ValueCountLimit = 4;
+    });
+}
 
 // Staff names for the workbench: any configured in StaffDirectory, plus the demo's fictional staff, whose ids only
 // ever appear in demo data.

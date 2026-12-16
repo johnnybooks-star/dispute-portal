@@ -25,6 +25,15 @@ Refuses combinations that would be unsafe to deploy. Renders nothing.
 {{- if and .Values.coreBanking.address (not (hasPrefix "https://" .Values.coreBanking.address)) }}
 {{- fail "coreBanking.address must use https: transactions are personal data" }}
 {{- end }}
+{{- if not .Values.evidence.bucket }}
+{{- fail "evidence.bucket is required: clients' supporting documents are kept there, write-once" }}
+{{- end }}
+{{- if and (not .Values.demo.enabled) (not .Values.evidence.clamAv) }}
+{{- fail "evidence.clamAv is required outside demo mode: every document is scanned for malware before it is kept" }}
+{{- end }}
+{{- if and (not .Values.demo.enabled) .Values.evidence.serviceUrl (not (hasPrefix "https://" .Values.evidence.serviceUrl)) }}
+{{- fail "evidence.serviceUrl must use https outside demo mode: documents carry clients' personal information" }}
+{{- end }}
 {{- if not .Values.messaging.address }}
 {{- fail "messaging.address is required: the notifications service sends the client's messages through it" }}
 {{- end }}

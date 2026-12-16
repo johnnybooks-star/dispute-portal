@@ -1,8 +1,8 @@
 import { type FormEvent, useState } from 'react'
-import { ApiError, api, type Dispute, type Versioned } from '../api.ts'
+import { ApiError, api, type Dispute, documentRules, documentUrl, type Versioned } from '../api.ts'
 import { LoadFailed, Loading, Notice, Problems, StatusChip, UrgentChip } from '../components/Common.tsx'
 import styles from '../components/ui.module.css'
-import { beingWorkedOn, day, disputedAmount, longDay, moment } from '../format.ts'
+import { beingWorkedOn, day, disputedAmount, fileSize, longDay, moment } from '../format.ts'
 import { href, takeNotice } from '../router.ts'
 import { useLoad } from '../useLoad.ts'
 
@@ -116,6 +116,15 @@ export function DisputePage({ id }: { id: string }) {
         />
       )}
 
+      {(dispute.documents.length > 0 || actions.canAddDocument) && (
+        <Documents
+          disputeId={id}
+          dispute={dispute}
+          busy={busy}
+          onAdd={(file) => act((tag) => api.addDocument(id, tag, file), `We've added ${file.name} to your dispute.`)}
+        />
+      )}
+
       {(actions.canWithdraw || actions.canDeclareHardship || actions.canRemoveHardship) && (
         <section className={`${styles.card} ${styles.stack}`} aria-label="Other options">
           {actions.canDeclareHardship && (
@@ -181,6 +190,91 @@ export function DisputePage({ id }: { id: string }) {
         </ol>
       </section>
     </article>
+  )
+}
+
+/**
+ * The client's supporting documents: what they've added, each a download, and a way to add another while they can.
+ * The type and size are checked here first, so a wrong file is explained at once; the API checks again, and only the
+ * API's checks count.
+ */
+function Documents(props: { disputeId: string; dispute: Dispute; busy: boolean; onAdd: (file: File) => Promise<void> }) {
+  const { disputeId, dispute, busy, onAdd } = props
+  const [file, setFile] = useState<File | null>(null)
+  const [mistake, setMistake] = useState<string | null>(null)
+  const [inputKey, setInputKey] = useState(0)
+
+  function choose(chosen: File | null) {
+    setMistake(null)
+    setFile(null)
+    if (!chosen) return
+    if (!documentRules.types.includes(chosen.type)) {
+      setMistake('Please choose a PDF, or a photo or screenshot as a JPEG or PNG.')
+    } else if (chosen.size > documentRules.maxBytes) {
+      setMistake(`That file is ${fileSize(chosen.size)}. Please choose one of up to 5 MB, or take a photo of the page.`)
+    } else {
+      setFile(chosen)
+    }
+  }
+
+  async function add(event: FormEvent) {
+    event.preventDefault()
+    if (!file) return
+    await onAdd(file)
+    setFile(null)
+    setInputKey((k) => k + 1)
+  }
+
+  return (
+    <section className={`${styles.card} ${styles.stack}`} aria-labelledby="documents-title">
+      <h3 id="documents-title" className={styles.sectionTitle}>
+        Your documents
+      </h3>
+      {dispute.documents.length > 0 ? (
+        <ul className={styles.stack} style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+          {dispute.documents.map((d) => (
+            <li key={d.id}>
+              <a href={documentUrl(disputeId, d.id)} download={d.fileName}>
+                {d.fileName}
+              </a>{' '}
+              <span className={styles.muted}>
+                {fileSize(d.sizeBytes)} · added {day(d.addedAt)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className={styles.muted} style={{ margin: 0 }}>
+          A receipt, a statement or a screenshot can help us decide sooner.
+        </p>
+      )}
+      {dispute.actions.canAddDocument && (
+        <form className={styles.stack} onSubmit={add}>
+          <div className={styles.field}>
+            <label htmlFor="document">Add a document (PDF, JPEG or PNG, up to 5 MB)</label>
+            <input
+              key={inputKey}
+              id="document"
+              type="file"
+              accept={documentRules.accept}
+              aria-describedby="document-hint"
+              onChange={(e) => choose(e.target.files?.[0] ?? null)}
+            />
+            <p id="document-hint" className={styles.muted} style={{ margin: 0 }}>
+              You can add {dispute.actions.documentsLeft} more. We keep documents securely for as long as the law requires.
+            </p>
+          </div>
+          {mistake && (
+            <p className={`${styles.alert} ${styles.error}`} role="alert">
+              {mistake}
+            </p>
+          )}
+          <button type="submit" className={styles.secondary} disabled={busy || !file}>
+            Add document
+          </button>
+        </form>
+      )}
+    </section>
   )
 }
 

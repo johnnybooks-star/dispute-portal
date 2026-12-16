@@ -13,13 +13,13 @@ internal sealed class DisputeStore(DisputesDbContext db) : IDisputeStore
 {
     public Task<Dispute?> FindAsync(Guid customerId, Guid disputeId, CancellationToken cancellationToken) =>
         db.Disputes
-            .Include(d => d.Events)
+            .Include(d => d.Events).Include(d => d.Evidence)
             .SingleOrDefaultAsync(d => d.Id == disputeId && d.CustomerId == customerId, cancellationToken);
 
     public Task<Dispute?> FindBySubmissionKeyAsync(Guid customerId, string key, CancellationToken cancellationToken) =>
         db.Disputes
             .AsNoTracking()
-            .Include(d => d.Events)
+            .Include(d => d.Events).Include(d => d.Evidence)
             .SingleOrDefaultAsync(d => d.CustomerId == customerId && d.IdempotencyKey == key, cancellationToken);
 
     public async Task<IReadOnlyList<Dispute>> ListAsync(Guid customerId, CancellationToken cancellationToken) =>
@@ -42,7 +42,7 @@ internal sealed class DisputeStore(DisputesDbContext db) : IDisputeStore
     public void Add(Dispute dispute) => db.Disputes.Add(dispute);
 
     public Task<Dispute?> FindForStaffAsync(Guid disputeId, CancellationToken cancellationToken) =>
-        db.Disputes.Include(d => d.Events).SingleOrDefaultAsync(d => d.Id == disputeId, cancellationToken);
+        db.Disputes.Include(d => d.Events).Include(d => d.Evidence).SingleOrDefaultAsync(d => d.Id == disputeId, cancellationToken);
 
     public async Task<StaffWork> ListWorkAsync(StaffMember staff, int limit, CancellationToken cancellationToken)
     {
@@ -85,7 +85,7 @@ internal sealed class DisputeStore(DisputesDbContext db) : IDisputeStore
             return null;
         }
 
-        var dispute = await db.Disputes.Include(d => d.Events).SingleAsync(d => d.Id == id, cancellationToken);
+        var dispute = await db.Disputes.Include(d => d.Events).Include(d => d.Evidence).SingleAsync(d => d.Id == id, cancellationToken);
         dispute.Claim(agentId, now);
         await SaveAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -94,7 +94,7 @@ internal sealed class DisputeStore(DisputesDbContext db) : IDisputeStore
 
     public async Task<IReadOnlyList<Dispute>> ListDueForSweepAsync(DateTimeOffset now, CancellationToken cancellationToken) =>
         await db.Disputes
-            .Include(d => d.Events)
+            .Include(d => d.Events).Include(d => d.Evidence)
             .Where(d => (d.Status == DisputeStatus.AwaitingClientInfo && d.ClientInfoDueAt < now)
                 || (d.Status == DisputeStatus.Declined && (d.AppealedAt != null || d.DeclinedAt < now.AddDays(-1))))
             .ToListAsync(cancellationToken);

@@ -61,6 +61,8 @@ public sealed class AuditTrailTests(PostgresDatabase database)
         await ChangeAsync(dispute.Id, d => d.Claim(AgentLerato, Now));
         await ChangeAsync(dispute.Id, d => d.RequestInformation(AgentLerato, "Do you have the till slip?", Policy, Now));
         await ChangeAsync(dispute.Id, d => d.ProvideInformation("Yes, attached.", Now));
+        await ChangeAsync(dispute.Id, d => d.AddEvidence(
+            new EvidenceUpload("till slip.pdf", EvidenceRules.Pdf, 1_000, new string('a', 64), MalwareScan.Clean), Now));
         await ChangeAsync(dispute.Id, d => d.ChangeResolutionDate(AgentLerato, Now.AddDays(40), "Waiting for the merchant.", Policy, Now));
         await ChangeAsync(dispute.Id, d => d.Decline(AgentLerato, Explanation, Policy, Now));
         await ChangeAsync(dispute.Id, d => d.Appeal("The merchant confirmed it was one order.", Policy, Now));

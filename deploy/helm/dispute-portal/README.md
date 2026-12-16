@@ -28,6 +28,7 @@ nothing secret lives in the chart.
    | `identity-signing-key` | The gateway and the API: the gateway signs the identity it sends, the API checks it (64 hex characters) |
    | `signin-client-secret` | The gateway, when `signIn.authority` is set: its client secret at the identity provider |
    | `valkey-gateway-password`, `valkey-api-password` | The gateway and the API, as Valkey's `gateway` and `api` users, when `valkey.address` is set |
+   | `evidence-secret-key` | The API, at an S3-compatible evidence store, only when `evidence.serviceUrl` is set (never in AWS) |
    | `messaging-provider-key` | Notifications: its key at the bank's messaging gateway |
    | `kafka-worker-password` | The relay, as `kafka.sasl.users.worker`, when `kafka.sasl.enabled` |
    | `kafka-notifications-password` | Notifications and its KEDA scaler, as `kafka.sasl.users.notifications` |
@@ -63,6 +64,7 @@ nothing secret lives in the chart.
 | `networkPolicy.*Peers` | `[]` | Where the database, Kafka and the collector are. Empty allows any destination on their ports only |
 | `networkPolicy.gatewayFrom` | `[]` | Who may reach the gateway. An AWS load balancer with IP targets connects from its subnets: use an `ipBlock` |
 | `serviceAccount.annotations.<service>` | `{}` | Per service account, for example an IAM role for one service only |
+| `evidence.bucket`, `evidence.clamAv` | none | The bucket with Object Lock for clients' documents, and the ClamAV daemon as host:port (ADR-0030). The bucket is required; the scanner is required outside demo mode. In AWS the API reaches the bucket through its Pod Identity role |
 | `messaging.address` | none | The bank's messaging gateway, which sends the client's SMS and push messages (ADR-0029). Required; HTTPS outside demo mode |
 | `valkey.address`, `valkey.tls` | empty, `true` | Valkey for shared rate limits, session keys and the core banking cache (ADR-0028). TLS is required outside demo mode. Without it, more than one gateway needs `signIn.dataProtection.existingClaim` |
 | `notifications.keda.enabled` | `false` | Scale on consumer lag (needs KEDA) |
@@ -75,7 +77,8 @@ schemas.
 image without a digest outside demo mode; a database connection that does not verify the server outside demo mode; a
 route without host names; a gateway Service other than ClusterIP (it would sit beside the route and the WAF); SASL
 without a user per service; more than one gateway with neither Valkey nor a shared volume for session keys; Valkey
-without TLS outside demo mode; no messaging gateway, or one without HTTPS outside demo mode; and no Secret.
+without TLS outside demo mode; no messaging gateway, or one without HTTPS outside demo mode; no evidence bucket, or no malware scanner or a plain
+HTTP store outside demo mode; and no Secret.
 
 Install or upgrade with a `--timeout` longer than `migrations.activeDeadlineSeconds` (five minutes), for example
 `helm upgrade --install ... --wait --timeout 10m`, so Helm never gives up on a migration that is still running.

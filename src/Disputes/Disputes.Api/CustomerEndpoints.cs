@@ -1,3 +1,4 @@
+using DisputePortal.BuildingBlocks.Hosting;
 using DisputePortal.Disputes.Application;
 using DisputePortal.Disputes.Domain;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -33,6 +34,9 @@ internal static class CustomerEndpoints
         v1.MapPost("/disputes/{id:guid}/answer", AnswerAsync).WithName("AnswerQuestion");
         v1.MapPost("/disputes/{id:guid}/appeal", AppealAsync).WithName("AppealDispute");
         v1.MapPut("/disputes/{id:guid}/hardship", SetHardshipAsync).WithName("SetHardship");
+        v1.MapPost("/disputes/{id:guid}/evidence", AddDocumentAsync).WithName("AddDocument")
+            .WithMetadata(new LargeRequestBody(MaxUploadBytes, "Please choose a file of up to 5 MB."));
+        v1.MapGet("/disputes/{id:guid}/evidence/{evidenceId:guid}", DownloadDocumentAsync).WithName("DownloadDocument");
 
         return app;
     }
@@ -154,6 +158,52 @@ internal static class CustomerEndpoints
     }
 
     internal static string ETagOf(Dispute dispute) => $"\"{dispute.Version}\"";
+
+    /// <summary>The largest document, plus room for the multipart form around it.</summary>
+    internal const long MaxUploadBytes = EvidenceRules.MaxSizeBytes + (64 * 1024);
+
+    /// <summary>
+    /// Adds one document, sent as multipart/form-data in a field called "file", against the version the client was
+    /// looking at (If-Match). The whole form is read in memory: a document never touches this server's disk.
+    /// </summary>
+    private static async Task<Results<Ok<DisputeResponse>, ProblemHttpResult>> AddDocumentAsync(
+        HttpContext http, Guid id, ClientDisputes disputes, DisputeEvidence evidence, CancellationToken cancellationToken)
+    {
+        if (!http.Request.HasFormContentType)
+        {
+            return TypedResults.Problem(detail: "Send the document as multipart/form-data, in a field called \"file\".",
+                statusCode: StatusCodes.Status415UnsupportedMediaType);
+        }
+
+        var form = await http.Request.ReadFormAsync(cancellationToken);
+        if (form.Files is not [{ Name: "file" } file])
+        {
+            return TypedResults.Problem(detail: "Send one document at a time, in a field called \"file\".",
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        await using var content = file.OpenReadStream();
+        var dispute = await evidence.AddAsync(
+            CustomerIdentity.Of(http), id, ExpectedVersion(http), file.FileName, content, cancellationToken);
+        return Respond(http, dispute, disputes);
+    }
+
+    private static async Task<FileContentHttpResult> DownloadDocumentAsync(
+        HttpContext http, Guid id, Guid evidenceId, DisputeEvidence evidence, CancellationToken cancellationToken)
+    {
+        var (file, content) = await evidence.OpenForClientAsync(CustomerIdentity.Of(http), id, evidenceId, cancellationToken);
+        return Download(http, file, content);
+    }
+
+    /// <summary>
+    /// A document as a download, never shown inline: the browser saves it rather than opening it in the app's own
+    /// origin, so even a document crafted to run in a browser can't act as the app.
+    /// </summary>
+    internal static FileContentHttpResult Download(HttpContext http, EvidenceFile file, byte[] content)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        return TypedResults.File(content, file.ContentType, file.FileName);
+    }
 
     private const string IdempotencyKeyHeader = "Idempotency-Key";
     private const string ReplayedHeader = "Idempotent-Replayed";

@@ -59,6 +59,17 @@ export interface ClientActions {
   appealBy: string | null
   canDeclareHardship: boolean
   canRemoveHardship: boolean
+  canAddDocument: boolean
+  documentsLeft: number
+}
+
+/** A supporting document the client added. The file itself is at documentUrl. */
+export interface DisputeDocument {
+  id: string
+  fileName: string
+  contentType: string
+  sizeBytes: number
+  addedAt: string
 }
 
 export interface TimelineEntry {
@@ -80,6 +91,7 @@ export interface Dispute {
   timeline: TimelineEntry[]
   /** Why the resolution date is what it is, while the client is waiting for it. */
   whyThisDate: string | null
+  documents: DisputeDocument[]
 }
 
 /** A dispute together with the ETag that must accompany any change to it. */
@@ -133,7 +145,8 @@ export async function send<T>(path: string, init: RequestInit = {}): Promise<Ver
       headers: {
         Accept: 'application/json',
         'X-Requested-With': 'dispute-portal',
-        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        // JSON bodies are sent as strings. A file goes as FormData, and the browser sets its own multipart type.
+        ...(typeof init.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
         ...init.headers,
       },
     })
@@ -178,4 +191,20 @@ export const api = {
     send<Dispute>(`/api/v1/disputes/${encodeURIComponent(id)}/appeal`, { method: 'POST', headers: { 'If-Match': etag }, body: json({ text }) }),
   hardship: (id: string, etag: string, hardship: boolean) =>
     send<Dispute>(`/api/v1/disputes/${encodeURIComponent(id)}/hardship`, { method: 'PUT', headers: { 'If-Match': etag }, body: json({ hardship }) }),
+  addDocument: (id: string, etag: string, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return send<Dispute>(`/api/v1/disputes/${encodeURIComponent(id)}/evidence`, { method: 'POST', headers: { 'If-Match': etag }, body: form })
+  },
+}
+
+/** Where a document downloads from. A plain link: the browser sends the session cookie, and saves the file. */
+export const documentUrl = (disputeId: string, documentId: string) =>
+  `/api/v1/disputes/${encodeURIComponent(disputeId)}/evidence/${encodeURIComponent(documentId)}`
+
+/** The same rules the API applies, checked first so the client hears at once, not after a 5 MB upload. */
+export const documentRules = {
+  maxBytes: 5 * 1024 * 1024,
+  types: ['application/pdf', 'image/jpeg', 'image/png'],
+  accept: '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png',
 }

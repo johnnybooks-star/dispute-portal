@@ -85,6 +85,13 @@ internal sealed class DisputeConfiguration : IEntityTypeConfiguration<Dispute>
             .HasForeignKey(e => e.DisputeId);
         builder.Navigation(d => d.Events).HasField("_events").UsePropertyAccessMode(PropertyAccessMode.Field);
 
+        // Documents outlive any attempt to remove their dispute: the database refuses the delete instead of cascading.
+        builder.HasMany(d => d.Evidence)
+            .WithOne()
+            .HasForeignKey(e => e.DisputeId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.Navigation(d => d.Evidence).HasField("_evidence").UsePropertyAccessMode(PropertyAccessMode.Field);
+
         // One open dispute per transaction, enforced by the database. Two simultaneous submissions cannot both win:
         // the second fails with a unique violation that the API turns into 409 Conflict.
         var inactive = string.Join(", ", DisputeTransitions.InactiveStatuses.Select(status => $"'{status}'"));

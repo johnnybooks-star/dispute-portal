@@ -58,6 +58,9 @@ internal sealed record StaffTimelineEntry(
     string Channel,
     IReadOnlyDictionary<string, string> Data);
 
+/// <summary>A document the client added. <paramref name="Scanned"/> is false only in local environments without a scanner.</summary>
+internal sealed record StaffDocument(Guid Id, string FileName, string ContentType, long SizeBytes, DateTimeOffset AddedAt, bool Scanned);
+
 internal sealed record StaffCaseResponse(
     StaffCaseSummary Summary,
     string Description,
@@ -67,7 +70,8 @@ internal sealed record StaffCaseResponse(
     int Version,
     StaffActions Actions,
     string? ApprovalNote,
-    IReadOnlyList<StaffTimelineEntry> Timeline)
+    IReadOnlyList<StaffTimelineEntry> Timeline,
+    IReadOnlyList<StaffDocument> Documents)
 {
     public static StaffCaseResponse From(
         Dispute d, IReadOnlyList<TransactionSnapshot>? sameMerchant, StaffActions actions, DisputePolicy policy, DateTimeOffset now,
@@ -94,7 +98,9 @@ internal sealed record StaffCaseResponse(
                 _ => Guid.TryParse(e.ActorId, out var staffId) ? directory.NameOf(staffId) : "Staff",
             },
             e.Channel.ToString(),
-            e.Data))]);
+            e.Data))],
+        [.. d.Evidence.OrderBy(e => e.AddedAt).Select(e => new StaffDocument(
+            e.Id, e.FileName, e.ContentType, e.SizeBytes, e.AddedAt, e.Scan == MalwareScan.Clean))]);
 
     private static StaffTransaction Of(TransactionSnapshot t) =>
         new(t.TransactionId, t.OccurredAt, t.Amount.Minor, t.Channel.ToString(), t.Status.ToString(), t.CardLast4);

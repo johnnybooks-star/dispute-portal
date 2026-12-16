@@ -102,6 +102,7 @@ variables {
   core_banking_address    = "https://core-banking.example.co.za"
   messaging_address       = "https://messaging.example.co.za"
   messaging_provider_key  = "test-only-messaging-key-value"
+  malware_scanner_address = "clamav.security.svc.cluster.local:3310"
 }
 
 run "the_chart_values_match_what_was_built" {
@@ -115,6 +116,11 @@ run "the_chart_values_match_what_was_built" {
   assert {
     condition     = yamldecode(output.helm_values).coreBanking.address == "https://core-banking.example.co.za"
     error_message = "The chart must be given the core banking endpoint."
+  }
+
+  assert {
+    condition     = yamldecode(output.helm_values).evidence.clamAv == "clamav.security.svc.cluster.local:3310"
+    error_message = "The chart must be given the malware scanner."
   }
 
   assert {
