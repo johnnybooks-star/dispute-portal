@@ -126,7 +126,9 @@ export function StaffCasePage({ id, persona }: { id: string; persona: Persona })
           </dl>
           <div className={styles.card}>
             <p className={styles.muted}>The client's other payments to {summary.merchant}</p>
-            {c.sameMerchant.length === 0 ? (
+            {c.sameMerchant === null ? (
+              <p>We couldn't load these just now. Refresh the case in a minute to see them.</p>
+            ) : c.sameMerchant.length === 0 ? (
               <p>None in the last 180 days.</p>
             ) : (
               <ul>

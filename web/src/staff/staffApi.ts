@@ -64,7 +64,8 @@ export interface StaffCase {
   description: string
   transactionAmountMinor: number
   transaction: StaffTransaction
-  sameMerchant: StaffTransaction[]
+  /** Null when core banking couldn't answer; the case still opens. */
+  sameMerchant: StaffTransaction[] | null
   version: number
   actions: StaffActions
   approvalNote: string | null
