@@ -33,6 +33,13 @@ output "helm_values" {
       existingSecret = "dispute-portal"
       ownerSecret    = "dispute-portal-owner"
     }
+    # The External Secrets Operator fills both Secrets from Secrets Manager, with the role the eks module gives it.
+    externalSecrets = {
+      enabled        = true
+      provider       = { aws = { service = "SecretsManager", region = var.region } }
+      applicationKey = module.secrets.application_secret_name
+      ownerKey       = module.secrets.owner_secret_name
+    }
     database = {
       host        = module.postgres.address
       sslMode     = "VerifyFull"

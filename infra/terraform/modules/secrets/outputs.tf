@@ -3,6 +3,16 @@ output "application_secret_arn" {
   value       = aws_secretsmanager_secret.application.arn
 }
 
+output "application_secret_name" {
+  description = "The services' credentials by name, for the chart's externalSecrets.applicationKey."
+  value       = aws_secretsmanager_secret.application.name
+}
+
+output "owner_secret_name" {
+  description = "The schema owner's password by name, for the chart's externalSecrets.ownerKey."
+  value       = aws_secretsmanager_secret.owner.name
+}
+
 output "owner_secret_arn" {
   description = "The schema owner's password, for the External Secrets Operator (the chart's secrets.ownerSecret)."
   value       = aws_secretsmanager_secret.owner.arn

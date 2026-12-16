@@ -114,6 +114,11 @@ run "the_chart_values_match_what_was_built" {
   }
 
   assert {
+    condition     = yamldecode(output.helm_values).externalSecrets.enabled && yamldecode(output.helm_values).externalSecrets.applicationKey == "dispute-portal-test/application" && yamldecode(output.helm_values).externalSecrets.ownerKey == "dispute-portal-test/owner"
+    error_message = "The chart must fill its Secrets from the secrets Terraform writes, by their names."
+  }
+
+  assert {
     condition     = yamldecode(output.helm_values).coreBanking.address == "https://core-banking.example.co.za"
     error_message = "The chart must be given the core banking endpoint."
   }
