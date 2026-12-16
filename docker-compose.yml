@@ -82,9 +82,31 @@ services:
       Audit__FingerprintKey: ${AUDIT_FINGERPRINT_KEY:?Set AUDIT_FINGERPRINT_KEY in .env (see .env.example)}
       IdentitySigning__Key: ${IDENTITY_SIGNING_KEY:?Set IDENTITY_SIGNING_KEY in .env (see .env.example)}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
+      # Core banking over gRPC, through the same adapter (timeouts, retries, circuit breaker) a bank deployment uses.
+      CoreBanking__Address: http://bank-simulator:8080
     depends_on:
       migrate:
         condition: service_completed_successfully
+      bank-simulator:
+        condition: service_healthy
+      lgtm:
+        condition: service_started
+    restart: unless-stopped
+
+  # Stands in for core banking, over gRPC, with fictional data. Faults can be switched on to test resilience, for
+  # example CHAOS_FAILURE_RATE=0.5 make up (see src/BankSimulator/ChaosOptions.cs).
+  bank-simulator:
+    <<: *hardened
+    build:
+      context: .
+      target: bank-simulator
+      args:
+        SOURCE_REVISION: ${SOURCE_REVISION:-}
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
+      Chaos__FailureRate: ${CHAOS_FAILURE_RATE:-0}
+      Chaos__LatencyMilliseconds: ${CHAOS_LATENCY_MS:-0}
+    depends_on:
       lgtm:
         condition: service_started
     restart: unless-stopped

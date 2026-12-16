@@ -430,6 +430,12 @@
           "items": {
             "type": "object"
           }
+        },
+        "coreBankingPeers": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
         }
       },
       "additionalProperties": false
@@ -456,6 +462,14 @@
             }
           }
         }
+      },
+      "additionalProperties": false
+    },
+    "coreBanking": {
+      "type": "object",
+      "properties": {
+        "address": { "type": "string" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
       },
       "additionalProperties": false
     },

@@ -55,3 +55,8 @@ variable "sign_in_client_secret" {
   sensitive   = true
   ephemeral   = true
 }
+
+variable "core_banking_address" {
+  description = "The bank's core banking gRPC endpoint for this environment, for example https://core-banking.bank.example."
+  type        = string
+}

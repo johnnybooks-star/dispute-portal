@@ -33,6 +33,11 @@ spec:
     secretKeyRef:
       name: {{ include "dispute-portal.secretName" . }}
       key: {{ .Values.secrets.keys.auditFingerprintKey }}
+{{- if .Values.coreBanking.address }}
+# Core banking over gRPC through the resilient adapter; without it the API simulates core banking (demo only).
+- name: CoreBanking__Address
+  value: {{ .Values.coreBanking.address | quote }}
+{{- end }}
 - name: IdentitySigning__Key
   valueFrom:
     secretKeyRef:

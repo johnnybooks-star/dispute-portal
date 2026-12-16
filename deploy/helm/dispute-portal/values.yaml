@@ -177,11 +177,19 @@ networkPolicy:
   # Where the identity provider is, for sign-in (an ipBlock, or the egress proxy's pods). Empty allows any destination
   # on port 443 only.
   identityProviderPeers: []
+  # Where core banking is (an ipBlock for the bank's network). Empty allows any destination on coreBanking.port only.
+  coreBankingPeers: []
 
 serviceAccount:
   # Annotations per service account, for example an IAM role for one service only: annotations.api: {...}. Keys are
   # gateway, api, worker, notifications, migrate and maintenance. None needs AWS access yet.
   annotations: {}
+
+# The bank's core banking system, over gRPC with TLS (src/Contracts/Protos/CoreBanking/V1). Required outside demo
+# mode; in demo mode the API simulates it with fictional data.
+coreBanking:
+  address: ""
+  port: 443
 
 # Sign-in through the gateway (OpenID Connect, code flow with PKCE, as a confidential client). Required outside demo
 # mode. The identity provider must put customer_id, or staff_id and staff_role, in the ID token (ADR-0025).

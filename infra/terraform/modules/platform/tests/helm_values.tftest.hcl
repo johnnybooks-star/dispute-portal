@@ -99,6 +99,7 @@ variables {
   kafka_instance_type     = "kafka.m7g.large"
   sign_in                 = { authority = "https://login.example.co.za/realms/disputes", client_id = "dispute-portal-gateway" }
   sign_in_client_secret   = "test-only-client-secret-value"
+  core_banking_address    = "https://core-banking.example.co.za"
 }
 
 run "the_chart_values_match_what_was_built" {
@@ -107,6 +108,11 @@ run "the_chart_values_match_what_was_built" {
   assert {
     condition     = yamldecode(output.helm_values).signIn.authority == "https://login.example.co.za/realms/disputes" && yamldecode(output.helm_values).signIn.clientId == "dispute-portal-gateway" && yamldecode(output.helm_values).signIn.dataProtection.existingClaim == "dispute-portal-gateway-keys"
     error_message = "The chart must be given the identity provider and the shared key store for sessions."
+  }
+
+  assert {
+    condition     = yamldecode(output.helm_values).coreBanking.address == "https://core-banking.example.co.za"
+    error_message = "The chart must be given the core banking endpoint."
   }
 
   assert {
