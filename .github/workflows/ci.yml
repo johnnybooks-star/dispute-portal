@@ -763,6 +763,14 @@ jobs:
           SOURCE_REVISION: ${{ github.sha }}
         run: docker build --build-arg SOURCE_REVISION="$SOURCE_REVISION" -t dispute-portal .
 
+      # The same rules as the service images, so the demo can be published by the Images workflow without surprises.
+      - name: Scan the demo image for vulnerabilities
+        run: |
+          docker run --rm --volume /var/run/docker.sock:/var/run/docker.sock \
+            --volume "$PWD/.trivyignore.yaml:/trivyignore.yaml:ro" \
+            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --ignorefile /trivyignore.yaml --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 --no-progress dispute-portal
+
       - name: docker run
         run: docker run --detach --name demo -p 127.0.0.1:8080:8080 dispute-portal
 

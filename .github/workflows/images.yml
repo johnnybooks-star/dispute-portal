@@ -1,4 +1,4 @@
-# Publishes the four production images from main and proves who built them:
+# Publishes the four production images, and the one-container demo, from main and proves who built them:
 #   1. build each service's image from this commit;
 #   2. scan it with Trivy, with the same rules as ci.yml, before it leaves the runner: only a scanned image is pushed;
 #   3. push it to GitHub Container Registry, and from then on refer to it by digest only;
@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [api, gateway, worker, notifications]
+        service: [api, gateway, worker, notifications, demo]
     env:
       SERVICE: ${{ matrix.service }}
       # Who may have signed: this workflow, on this repository, at this ref. Anything else fails verification.
@@ -114,3 +114,10 @@ jobs:
           gh attestation verify "oci://$REPOSITORY@$DIGEST" --repo "$GITHUB_REPOSITORY" > /dev/null
           echo "| $SERVICE | \`$DIGEST\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "$SERVICE $REPOSITORY@$DIGEST: signature, bill of materials and provenance verified"
+
+      # The tag is for people: it lets `docker run ghcr.io/<owner>/dispute-portal-demo` work with no build. It points at
+      # the digest that was just verified, and nothing deploys by tag.
+      - name: Tag as latest
+        run: |
+          docker tag "$REPOSITORY:sha-$GITHUB_SHA" "$REPOSITORY:latest"
+          docker push --quiet "$REPOSITORY:latest"
