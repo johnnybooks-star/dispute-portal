@@ -42,6 +42,74 @@ public static class ClientWording
     /// <summary>What was considered when a dispute is declined because a question went unanswered.</summary>
     public const string UnansweredConsidered = "Everything you told us when you lodged the dispute, and the transaction details.";
 
+    /// <summary>
+    /// The explanation of a dispute's resolution date for the client, or null once it has a decision and there is no
+    /// date to wait for. The latest step that set the date says why it is what it is.
+    /// </summary>
+    public static string? WhyThisDate(Dispute dispute, DisputePolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(dispute);
+        ArgumentNullException.ThrowIfNull(policy);
+        if (dispute.Status is not (DisputeStatus.Submitted or DisputeStatus.InReview or DisputeStatus.AwaitingClientInfo
+            or DisputeStatus.PendingApproval or DisputeStatus.Appealed))
+        {
+            return null;
+        }
+
+        var round = dispute.Events.LastOrDefault(e => e.Type is DisputeEventTypes.Submitted or DisputeEventTypes.Appealed
+            or DisputeEventTypes.ResolutionDateChanged)?.Type switch
+        {
+            DisputeEventTypes.Appealed => ResolutionRound.Appealed,
+            DisputeEventTypes.ResolutionDateChanged => ResolutionRound.Moved,
+            _ => ResolutionRound.Lodged,
+        };
+
+        return WhyThisDate(
+            dispute.Reason, policy.RuleFor(dispute.Reason).ResolutionDays, round, policy.Options.MaxResolutionDateMoveDays,
+            dispute.Priority == DisputePriority.High);
+    }
+
+    /// <summary>
+    /// Why the client's resolution date is what it is: how long this kind of dispute takes and why, what changed the
+    /// date since, and that a weekend or public holiday moves it to the next working day. The number of days comes
+    /// from the policy, so the explanation can never disagree with the date.
+    /// </summary>
+    public static string WhyThisDate(DisputeReason reason, int days, ResolutionRound round, int maxMoveDays, bool urgent)
+    {
+        var why = reason switch
+        {
+            DisputeReason.UnauthorisedOrFraud =>
+                "we may need records from the merchant or the other bank to confirm the payment wasn't yours",
+            DisputeReason.DuplicateCharge => "we confirm both charges with the merchant through the card network",
+            DisputeReason.IncorrectAmount =>
+                "we ask the merchant, through the card network, to confirm what you should have paid",
+            DisputeReason.GoodsOrServicesNotReceived =>
+                "the merchant gets a chance to deliver or answer first, and the card network gives them time to respond",
+            DisputeReason.CancelledRecurringStillCharged => "we confirm your cancellation with the merchant",
+            DisputeReason.CashNotDispensed => "we check the ATM's records and its cash count",
+            DisputeReason.AuthorisedPaymentScam =>
+                "we ask the bank that received the money to stop it and send back what's left as quickly as possible",
+            _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "Every reason needs its own explanation."),
+        };
+
+        var text = $"We give you an answer within {days} days for this kind of dispute, because {why}.";
+        text += round switch
+        {
+            ResolutionRound.Appealed =>
+                " You appealed, so we set the date again from the day we received your appeal, to look at everything afresh.",
+            ResolutionRound.Moved =>
+                $" We moved this date, and the reason is on your timeline below. We can't move it more than {maxMoveDays} days "
+                + "past the date we first gave for this review.",
+            _ => string.Empty,
+        };
+        if (urgent)
+        {
+            text += " Because you told us you can't cover essentials, we deal with it first, so you may hear sooner.";
+        }
+
+        return text + " If the date falls on a weekend or public holiday, we use the next working day.";
+    }
+
     /// <summary>How each reason is offered to the client, in the app and in the terms.</summary>
     public static string ReasonLabel(DisputeReason reason) => reason switch
     {

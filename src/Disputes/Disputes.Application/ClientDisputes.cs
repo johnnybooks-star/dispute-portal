@@ -229,6 +229,9 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
         await store.FindAsync(customerId, disputeId, cancellationToken) ?? throw new NotFoundException();
 
     /// <summary>What the client can do with the dispute now.</summary>
+    /// <summary>Why the dispute's resolution date is what it is, or null once there is no date to wait for.</summary>
+    public string? WhyThisDate(Dispute dispute) => ClientWording.WhyThisDate(dispute, policy);
+
     public ClientActions ActionsFor(Dispute dispute)
     {
         ArgumentNullException.ThrowIfNull(dispute);

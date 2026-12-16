@@ -12,6 +12,8 @@ The first release: a client can view their transactions, dispute one, follow it 
 - Customer flow: transactions with whether each can be disputed and why not, lodging a dispute with a committed
   resolution date, active and history views, the timeline, and withdraw, answer, appeal and an urgent flag for
   clients who can't cover essentials.
+- "Why this date?" under every resolution promise: how long this kind of dispute takes and why, whether an appeal
+  or a consultant set the date again, and that an urgent case is dealt with first.
 - Staff workbench: a work queue where "take the next case" hands out the most urgent case and never the same one
   twice, the case with the client's words, their other payments to the merchant and the full history, and asking
   the client, upholding, declining, moving the date, recording the money returned and supervisor approval with four

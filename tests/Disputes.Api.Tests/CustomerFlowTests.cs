@@ -89,6 +89,7 @@ public sealed class CustomerFlowTests(PostgresDatabase database) : IAsyncLifetim
         summary.GetProperty("reference").GetString().ShouldStartWith("DSP-");
         summary.GetProperty("statusLabel").GetString().ShouldBe("Received");
         summary.GetProperty("resolutionDueAt").GetDateTimeOffset().ShouldBeGreaterThan(DateTimeOffset.UtcNow.AddDays(29));
+        created.Json.GetProperty("whyThisDate").GetString()!.ShouldStartWith("We give you an answer within 30 days");
         var timeline = created.Json.GetProperty("timeline").EnumerateArray().ToList();
         timeline.Count.ShouldBe(2);
         var lodged = timeline[0];

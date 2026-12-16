@@ -78,6 +78,8 @@ export interface Dispute {
   version: number
   actions: ClientActions
   timeline: TimelineEntry[]
+  /** Why the resolution date is what it is, while the client is waiting for it. */
+  whyThisDate: string | null
 }
 
 /** A dispute together with the ETag that must accompany any change to it. */

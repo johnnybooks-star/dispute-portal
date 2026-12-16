@@ -157,12 +157,14 @@ internal sealed record TimelineEntry(
 
 internal sealed record TimelineDetail(string Label, string Text);
 
+/// <param name="WhyThisDate">Why the resolution date is what it is, while the client is waiting for it.</param>
 internal sealed record DisputeResponse(
     DisputeSummaryResponse Summary,
     string Description,
     int Version,
     ClientActions Actions,
-    IReadOnlyList<TimelineEntry> Timeline)
+    IReadOnlyList<TimelineEntry> Timeline,
+    string? WhyThisDate)
 {
     // The detail keys a client may see, in the order they are shown, with their labels. Anything else stays internal.
     private static readonly (string Key, string Label)[] VisibleDetails =
@@ -176,7 +178,7 @@ internal sealed record DisputeResponse(
         ("checks", "What we found"),
     ];
 
-    public static DisputeResponse From(Dispute d, ClientActions actions) => new(
+    public static DisputeResponse From(Dispute d, ClientActions actions, string? whyThisDate) => new(
         DisputeSummaryResponse.From(d),
         d.Description,
         d.Version,
@@ -196,5 +198,6 @@ internal sealed record DisputeResponse(
             e.Channel.ToString(),
             [.. VisibleDetails.Where(v => e.Data.ContainsKey(v.Key)).Select(v => new TimelineDetail(v.Label, e.Data[v.Key]))],
             e.Data.GetValueOrDefault("nextSteps"),
-            e.Data.TryGetValue("slaDueAt", out var due) ? DateTimeOffset.Parse(due, CultureInfo.InvariantCulture) : null))]);
+            e.Data.TryGetValue("slaDueAt", out var due) ? DateTimeOffset.Parse(due, CultureInfo.InvariantCulture) : null))],
+        whyThisDate);
 }
