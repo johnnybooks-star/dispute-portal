@@ -5,7 +5,9 @@
 #
 # It belongs to the platform, not the chart: it is cluster-wide and needs Kyverno installed. If the bank copies the
 # images to its own registry (ECR), `cosign copy` takes the signatures and attestations along; add that registry to
-# imageReferences. CI checks this file against Kyverno's schema.
+# imageReferences. Any other image in the release namespace is refused too (the chart's partition job, pinned by digest,
+# is the one exception), so a pod cannot avoid the check by using a name it does not match. CI checks this file
+# against Kyverno's schema.
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
@@ -16,6 +18,29 @@ metadata:
 spec:
   webhookTimeoutSeconds: 30
   rules:
+    # Any other image in the release namespace is refused, so a pod cannot skip the check by using a name the rule
+    # below does not match. The namespace is the chart's default; change it with the release.
+    - name: only-the-portal-images-in-its-namespace
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: [dispute-portal]
+      validate:
+        failureAction: Enforce
+        message: "Only the Dispute Portal's own images, signed by its release workflow, may run in this namespace."
+        foreach:
+          - list: "request.object.spec.[initContainers, containers, ephemeralContainers][]"
+            deny:
+              conditions:
+                all:
+                  - key: "{{ element.image }}"
+                    operator: NotEquals
+                    value: "ghcr.io/johnnybooks-star/dispute-portal-*"
+                  # The one other image the chart runs: the partition maintenance job, pinned by digest.
+                  - key: "{{ element.image }}"
+                    operator: NotEquals
+                    value: "postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411"
     - name: signed-by-the-images-workflow
       match:
         any:

@@ -129,14 +129,17 @@ rollout dispute-portal-api --watch` shows a release; `promote`, `abort` and `ret
 
 ## Secrets from AWS Secrets Manager
 
-With `externalSecrets.enabled` (the External Secrets Operator installed), the chart makes a SecretStore and an
-ExternalSecret for `secrets.existingSecret` from `externalSecrets.applicationKey`, and for `secrets.ownerSecret` from
+With `externalSecrets.enabled` (the External Secrets Operator installed), the chart makes a ClusterSecretStore, usable from
+the release namespace only, and an ExternalSecret for `secrets.existingSecret` from `externalSecrets.applicationKey`, and for `secrets.ownerSecret` from
 `externalSecrets.ownerKey`. Each AWS secret is a JSON map with the key names above, as Terraform writes it, and
 Terraform's `helm_values` sets all of this. They run as hooks before the migrations. The Secrets outlive their
 ExternalSecrets (creationPolicy Orphan), so an upgrade never removes them. kind runs the operator with its fake
-provider standing in for Secrets Manager.
+provider standing in for Secrets Manager. The store is a cluster object, limited to the release namespace, because a
+namespaced store with no sign-in of its own borrows the operator's AWS identity for whoever creates it;
+`deploy/policies/no-borrowed-secret-identity.yaml` refuses such stores.
 
 ## Not in the chart
 
 A ServiceMonitor, and the AWS resources themselves (Terraform). The cluster's image policy is
-`deploy/policies/require-signed-images.yaml`, applied by the platform with Kyverno.
+`deploy/policies/require-signed-images.yaml`, applied by the platform with Kyverno, with a second one that refuses a
+SecretStore with no sign-in of its own.

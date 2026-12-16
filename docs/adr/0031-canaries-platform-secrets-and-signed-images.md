@@ -25,7 +25,7 @@ is a copy nobody tracks. An image named by digest proves it hasn't changed, not 
    leader lock already keeps one active. The autoscalers target the Rollouts. The chart refuses a canary without
    analysis outside demo mode, without a Prometheus address, without the recording rules loaded, or over plain HTTP.
 2. **The Secrets come from AWS Secrets Manager through the External Secrets Operator** when
-   `externalSecrets.enabled`. The chart makes a SecretStore in its own namespace and an ExternalSecret per Secret,
+   `externalSecrets.enabled`. The chart makes a ClusterSecretStore that only its own namespace may use, and an ExternalSecret per Secret,
    each extracting a JSON map whose keys are the chart's key names, the shape Terraform writes. They are hooks before
    the migrations, which need the owner's password. Helm recreates hooks on each upgrade, so the Secrets are not owned
    by their ExternalSecret (creationPolicy Orphan): recreating one never deletes the Secret running pods read. The
@@ -52,6 +52,7 @@ is a copy nobody tracks. An image named by digest proves it hasn't changed, not 
 | Flagger | Similar | Needs a mesh or ingress controller to shift traffic |
 | A mesh with per-version metrics | Exact traffic split; compares canary to stable | A mesh to run and secure for one service pair |
 | `workloadRef` to the existing Deployments | Switching on causes no replacement | Two objects per service to reason about; the Deployment lingers at zero replicas |
+| A namespaced SecretStore with no sign-in | One object fewer | Any namespace could create the same and read these secrets with the operator's own AWS identity; a ClusterSecretStore limited to the release namespace, and a policy refusing such stores, close that |
 | Secrets made by hand or by the pipeline | Nothing to install | Untracked copies; rotation means touching every cluster |
 | The ExternalSecrets as ordinary chart objects | Removed with the release | Created after the migration hooks that need them, so a first install would wait forever |
 | Signing with a stored key | Works offline | A key to protect, rotate and revoke; keyless binds the signature to the workflow itself |
@@ -64,8 +65,12 @@ is a copy nobody tracks. An image named by digest proves it hasn't changed, not 
 - A release now takes about ten minutes to reach every pod. That is the price of finding a bad one at 25%.
 - The analysis judges the whole service. A canary that fails a little (under 2% of all traffic) passes; the SLO burn
   alerts still catch it. With a mesh, the query would compare the canary's own error rate to the stable one's.
-- The SecretStore and ExternalSecrets, as hooks, are left behind by `helm uninstall`, like the Secrets they fill.
+- The store and ExternalSecrets, as hooks, are left behind by `helm uninstall`, like the Secrets they fill.
 - Changed secrets reach running pods when they restart, as before.
+- The two Kyverno policies are checked against the CRD schema in CI but not run: the cluster that enforces them is the
+  bank's. They are Configured, not Built.
+- The image policy also refuses any other image in the release namespace (the partition job's digest-pinned Postgres
+  is the one exception), so a pod cannot avoid the signature check by using a name the rule does not match.
 - GitHub Container Registry holds the signatures and attestations beside each image. A bank registry (ECR) gets them
   with `cosign copy`, and the policy then names that registry too.
 
