@@ -11,7 +11,20 @@ timeline, cases closed in silence, being passed between channels, and losing acc
 
 ## Try it in one minute
 
-You need Docker.
+There are three free ways, fastest first. All three start the same demo, with fictional data.
+
+**1. Run the published image (no build, about 20 seconds).** You need Docker. This is the image the pipeline built,
+scanned and signed from `main`:
+
+```bash
+docker run -p 127.0.0.1:8080:8080 ghcr.io/johnnybooks-star/dispute-portal-demo:latest
+```
+
+**2. Open a GitHub Codespace (nothing to install).** On the repository page choose Code, Codespaces, Create. It
+starts the same image and opens the portal in your browser; the forwarded port is private to you. The free monthly
+allowance of a personal GitHub account is plenty.
+
+**3. Build it yourself.** You need Docker.
 
 ```bash
 docker build -t dispute-portal .

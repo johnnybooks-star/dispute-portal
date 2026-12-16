@@ -143,7 +143,12 @@ LABEL org.opencontainers.image.source="https://github.com/johnnybooks-star/dispu
 
 # The native libraries .NET needs that the PostgreSQL image does not already have, su-exec to start each process as
 # its own user, and one user each for the API and the gateway (no shell, no home).
+# krb5-libs is upgraded because the base image's copy has a fixed denial-of-service flaw. gosu, which the PostgreSQL image
+# ships for its own entry point, is removed: this image starts everything with su-exec, and gosu's Go runtime carries
+# dozens of known flaws that would never be exercised here.
 RUN apk add --no-cache libgcc libstdc++ ca-certificates-bundle su-exec \
+    && apk upgrade --no-cache krb5-libs \
+    && rm -f /usr/local/bin/gosu \
     && adduser -S -D -H -s /sbin/nologin api \
     && adduser -S -D -H -s /sbin/nologin gateway
 COPY --from=dotnet-alpine /usr/share/dotnet /usr/share/dotnet
