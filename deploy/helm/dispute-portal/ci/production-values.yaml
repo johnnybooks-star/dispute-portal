@@ -34,6 +34,10 @@ coreBanking:
 messaging:
   address: https://messaging.example.co.za
 
+evidence:
+  bucket: dispute-portal-evidence-example
+  clamAv: clamav.security.svc.cluster.local:3310
+
 signIn:
   authority: https://login.example.co.za/realms/disputes
   clientId: dispute-portal-gateway

@@ -123,6 +123,8 @@ jobs:
           echo "AUDIT_FINGERPRINT_KEY=$(openssl rand -hex 32)" >> .env
           echo "IDENTITY_SIGNING_KEY=$(openssl rand -hex 32)" >> .env
           echo "MESSAGING_PROVIDER_KEY=$(openssl rand -hex 24)" >> .env
+          echo "EVIDENCE_API_SECRET=$(openssl rand -hex 24)" >> .env
+          echo "EVIDENCE_ADMIN_SECRET=$(openssl rand -hex 24)" >> .env
           echo "VALKEY_GATEWAY_PASSWORD=$(openssl rand -hex 16)" >> .env
           echo "VALKEY_API_PASSWORD=$(openssl rand -hex 16)" >> .env
           echo "KEYCLOAK_ADMIN_PASSWORD=$(openssl rand -hex 16)" >> .env
@@ -187,10 +189,10 @@ jobs:
               exit 1
             fi
           done
-
-      # --wait returns once every container with a health check reports healthy, or fails after the timeout.
+      # --wait returns once every container with a health check reports healthy, or fails after the timeout. ClamAV
+      # downloads its signatures on first start, so this allows ten minutes.
       - name: Start the stack
-        run: docker compose up --detach --wait --wait-timeout 300
+        run: docker compose up --detach --wait --wait-timeout 600
 
       - name: Smoke test through the gateway
         run: |
@@ -355,6 +357,38 @@ jobs:
 
       # The messaging gateway goes down while a dispute is lodged. The dispute is saved and answered as usual; its
       # messages wait in the outbox with the failure recorded, and are sent once the gateway is back (ADR-0029).
+      # A client adds a supporting document to the dispute lodged above (ADR-0030). It goes through the gateway's one
+      # route for files, is scanned by ClamAV and kept in SeaweedFS's locked bucket, and downloads byte for byte.
+      - name: A client's document is scanned, kept write-once and downloads unchanged
+        run: |
+          id=$(curl --fail --silent --show-error 'http://localhost:8080/api/v1/disputes?view=active' \
+            | jq -r --arg ref "$LODGED_REFERENCE" '.[] | select(.reference == $ref) | .id')
+          etag=$(curl --fail --silent --show-error --dump-header - --output /dev/null "http://localhost:8080/api/v1/disputes/$id" \
+            | tr -d '\r' | awk -F': ' 'tolower($1) == "etag" {print $2}')
+          printf '\211PNG\r\n\032\n\000\000\000\rIHDRtill-slip' > "$RUNNER_TEMP/till-slip.png"
+          document=$(curl --fail --silent --show-error -X POST "http://localhost:8080/api/v1/disputes/$id/evidence" \
+            -H "If-Match: $etag" -F "file=@$RUNNER_TEMP/till-slip.png;type=image/png" | jq -r '.documents[0].id')
+          echo "Added document $document to $LODGED_REFERENCE"
+          curl --fail --silent --show-error --output "$RUNNER_TEMP/downloaded.png" \
+            "http://localhost:8080/api/v1/disputes/$id/evidence/$document"
+          cmp "$RUNNER_TEMP/till-slip.png" "$RUNNER_TEMP/downloaded.png"
+
+          # Recorded as scanned clean: ClamAV, not the local fallback, checked it.
+          scan=$(docker compose exec -T postgres psql -U "${POSTGRES_USER:-disputes}" -d "${POSTGRES_DB:-disputes}" -tAc \
+            "SELECT scan FROM disputes.evidence WHERE id = '$document'")
+          test "$scan" = "Clean"
+
+          # Kept in the bucket created with Object Lock.
+          docker compose exec -T seaweedfs sh -c 'echo "s3.bucket.list" | weed shell -master=localhost:9333 -filer=localhost:8888' \
+            | grep dispute-portal-evidence
+          docker compose exec -T seaweedfs sh -c "echo 'fs.ls /buckets/dispute-portal-evidence/evidence/$(echo "$id" | tr -d -)' | weed shell -master=localhost:9333 -filer=localhost:8888" \
+            | grep -q "$(echo "$document" | tr -d -)"
+
+          # And the scanner really finds malware: the EICAR test file, which every antivirus product detects.
+          printf '%s%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD' '-ANTIVIRUS-TEST-FILE!$H+H*' \
+            | docker compose exec -T clamav clamdscan --no-summary --stream - | grep FOUND
+          echo "The document was scanned clean, kept in the locked bucket and downloaded unchanged; EICAR was found."
+
       - name: A messaging outage delays the client's messages, and loses none
         run: |
           query() { docker compose exec -T postgres psql -U "${POSTGRES_USER:-disputes}" -d "${POSTGRES_DB:-disputes}" -tAc "$1"; }
@@ -529,6 +563,9 @@ jobs:
           refuses "signIn.clientId is required" --set signIn.clientId=
           refuses "valkey.address or signIn.dataProtection.existingClaim is required when more than one gateway runs" --set valkey.address=
           refuses "valkey.tls is required outside demo mode" --set valkey.tls=false
+          refuses "evidence.bucket is required" --set evidence.bucket=
+          refuses "evidence.clamAv is required outside demo mode" --set evidence.clamAv=
+          refuses "evidence.serviceUrl must use https outside demo mode" --set evidence.serviceUrl=http://store:8333
           refuses "messaging.address is required" --set messaging.address=
           refuses "messaging.address must use https outside demo mode" --set messaging.address=http://messaging:80
           refuses "demo.enabled and signIn.authority cannot be combined" --set demo.enabled=true --set gateway.httpRoute.enabled=false
@@ -731,7 +768,16 @@ jobs:
           curl --fail --silent --show-error -X POST http://localhost:8080/api/v1/disputes \
             -H 'Content-Type: application/json' \
             -d '{"transactionId":"TXN-D001-0102","reason":"DuplicateCharge","description":"Charged twice.","hardship":false}' \
-            | jq -e '.summary.reference | startswith("DSP-")'
+            | tee "$RUNNER_TEMP/lodged.json" | jq -e '.summary.reference | startswith("DSP-")'
+
+          # A document, kept in the image's own folder (no scanner here, so it is marked as not checked).
+          id=$(jq -r '.summary.id' "$RUNNER_TEMP/lodged.json")
+          etag=$(curl --fail --silent --show-error --dump-header - --output /dev/null "http://localhost:8080/api/v1/disputes/$id" \
+            | tr -d '\r' | awk -F': ' 'tolower($1) == "etag" {print $2}')
+          printf '%%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n%%%%EOF\n' > "$RUNNER_TEMP/statement.pdf"
+          curl --fail --silent --show-error -X POST "http://localhost:8080/api/v1/disputes/$id/evidence" \
+            -H "If-Match: $etag" -F "file=@$RUNNER_TEMP/statement.pdf;type=application/pdf" \
+            | jq -e '.documents[0].fileName == "statement.pdf"'
 
       # Health answers only on the unpublished management port, so the published port must not serve it. The
       # container's own health check, which uses the management port, already passed above.

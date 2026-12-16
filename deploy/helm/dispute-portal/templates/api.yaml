@@ -48,6 +48,33 @@ spec:
 - name: ConnectionStrings__Valkey
   value: {{ printf "%s,user=api,password=$(VALKEY_PASSWORD),ssl=%t,abortConnect=false" .Values.valkey.address .Values.valkey.tls | quote }}
 {{- end }}
+# Supporting documents (ADR-0030): the bucket with Object Lock, and the malware scanner. In AWS the pod's own role
+# reaches the bucket (Pod Identity), so no key is given; an S3-compatible endpoint gets the access key and secret.
+- name: Evidence__Bucket
+  value: {{ .Values.evidence.bucket | quote }}
+- name: Evidence__Region
+  value: {{ .Values.evidence.region | quote }}
+- name: Evidence__RetentionDays
+  value: {{ .Values.evidence.retentionDays | quote }}
+{{- with .Values.evidence.serviceUrl }}
+- name: Evidence__ServiceUrl
+  value: {{ . | quote }}
+- name: Evidence__AccessKey
+  value: {{ $.Values.evidence.accessKey | quote }}
+- name: Evidence__SecretKey
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "dispute-portal.secretName" $ }}
+      key: {{ $.Values.secrets.keys.evidenceSecretKey }}
+{{- end }}
+{{- if .Values.evidence.clamAv }}
+- name: Evidence__ClamAv
+  value: {{ .Values.evidence.clamAv | quote }}
+{{- else }}
+# Demo mode only (the chart refuses this otherwise): documents are kept without a scan and shown to staff as not checked.
+- name: Evidence__AllowUnscanned
+  value: "true"
+{{- end }}
 - name: IdentitySigning__Key
   valueFrom:
     secretKeyRef:

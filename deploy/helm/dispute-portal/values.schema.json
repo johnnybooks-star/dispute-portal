@@ -437,6 +437,18 @@
             "type": "object"
           }
         },
+        "evidencePeers": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "malwareScannerPeers": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
         "messagingPeers": {
           "type": "array",
           "items": {
@@ -474,6 +486,20 @@
             }
           }
         }
+      },
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "bucket": { "type": "string" },
+        "region": { "type": "string" },
+        "retentionDays": { "type": "integer", "minimum": 1 },
+        "serviceUrl": { "type": "string" },
+        "accessKey": { "type": "string" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "clamAv": { "type": "string" },
+        "clamAvPort": { "type": "integer", "minimum": 1, "maximum": 65535 }
       },
       "additionalProperties": false
     },

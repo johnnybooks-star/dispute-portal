@@ -1,5 +1,5 @@
-# PostgreSQL and Kafka for the throwaway kind cluster, standing in for RDS and MSK, and the bank simulator standing in
-# for the bank's messaging gateway. Same images, pinned by digest (the simulator is built from this checkout), and
+# PostgreSQL and Kafka for the throwaway kind cluster, standing in for RDS and MSK, the bank simulator standing in
+# for the bank's messaging gateway, and SeaweedFS standing in for the S3 evidence bucket. Same images, pinned by digest (the simulator is built from this checkout), and
 # the same database set-up script as docker compose. Hardened like the chart's own pods: no root, no privilege
 # escalation, no capabilities, the runtime's default seccomp profile, and a read-only root file system wherever the
 # image allows one.
@@ -220,3 +220,105 @@ spec:
   selector: { app: bank-simulator }
   ports:
     - { name: messaging, port: 8082, targetPort: messaging }
+---
+# SeaweedFS as the evidence store (ADR-0030): S3 with Object Lock, standing in for the S3 bucket in AWS. Its
+# identities (an admin, and the API's, limited to the evidence bucket) come from a Secret the kind script makes. It
+# runs as a non-root user, so the image's entry point starts it directly.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: seaweedfs
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: seaweedfs }
+  template:
+    metadata:
+      labels: { app: seaweedfs }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: seaweedfs
+          image: chrislusf/seaweedfs:4.58@sha256:f26673b1fc7f6b3e2de6de0a926e4e0bbc5d4ed7838bfaa2f4dc5d4ac3fdd4a1
+          args: ["server", "-s3", "-s3.config=/etc/seaweedfs/s3/s3.json", "-volume.max=4", "-master.volumeSizeLimitMB=64"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          ports:
+            - { name: s3, containerPort: 8333 }
+            - { name: master, containerPort: 9333 }
+            - { name: master-grpc, containerPort: 19333 }
+            - { name: filer, containerPort: 8888 }
+            - { name: filer-grpc, containerPort: 18888 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: s3 }
+            periodSeconds: 5
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+            - { name: identities, mountPath: /etc/seaweedfs/s3, readOnly: true }
+      volumes:
+        - name: data
+          emptyDir: { sizeLimit: 1Gi }
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: 16Mi }
+        - name: identities
+          secret: { secretName: seaweedfs-identities }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: seaweedfs
+spec:
+  selector: { app: seaweedfs }
+  ports:
+    - { name: s3, port: 8333, targetPort: s3 }
+    - { name: master, port: 9333, targetPort: master }
+    - { name: master-grpc, port: 19333, targetPort: master-grpc }
+    - { name: filer, port: 8888, targetPort: filer }
+    - { name: filer-grpc, port: 18888, targetPort: filer-grpc }
+---
+# Creates the evidence bucket with Object Lock, owned by the API's identity.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: evidence-bucket
+spec:
+  backoffLimit: 10
+  template:
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: create
+          image: chrislusf/seaweedfs:4.58@sha256:f26673b1fc7f6b3e2de6de0a926e4e0bbc5d4ed7838bfaa2f4dc5d4ac3fdd4a1
+          env:
+            - { name: HOME, value: /tmp }
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              weed_shell() { echo "$1" | weed shell -master=seaweedfs:9333 -filer=seaweedfs:8888; }
+              weed_shell s3.bucket.list | grep -q dispute-portal-evidence \
+                || weed_shell "s3.bucket.create -name dispute-portal-evidence -withLock -owner api"
+              weed_shell s3.bucket.list | grep -q dispute-portal-evidence
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { medium: Memory, sizeLimit: 16Mi }
