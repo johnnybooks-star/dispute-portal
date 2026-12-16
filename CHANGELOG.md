@@ -9,6 +9,13 @@ The first release: a client can view their transactions, dispute one, follow it 
 
 ### Added
 
+- Canary releases for the gateway and the API with Argo Rollouts: a share of pods first, aborted by itself if new
+  pods aren't ready in time or the service's 5xx share passes 2%, judged by a new recording rule with promtool
+  tests. The services' Secrets filled from AWS Secrets Manager by the External Secrets Operator, wired by Terraform's
+  chart values. Both controllers run on kind in CI, which aborts a broken release while the client is served.
+- CodeQL for C#, TypeScript and the workflows, failing on high findings. Images published from main, scanned,
+  signed keyless with cosign, with a signed bill of materials and SLSA provenance, and verified; a Kyverno policy
+  that admits only those images (ADR-0031).
 - Clients add supporting documents to a dispute (PDF, JPEG or PNG, up to five of 5 MB each) and download them; staff
   open them on the case. Each document's type is read from its bytes, a PDF that can run code is refused, ClamAV scans
   it before it is kept, and it is stored write-once in S3 with Object Lock in compliance mode (SeaweedFS in compose

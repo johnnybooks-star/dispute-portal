@@ -77,8 +77,8 @@ Three facts shape the design:
 - **Not proven until applied:** IAM policies' exact behaviour, the add-ons' defaults, and the bootstrap commands
   against real RDS and MSK. The first apply belongs in a sandbox account, with `terraform plan` reviewed by a second
   person.
-- **Not built:** what runs inside the cluster (the load balancer controller, External Secrets Operator, KEDA, a node
-  autoscaler, the collector), automatic rotation functions, Valkey, an evidence bucket, CloudFront and a read replica.
+- **Not built:** what runs inside the cluster (the load balancer controller, the External Secrets Operator and Argo
+  Rollouts, which the chart uses (ADR-0031), KEDA, a node autoscaler, the collector), automatic rotation functions, Valkey, an evidence bucket, CloudFront and a read replica.
   The README says what each waits for.
 
 ## What would change our mind

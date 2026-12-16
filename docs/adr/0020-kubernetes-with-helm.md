@@ -25,7 +25,8 @@ services would need the owner's password), an init container (rejected: same pas
 or a Job as a pre-install and pre-upgrade hook (chosen: once per release, as the owner, and the release waits).
 
 For rollouts: Argo Rollouts canaries with automatic rollback on error rate are the target, but they need the Argo
-controller and Prometheus analysis to mean anything. Plain rolling Deployments with no unavailable pod are used now.
+controller and Prometheus analysis to mean anything. Plain rolling Deployments with no unavailable pod were used
+first; ADR-0031 adds the canaries.
 
 ## Decision
 
@@ -64,8 +65,8 @@ controller and Prometheus analysis to mean anything. Plain rolling Deployments w
   RDS, MSK or load balancer.
 - PostgreSQL and Kafka are the platform's (RDS, MSK); the chart does not deploy them. The test cluster's stand-ins are
   fixtures, not part of the chart.
-- **Not built yet:** Argo Rollouts canaries, ExternalSecret objects, a ServiceMonitor, and the AWS resources
-  (Terraform for VPC, EKS, RDS, MSK). The partition maintenance image (PostgreSQL's own, for psql) has a shell, unlike
+- **Built since:** the AWS resources (ADR-0021), and Argo Rollouts canaries and ExternalSecret objects (ADR-0031).
+  **Not built:** a ServiceMonitor. The partition maintenance image (PostgreSQL's own, for psql) has a shell, unlike
   the services' chiseled images; it runs as a non-root user with a read-only file system. The chart has the seams for each: digests per service, an existing Secret, the
   management port, and peers for the network policies.
 
