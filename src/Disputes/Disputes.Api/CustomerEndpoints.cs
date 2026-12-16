@@ -96,7 +96,7 @@ internal static class CustomerEndpoints
             cancellationToken);
 
         var dispute = submission.Dispute;
-        var body = DisputeResponse.From(dispute, disputes.ActionsFor(dispute));
+        var body = DisputeResponse.From(dispute, disputes.ActionsFor(dispute), disputes.WhyThisDate(dispute));
         http.Response.Headers.ETag = ETagOf(dispute);
         if (submission.Replayed)
         {
@@ -150,7 +150,7 @@ internal static class CustomerEndpoints
     private static Ok<DisputeResponse> Respond(HttpContext http, Dispute dispute, ClientDisputes disputes)
     {
         http.Response.Headers.ETag = ETagOf(dispute);
-        return TypedResults.Ok(DisputeResponse.From(dispute, disputes.ActionsFor(dispute)));
+        return TypedResults.Ok(DisputeResponse.From(dispute, disputes.ActionsFor(dispute), disputes.WhyThisDate(dispute)));
     }
 
     internal static string ETagOf(Dispute dispute) => $"\"{dispute.Version}\"";

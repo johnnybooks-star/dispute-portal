@@ -68,9 +68,15 @@ export function DisputePage({ id }: { id: string }) {
       </header>
 
       {beingWorkedOn(summary.status) && (
-        <p className={styles.promise}>
+        <div className={styles.promise}>
           We'll resolve this by <strong>{longDay(summary.resolutionDueAt)}</strong>. If that changes, we'll tell you why.
-        </p>
+          {dispute.whyThisDate && (
+            <details className={styles.why}>
+              <summary>Why this date?</summary>
+              <p>{dispute.whyThisDate}</p>
+            </details>
+          )}
+        </div>
       )}
       {summary.status === 'Declined' && actions.appealBy && (
         <p className={styles.promise}>

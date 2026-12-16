@@ -36,6 +36,11 @@ test('a client lodges a dispute, marks it urgent and sees the date it will be re
   await expect(page.getByText("We'll resolve this by")).toBeVisible()
   await expect(page.getByText("Thank you, we've received your dispute. Your reference is DSP-", { exact: false })).toBeFocused()
   await expect(page.getByText('Urgent', { exact: true })).toBeVisible()
+
+  // The date comes with its reason, one tap away.
+  await page.getByText('Why this date?').click()
+  await expect(page.getByText('because we confirm your cancellation with the merchant', { exact: false })).toBeVisible()
+  await expect(page.getByText('we deal with it first', { exact: false })).toBeVisible()
   await expect(page.getByText('We received your dispute')).toBeVisible()
   await expect(page.getByText('DSP-', { exact: false }).first()).toBeVisible()
   await expectNoAccessibilityViolations(page)
