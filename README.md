@@ -70,22 +70,23 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 | Delivery | Production images per service (chiseled, non-root), compose stack, the one-command demo image, CI with tests, image scans and secret scanning, rerun weekly | Built and configured |
 | Sign-in | OpenID Connect code flow with PKCE through the gateway as a backend for frontend: a `__Host-` session cookie and no token in the browser, identity from the ID token's claims, a CSRF header on every change, sign-out that ends the identity provider's session too; Keycloak with fictional people locally (`make up-signin`), required by the Helm chart outside demo mode ([ADR-0025](docs/adr/0025-sign-in-through-the-gateway.md)). The demo image keeps the demo identity | Built |
 | Abuse controls | Rate limits per client on the gateway over a sliding minute: 10 lodgings, 30 other changes and 300 reads; a caller's own forwarding header is never believed, only a configured proxy's; an Idempotency-Key on lodging, so a retry after a lost response gets the same dispute ([ADR-0018](docs/adr/0018-idempotent-lodging.md)) | Built |
-| Abuse controls | A shared rate-limit counter in Valkey across gateway instances | Designed |
+| Shared state | Valkey for what every instance must agree on: one rate-limit budget per client across gateways (falling back to each gateway's own count if Valkey is down, never to none), session keys every gateway can read, and a short cache of core banking reads shared by API instances; a Valkey user per service that reaches only its own keys and no dangerous commands ([ADR-0028](docs/adr/0028-valkey-for-shared-state.md)). The demo image keeps all three per instance | Built |
 | Core banking | A versioned gRPC contract, and an adapter with a total and a per-attempt timeout, jittered retries for these read-only calls and a circuit breaker; an outage is a 503 with Retry-After on the transaction list while disputes keep working; the bank simulator serves it in the compose stack with switchable faults ([ADR-0027](docs/adr/0027-core-banking-over-grpc.md)). The demo image simulates it in-process | Built |
 | Staff workbench | Work queue with "take the next case" (claimed with `SKIP LOCKED`, so two people never get the same case), the case with the client's words, their other payments to the merchant and the full history, ask the client, uphold, decline, move the date, record the money returned, supervisor approval with four eyes, and a sweep that declines unanswered questions and closes expired appeal windows; demo personas until sign-in ([ADR-0023](docs/adr/0023-staff-workbench.md)) | Built |
 | Notifications | A separate service reads the events and records the client's SMS and push message for each change they should hear about, once and only while still true, from templates with the reference and a date only; nothing for hardship; unreadable events to a dead-letter topic ([ADR-0019](docs/adr/0019-notifications-service.md)) | Built (sending simulated) |
-| Notifications | Calling real SMS and push providers, through an outbox with timeouts, retries and a circuit breaker; Valkey cache | Designed |
+| Notifications | Calling real SMS and push providers, through an outbox with timeouts, retries and a circuit breaker | Designed |
 | Platform | Helm chart: the four services, migrations as hooks, a daily partition job, autoscaling, disruption budgets, default-deny network policies, non-root read-only pods; installed on a throwaway kind cluster in CI and proven end to end ([chart](deploy/helm/dispute-portal/README.md), [ADR-0020](docs/adr/0020-kubernetes-with-helm.md)) | Built |
 | Platform | Terraform for AWS in Cape Town: VPC over three zones, EKS, RDS for PostgreSQL 18, MSK (Kafka 4.1, SCRAM over TLS), ECR, WAF, KMS and every credential written to Secrets Manager without entering state; outputs the chart's values; fmt, validate, tflint and Checkov in CI; the RDS bootstrap order proven against an empty PostgreSQL with no superuser ([infra/terraform](infra/terraform/README.md), [ADR-0021](docs/adr/0021-aws-with-terraform.md)) | Configured (validated in CI, not applied) |
-| Platform | Argo Rollouts canaries, ExternalSecret objects, Valkey (ElastiCache), an evidence bucket (S3 Object Lock) | Designed |
+| Platform | Argo Rollouts canaries, ExternalSecret objects, ElastiCache for Valkey in Terraform, an evidence bucket (S3 Object Lock) | Designed |
 
 **Stack in use:** C# and .NET 10, ASP.NET Core minimal APIs, EF Core 10 with Npgsql, PostgreSQL 18, React 19 with
 TypeScript and Vite, YARP, Apache Kafka 4 (KRaft) with Confluent.Kafka, OpenTelemetry, Docker, Kubernetes with Helm,
-GitHub Actions, Terraform for AWS. Valkey is part of the design above and is not in the code yet.
+GitHub Actions, Terraform for AWS, Valkey with StackExchange.Redis and HybridCache, gRPC with Polly.
 
 ## Run the full stack with Docker Compose
 
-The production-like stack: the gateway, two API instances, a one-off migrate job, PostgreSQL, Kafka with two worker
+The production-like stack: the gateway, two API instances, a one-off migrate job, PostgreSQL, Valkey, the bank
+simulator serving core banking over gRPC, Kafka with two worker
 instances publishing dispute events, two notifications instances consuming them, and Grafana. You need Docker with Compose v2.
 
 ```bash
@@ -311,10 +312,9 @@ storage" promise is checked on every kind of response and in the web app's code.
 
 ## Trade-offs and what I would do next
 
-- **Sign-in.** Step-up authentication for approving large credits, and session keys in Valkey instead of a shared
-  volume once Valkey joins the platform.
-- **Core banking.** A short Valkey cache for the profile and transaction list, so repeated page loads don't reach
-  core banking at all.
+- **Sign-in.** Step-up authentication for approving large credits.
+- **Valkey in AWS.** The chart takes Valkey's address and users already; next is the ElastiCache resource in
+  Terraform, with a replica, so a failover doesn't sign everyone out.
 - **Notifications.** The service records each message today. Next is sending through real SMS and push providers,
   from an outbox of its own, so a slow provider delays only notifications, never a dispute.
 - **Staff.** Roles from sign-in instead of the demo persona picker; team leader views of the queue by SLA; bulk

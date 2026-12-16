@@ -9,6 +9,11 @@ The first release: a client can view their transactions, dispute one, follow it 
 
 ### Added
 
+- Valkey for state the instances share: one rate-limit budget per client across gateways, falling back to each
+  gateway's own count if Valkey is down; session keys every gateway can read, so the chart no longer needs a shared
+  volume; and a short cache of core banking reads shared by API instances, never for the transaction a dispute is
+  lodged on. Each service has a Valkey user that reaches only its own keys and no dangerous commands; CI proves it on
+  the compose stack. The chart requires TLS to Valkey outside demo mode.
 - Customer flow: transactions with whether each can be disputed and why not, lodging a dispute with a committed
   resolution date, active and history views, the timeline, and withdraw, answer, appeal and an urgent flag for
   clients who can't cover essentials.

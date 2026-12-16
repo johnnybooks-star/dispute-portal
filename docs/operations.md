@@ -209,16 +209,39 @@ The gateway signs people in with the bank's identity provider and keeps each ses
 |---|---|
 | `SignIn:Authority` | The identity provider's issuer, over HTTPS. Setting it turns sign-in on; the demo identity must then be absent |
 | `SignIn:ClientId`, `SignIn:ClientSecret` | The gateway's confidential client. The secret comes from the secret store |
-| `DataProtection:KeyDirectory` | Where the keys that encrypt session cookies live. Every gateway pod must share it, or a session made on one pod is refused by the next |
+| `ConnectionStrings:Valkey` | Where the keys that encrypt session cookies live, shared by every gateway (see Valkey below) |
+| `DataProtection:KeyDirectory` | Without Valkey: a directory every gateway pod must share, or a session made on one pod is refused by the next |
 
 - **A session** ends after 15 minutes without use, or when the person signs out, which ends their session at the
   identity provider too.
-- **To sign everyone out at once** (for example after a suspected cookie leak), remove the key files from the shared
-  key directory and restart the gateways: every existing cookie stops being readable.
+- **To sign everyone out at once** (for example after a suspected cookie leak), delete the key
+  `dp:gateway:data-protection-keys` in Valkey as the gateway user (or remove the key files from the shared directory)
+  and restart the gateways: every existing cookie stops being readable.
 - **To rotate the client secret**, issue a new one at the identity provider, write it to the secret store, and
   restart the gateways once it has reached them; then revoke the old one.
 - **If nobody can sign in**, check the gateway's log for the identity provider's metadata address: the gateway must
   reach it on port 443 (`networkPolicy.identityProviderPeers` in the chart).
+
+## Valkey
+
+The gateway and the API share state through Valkey (ADR-0028), each as its own user that reaches only its own keys.
+
+| Key prefix | Owner | What it holds | How long |
+|---|---|---|---|
+| `dp:gateway:data-protection-keys` | gateway | The keys that encrypt session cookies | No expiry, so never evicted |
+| `dp:gateway:rate:*` | gateway | Rate-limit counts per client and window | Two minutes |
+| `dp:api:core-banking:*` | API | Clients' profiles and transaction lists | 10 minutes and 60 seconds |
+
+- **Settings:** `ConnectionStrings:Valkey` on each service, for example
+  `valkey:6379,user=api,password=...,abortConnect=false`. In the chart, `valkey.address` and `valkey.tls`, with the
+  passwords as `valkey-gateway-password` and `valkey-api-password` in the secret. `CoreBanking:CacheProfileFor` and
+  `CoreBanking:CacheTransactionsFor` set how long reads are kept; zero turns that cache off.
+- **If Valkey is down:** the gateway logs "Valkey did not answer the rate-limit check ...; this gateway is counting on its own" and limits
+  each client per gateway; the API reads core banking directly. Nobody is refused because of it. Sessions made
+  before the outage keep working while the gateways stay up.
+- **If Valkey lost its data:** everyone signed in is signed out once and must sign in again. Disputes are not affected.
+- **Rotating a password:** the users are defined on the server's command line in compose and by the platform in AWS.
+  Add the new password to the user, update the secret, restart the service, then remove the old password.
 
 ## The identity signing key
 
