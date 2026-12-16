@@ -121,6 +121,9 @@ jobs:
           echo "DISPUTES_WORKER_PASSWORD=$(openssl rand -hex 16)" >> .env
           echo "NOTIFICATIONS_PASSWORD=$(openssl rand -hex 16)" >> .env
           echo "AUDIT_FINGERPRINT_KEY=$(openssl rand -hex 32)" >> .env
+          echo "KEYCLOAK_ADMIN_PASSWORD=$(openssl rand -hex 16)" >> .env
+          echo "SIGNIN_CLIENT_SECRET=$(openssl rand -hex 16)" >> .env
+          echo "DEMO_USER_PASSWORD=$(openssl rand -hex 16)" >> .env
 
       - name: Build the images
         run: docker compose build
@@ -315,6 +318,15 @@ jobs:
           curl --silent --get "$prometheus/label/__name__/values" | jq -r '.data[]' | grep -E '^(http_server|outbox|notifications|slo:)' >&2
           exit 1
 
+      # Real sign-in: Keycloak joins the stack and the gateway restarts as a backend for frontend, with no demo
+      # identity. The script signs in as a client and as a supervisor the way a browser does, and checks what each can
+      # reach, the CSRF header, and that signing out ends both sessions (docs/adr/0025-sign-in-through-the-gateway.md).
+      - name: Real sign-in through Keycloak works end to end
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.signin.yml up --detach --wait --wait-timeout 300 keycloak gateway
+          set -a && . ./.env && set +a
+          scripts/sign-in-smoke.sh
+
       # The .NET console logger marks errors "fail:" and "crit:"; the runtime prints "Error:" when it cannot load a
       # native library. None should appear after a normal start and the checks above.
       - name: No service logged an error
@@ -356,7 +368,7 @@ jobs:
 
       - name: Stop the stack
         if: always()
-        run: docker compose down --volumes
+        run: docker compose -f docker-compose.yml -f docker-compose.signin.yml down --volumes
 
   # The Helm chart: linted and schema-checked in a demo and a production shape, then installed on a throwaway kind
   # cluster and proven end to end (scripts/kind-smoke.sh). kind, kubectl and Helm come with the runner image; their
@@ -424,6 +436,11 @@ jobs:
           refuses "gateway.httpRoute.hostnames is required" --set gateway.httpRoute.hostnames=null
           refuses "kafka.sasl.users.worker is required" --set kafka.sasl.users.worker=
           refuses "don't meet the specifications of the schema" --set gateway.service.type=LoadBalancer
+          refuses "signIn.authority is required outside demo mode" --set signIn.authority=
+          refuses "signIn.authority must use https" --set signIn.authority=http://login.example.co.za/realms/disputes
+          refuses "signIn.clientId is required" --set signIn.clientId=
+          refuses "signIn.dataProtection.existingClaim is required when more than one gateway runs" --set signIn.dataProtection.existingClaim=
+          refuses "demo.enabled and signIn.authority cannot be combined" --set demo.enabled=true --set gateway.httpRoute.enabled=false
 
       - name: Install on kind and prove it end to end
         run: scripts/kind-smoke.sh
