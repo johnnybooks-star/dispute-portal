@@ -208,12 +208,18 @@ groups:
           description: "Objective: 95% of lodgings answered within 500 ms. At this rate the month's budget is gone in about five days. See docs/slo.md."
 
   # What Argo Rollouts judges a canary of the gateway or the API by (templates/rollouts.yaml): each service's share of
-  # requests failing with a 5xx, over a window short enough to stop a bad release at its first step.
+  # requests failing with a 5xx, over a window short enough to stop a bad release at its first step. It is 0, not
+  # missing, for a service with traffic and no 5xx, so a missing ratio always means no traffic or a rule that doesn't
+  # match, and the analysis stops the release then rather than passing it.
   - name: dispute-portal-releases
     rules:
       - record: release:requests_failing:ratio_rate2m
         expr: |
-          sum by (job) (rate(http_server_request_duration_seconds_count{job=~"gateway|disputes-api", http_response_status_code=~"5.."}[2m]))
+          (
+            sum by (job) (rate(http_server_request_duration_seconds_count{job=~"gateway|disputes-api", http_response_status_code=~"5.."}[2m]))
+            or
+            0 * sum by (job) (rate(http_server_request_duration_seconds_count{job=~"gateway|disputes-api"}[2m]))
+          )
           /
           sum by (job) (rate(http_server_request_duration_seconds_count{job=~"gateway|disputes-api"}[2m]))
 

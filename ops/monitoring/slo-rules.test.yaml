@@ -234,9 +234,18 @@ tests:
     exp_samples:
     - labels: 'release:requests_failing:ratio_rate2m{job="disputes-api"}'
       value: 0.2
-  # The gateway has no 5xx series at all, so it has no ratio; the analysis reads that as nothing failing.
-  - expr: sum(release:requests_failing:ratio_rate2m{job="gateway"}) or vector(0)
+    - labels: 'release:requests_failing:ratio_rate2m{job="gateway"}'
+      value: 0
+  # The gateway has traffic but no 5xx series at all: its ratio is 0, not missing.
+  - expr: release:requests_failing:ratio_rate2m{job="gateway"}
     eval_time: 5m
     exp_samples:
-    - labels: '{}'
+    - labels: 'release:requests_failing:ratio_rate2m{job="gateway"}'
       value: 0
+  # A service with no traffic, or a rule that never loaded, has no ratio at all, which the canary analysis treats as
+  # an error that stops the release rather than as nothing failing.
+  - expr: absent(release:requests_failing:ratio_rate2m{job="notifications"})
+    eval_time: 5m
+    exp_samples:
+    - labels: '{job="notifications"}'
+      value: 1
