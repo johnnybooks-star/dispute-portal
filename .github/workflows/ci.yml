@@ -272,7 +272,7 @@ jobs:
             test "$(query "SELECT has_table_privilege('"'"'notifications_service'"'"', '"'"'disputes.outbox_messages'"'"', '"'"'SELECT'"'"')")" = "f"
             test "$(query "SELECT has_table_privilege('"'"'notifications_service'"'"', '"'"'notifications.notifications'"'"', '"'"'UPDATE, DELETE, TRUNCATE'"'"')")" = "f"
             test "$(query "SELECT has_schema_privilege('"'"'notifications_service'"'"', '"'"'notifications'"'"', '"'"'CREATE'"'"')")" = "f"
-            # It may move a message's delivery, never who it is for or what it says.
+            # It may move the delivery columns of a message, never who it is for or what it says.
             test "$(query "SELECT has_column_privilege('"'"'notifications_service'"'"', '"'"'notifications.notifications'"'"', '"'"'status'"'"', '"'"'UPDATE'"'"')")" = "t"
             test "$(query "SELECT has_column_privilege('"'"'notifications_service'"'"', '"'"'notifications.notifications'"'"', '"'"'body'"'"', '"'"'UPDATE'"'"')")" = "f"
             test "$(query "SELECT has_column_privilege('"'"'notifications_service'"'"', '"'"'notifications.notifications'"'"', '"'"'customer_id'"'"', '"'"'UPDATE'"'"')")" = "f"
