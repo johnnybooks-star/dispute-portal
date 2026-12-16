@@ -59,13 +59,17 @@ export function StaffQueuePage({ persona }: { persona: Persona }) {
   )
 }
 
+/** The most cases the API returns per list (StaffDisputes.QueueLimit). */
+const listLimit = 50
+
 function Queue({ title, empty, cases }: { title: string; empty: string; cases: StaffCaseSummary[] }) {
   const id = `queue-${title.replace(/\W+/g, '-').toLowerCase()}`
   return (
     <section className={styles.stack} aria-labelledby={id}>
       <h3 id={id} className={styles.sectionTitle}>
-        {title} ({cases.length})
+        {title} ({cases.length >= listLimit ? `${listLimit}+` : cases.length})
       </h3>
+      {cases.length >= listLimit && <p className={styles.muted}>Showing the {listLimit} most urgent.</p>}
       {cases.length === 0 ? (
         <p className={styles.muted}>{empty}</p>
       ) : (

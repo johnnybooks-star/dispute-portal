@@ -44,19 +44,16 @@ public sealed record StaffActions(
 /// </summary>
 public sealed class StaffDisputes(IDisputeStore store, ICoreBanking coreBanking, DisputePolicy policy, TimeProvider clock)
 {
+    /// <summary>
+    /// The most cases shown in each list. Staff work from the top, and "take the next case" always takes the most
+    /// urgent one, so a longer list only costs time to load.
+    /// </summary>
+    public const int QueueLimit = 50;
+
     public async Task<StaffWork> QueueAsync(StaffMember staff, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(staff);
-        var open = await store.ListOpenForStaffAsync(cancellationToken);
-
-        return new StaffWork(
-            [.. open.Where(d => d.AssignedAgentId is null && d.Status is DisputeStatus.Submitted or DisputeStatus.Appealed)
-                .OrderByDescending(d => d.Priority).ThenBy(d => d.SlaDueAt)],
-            [.. open.Where(d => d.AssignedAgentId == staff.Id && d.Status == DisputeStatus.InReview).OrderBy(d => d.SlaDueAt)],
-            staff.Role == StaffRole.Supervisor
-                ? [.. open.Where(d => d.Status == DisputeStatus.PendingApproval && MayApprove(d, staff)).OrderBy(d => d.SlaDueAt)]
-                : [],
-            [.. open.Where(d => d.Status == DisputeStatus.AwaitingClientInfo).OrderBy(d => d.ClientInfoDueAt)]);
+        return await store.ListWorkAsync(staff, QueueLimit, cancellationToken);
     }
 
     /// <summary>Gives the agent the next case, or throws when there is none.</summary>

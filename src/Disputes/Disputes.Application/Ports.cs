@@ -49,8 +49,12 @@ public interface IDisputeStore
     /// <summary>Any dispute with its timeline, for staff, or null if it does not exist.</summary>
     Task<Dispute?> FindForStaffAsync(Guid disputeId, CancellationToken cancellationToken);
 
-    /// <summary>Every dispute that is still open, without timelines: the staff queue, cases in hand and approvals.</summary>
-    Task<IReadOnlyList<Dispute>> ListOpenForStaffAsync(CancellationToken cancellationToken);
+    /// <summary>
+    /// One member of staff's view of the work, without timelines, at most <paramref name="limit"/> cases per list and
+    /// the most urgent first: cases waiting to be picked up, their own cases, credits they may approve (supervisors
+    /// only) and questions waiting on clients.
+    /// </summary>
+    Task<StaffWork> ListWorkAsync(StaffMember staff, int limit, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gives the agent the next unassigned case (clients in hardship first, then the earliest resolution date) and

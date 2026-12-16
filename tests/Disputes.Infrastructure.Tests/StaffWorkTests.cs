@@ -97,6 +97,35 @@ public sealed class StaffWorkTests(PostgresDatabase database)
         (await StatusAsync(question.Id)).ShouldBe(DisputeStatus.Declined);
     }
 
+    [Fact]
+    public async Task Each_list_holds_the_most_urgent_cases_up_to_its_limit_and_approvals_go_to_supervisors_only()
+    {
+        // Older than anything else the tests lodge, so these three are the top of the queue.
+        var lodged = Now.AddYears(-5);
+        var oldest = new List<Guid>();
+        for (var i = 0; i < 3; i++)
+        {
+            var dispute = New(at: lodged.AddMinutes(i));
+            dispute.DeclareHardship(lodged.AddMinutes(i));
+            await SaveNewAsync(dispute);
+            oldest.Add(dispute.Id);
+        }
+
+        var credit = New(at: lodged, cents: 650_000);
+        credit.Claim(AgentLerato, lodged.AddHours(1));
+        credit.Uphold(AgentLerato, Policy, lodged.AddHours(2));
+        await SaveNewAsync(credit);
+
+        await using var context = database.CreateContext();
+        var store = new DisputeStore(context);
+        var agent = await store.ListWorkAsync(new StaffMember(AgentSipho, StaffRole.Agent, "Sipho"), 2, Token);
+        var supervisor = await store.ListWorkAsync(new StaffMember(SupervisorJohan, StaffRole.Supervisor, "Johan"), 50, Token);
+
+        agent.Unassigned.Select(d => d.Id).ShouldBe(oldest.Take(2));
+        agent.Approvals.ShouldBeEmpty();
+        supervisor.Approvals.ShouldContain(d => d.Id == credit.Id);
+    }
+
     private async Task<SweepResult> SweepAtAsync(DateTimeOffset now)
     {
         await using var context = database.CreateContext();

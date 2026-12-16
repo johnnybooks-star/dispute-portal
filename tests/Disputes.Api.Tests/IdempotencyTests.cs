@@ -249,8 +249,8 @@ public sealed class IdempotencyTests(PostgresDatabase database) : IAsyncLifetime
         public Task<Dispute?> FindForStaffAsync(Guid disputeId, CancellationToken cancellationToken) =>
             inner.FindForStaffAsync(disputeId, cancellationToken);
 
-        public Task<IReadOnlyList<Dispute>> ListOpenForStaffAsync(CancellationToken cancellationToken) =>
-            inner.ListOpenForStaffAsync(cancellationToken);
+        public Task<StaffWork> ListWorkAsync(StaffMember staff, int limit, CancellationToken cancellationToken) =>
+            inner.ListWorkAsync(staff, limit, cancellationToken);
 
         public Task<Dispute?> ClaimNextAsync(Guid agentId, DateTimeOffset now, CancellationToken cancellationToken) =>
             inner.ClaimNextAsync(agentId, now, cancellationToken);
