@@ -69,7 +69,7 @@ step "Secrets, PostgreSQL and Kafka"
 kubectl create namespace "$namespace" --dry-run=client --output yaml | kubectl apply --filename -
 # The evidence store's identities: an admin, and the API's, which may only read and write the evidence bucket.
 evidence_secret=$(openssl rand -hex 24)
-printf '{"identities":[{"name":"admin","credentials":[{"accessKey":"dispute-portal-admin","secretKey":"%s"}],"actions":["Admin"]},{"name":"api","credentials":[{"accessKey":"dispute-portal-api","secretKey":"%s"}],"actions":["Read:dispute-portal-evidence","Write:dispute-portal-evidence"]}]}' \
+printf '{"identities":[{"name":"admin","credentials":[{"accessKey":"dispute-portal-admin","secretKey":"%s"}],"actions":["Admin"]},{"name":"api","credentials":[{"accessKey":"dispute-portal-api","secretKey":"%s"}],"actions":["Read:dispute-portal-evidence","Write:dispute-portal-evidence","PutObjectRetention:dispute-portal-evidence","GetBucketObjectLockConfiguration:dispute-portal-evidence"]}]}' \
   "$(openssl rand -hex 24)" "$evidence_secret" > "$work/s3.json"
 kubectl --namespace "$namespace" create secret generic seaweedfs-identities --from-file=s3.json="$work/s3.json" \
   --dry-run=client --output yaml | kubectl apply --filename -

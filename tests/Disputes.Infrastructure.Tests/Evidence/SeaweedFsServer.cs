@@ -35,6 +35,11 @@ public sealed class SeaweedFsServer : IAsyncLifetime
 
     public string ApiSecret { get; private set; } = string.Empty;
 
+    /// <summary>A login that may read documents but not the bucket's lock setting: a misconfigured role.</summary>
+    public string ReaderKey { get; private set; } = string.Empty;
+
+    public string ReaderSecret { get; private set; } = string.Empty;
+
     /// <summary>The settings the API would run with against this store.</summary>
     public EvidenceOptions ApiOptions(string bucket = Bucket, int retentionDays = 1) => new()
     {
@@ -45,6 +50,15 @@ public sealed class SeaweedFsServer : IAsyncLifetime
         RetentionDays = retentionDays,
         AllowUnscanned = true,
     };
+
+    /// <summary>The API's settings, but signed in as the reader, which may not read the bucket's lock setting.</summary>
+    public EvidenceOptions ReaderOptions()
+    {
+        var options = ApiOptions();
+        options.AccessKey = ReaderKey;
+        options.SecretKey = ReaderSecret;
+        return options;
+    }
 
     /// <summary>A client with the admin identity, for arranging and for trying what the store must refuse.</summary>
     public AmazonS3Client Admin() => EvidenceRegistration.CreateClient(new EvidenceOptions
@@ -61,6 +75,8 @@ public sealed class SeaweedFsServer : IAsyncLifetime
             AdminSecret = Environment.GetEnvironmentVariable("TEST_S3_ADMIN_SECRET") ?? string.Empty;
             ApiKey = Environment.GetEnvironmentVariable("TEST_S3_API_KEY") ?? string.Empty;
             ApiSecret = Environment.GetEnvironmentVariable("TEST_S3_API_SECRET") ?? string.Empty;
+            ReaderKey = Environment.GetEnvironmentVariable("TEST_S3_READER_KEY") ?? string.Empty;
+            ReaderSecret = Environment.GetEnvironmentVariable("TEST_S3_READER_SECRET") ?? string.Empty;
         }
         else
         {
@@ -68,12 +84,18 @@ public sealed class SeaweedFsServer : IAsyncLifetime
             AdminSecret = Guid.NewGuid().ToString("N");
             ApiKey = "api-" + Guid.NewGuid().ToString("N")[..12];
             ApiSecret = Guid.NewGuid().ToString("N");
+            ReaderKey = "reader-" + Guid.NewGuid().ToString("N")[..12];
+            ReaderSecret = Guid.NewGuid().ToString("N");
             var identities = $$"""
                 {
                   "identities": [
                     { "name": "admin", "credentials": [ { "accessKey": "{{AdminKey}}", "secretKey": "{{AdminSecret}}" } ], "actions": [ "Admin" ] },
                     { "name": "api", "credentials": [ { "accessKey": "{{ApiKey}}", "secretKey": "{{ApiSecret}}" } ],
-                      "actions": [ "Read:{{Bucket}}", "Write:{{Bucket}}", "Read:unlocked-{{Bucket}}", "Write:unlocked-{{Bucket}}" ] }
+                      "actions": [ "Read:{{Bucket}}", "Write:{{Bucket}}", "PutObjectRetention:{{Bucket}}", "GetBucketObjectLockConfiguration:{{Bucket}}",
+                                   "Read:unlocked-{{Bucket}}", "Write:unlocked-{{Bucket}}", "PutObjectRetention:unlocked-{{Bucket}}",
+                                   "GetBucketObjectLockConfiguration:unlocked-{{Bucket}}" ] },
+                    { "name": "reader", "credentials": [ { "accessKey": "{{ReaderKey}}", "secretKey": "{{ReaderSecret}}" } ],
+                      "actions": [ "Read:{{Bucket}}" ] }
                   ]
                 }
                 """;

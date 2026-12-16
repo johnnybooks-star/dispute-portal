@@ -439,13 +439,15 @@ volumes:
   clamav-signatures:
 
 configs:
-  # The evidence store's identities, with secrets from .env. The api identity can't change the bucket's settings.
+  # The evidence store's identities, with secrets from .env. Like the API's role in AWS, the api identity may store and
+  # read documents, set their retention and read the bucket's lock setting, but can't change the bucket's settings.
   seaweedfs-identities:
     content: |
       {
         "identities": [
           { "name": "admin", "credentials": [ { "accessKey": "dispute-portal-admin", "secretKey": "${EVIDENCE_ADMIN_SECRET:?Set EVIDENCE_ADMIN_SECRET in .env (see .env.example)}" } ], "actions": [ "Admin" ] },
           { "name": "api", "credentials": [ { "accessKey": "dispute-portal-api", "secretKey": "${EVIDENCE_API_SECRET:?Set EVIDENCE_API_SECRET in .env (see .env.example)}" } ],
-            "actions": [ "Read:dispute-portal-evidence", "Write:dispute-portal-evidence" ] }
+            "actions": [ "Read:dispute-portal-evidence", "Write:dispute-portal-evidence", "PutObjectRetention:dispute-portal-evidence",
+                         "GetBucketObjectLockConfiguration:dispute-portal-evidence" ] }
         ]
       }

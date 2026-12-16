@@ -60,11 +60,31 @@ internal sealed class S3EvidenceStore(IAmazonS3 s3, EvidenceOptions options, Tim
     /// Whether the bucket has Object Lock enabled. Checked once at start-up, so a bucket made without it is found
     /// before any document is trusted to it.
     /// </summary>
+    /// <summary>
+    /// Whether the bucket has Object Lock. S3 answers a bucket without it with a 404 rather than an empty setting, so
+    /// that answer means "not locked", never "unreachable". A refused permission is a misconfiguration that waiting
+    /// won't fix, so it is not reported as an outage either.
+    /// </summary>
     public async Task<bool> IsLockedAsync(CancellationToken cancellationToken)
     {
-        var response = await CallAsync(() => s3.GetObjectLockConfigurationAsync(
-            new GetObjectLockConfigurationRequest { BucketName = options.Bucket }, cancellationToken));
-        return response.ObjectLockConfiguration?.ObjectLockEnabled == ObjectLockEnabled.Enabled;
+        try
+        {
+            var response = await CallAsync(() => s3.GetObjectLockConfigurationAsync(
+                new GetObjectLockConfigurationRequest { BucketName = options.Bucket }, cancellationToken));
+            return response.ObjectLockConfiguration?.ObjectLockEnabled == ObjectLockEnabled.Enabled;
+        }
+        catch (EvidenceStoreUnavailableException e) when (e.InnerException is AmazonS3Exception
+            { ErrorCode: "ObjectLockConfigurationNotFoundError" })
+        {
+            return false;
+        }
+        catch (EvidenceStoreUnavailableException e) when (e.InnerException is AmazonS3Exception
+            { StatusCode: HttpStatusCode.Forbidden })
+        {
+            throw new InvalidOperationException(
+                $"The API is not allowed to read the Object Lock setting of the evidence bucket '{options.Bucket}'. " +
+                "Its role needs s3:GetBucketObjectLockConfiguration on the bucket.", e);
+        }
     }
 
     private static async Task<T> CallAsync<T>(Func<Task<T>> call)

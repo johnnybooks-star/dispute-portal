@@ -76,6 +76,20 @@ public sealed class S3EvidenceStoreTests(SeaweedFsServer s3) : IClassFixture<Sea
     }
 
     [Fact]
+    public async Task The_service_refuses_to_start_when_it_may_not_read_the_bucket_s_lock_setting()
+    {
+        // A refused permission is a misconfiguration, not an outage: waiting for it would only hide it until the first
+        // client's upload failed.
+        var options = s3.ReaderOptions();
+        using var client = EvidenceRegistration.CreateClient(options);
+        var store = new S3EvidenceStore(client, options, TimeProvider.System);
+
+        var refused = await Should.ThrowAsync<InvalidOperationException>(() =>
+            new EvidenceBucketCheck(store, options, NullLogger<EvidenceBucketCheck>.Instance).StartAsync(Token));
+        refused.Message.ShouldContain("not allowed");
+    }
+
+    [Fact]
     public async Task A_store_that_does_not_answer_is_reported_as_unavailable_not_as_a_crash()
     {
         var options = s3.ApiOptions();

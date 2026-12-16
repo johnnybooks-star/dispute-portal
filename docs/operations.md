@@ -276,6 +276,9 @@ Clients add documents to their disputes; each is checked, scanned by ClamAV and 
   single-container demo only.
 - **The API won't start** and logs "does not have Object Lock enabled": the bucket was made without Object Lock. It
   can't be added later; make a new bucket with it (Terraform's `evidence` module does) and point `Evidence:Bucket` at it.
+- **The API won't start** and logs "not allowed to read the Object Lock setting": its role or identity is missing
+  `s3:GetBucketObjectLockConfiguration` on the bucket. It can't prove documents are kept write-once, so it won't take
+  any. If the store can't be reached at all, the API starts and only warns: uploads wait for the store.
 - **Clients are told "We can't take documents right now"** (503): ClamAV or the store didn't answer. Nothing is kept,
   and the client is asked to try again in a minute; their dispute is unaffected. Check `clamav` (its health check runs
   `clamdcheck.sh`) and the store. ClamAV downloads signatures on start and refuses scans until it has them.
