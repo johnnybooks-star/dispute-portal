@@ -128,7 +128,14 @@ export async function send<T>(path: string, init: RequestInit = {}): Promise<Ver
   try {
     response = await fetch(path, {
       ...init,
-      headers: { Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
+      // X-Requested-With tells the gateway the request came from this app: a page on another site can't add it, so
+      // with sign-in on, a change without it is refused (cross-site request forgery).
+      headers: {
+        Accept: 'application/json',
+        'X-Requested-With': 'dispute-portal',
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...init.headers,
+      },
     })
   } catch {
     throw new ApiError(0, offline)
