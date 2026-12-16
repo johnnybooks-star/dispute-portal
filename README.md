@@ -68,9 +68,9 @@ Honest tiers: **built** means running code with tests; **configured** means set 
 | Observability | Service level objectives for the client's requests, event freshness and messages ([docs/slo.md](docs/slo.md)), with a k6 load test of the client's journey that fails when the latency or error objectives are missed (`make load`, in CI) | Built |
 | Observability | Multi-window burn-rate alerts on every objective and alerts on the event pipeline, with unit tests that prove when each fires; a provisioned Grafana dashboard; one set of files for compose and the Helm chart ([docs/slo.md](docs/slo.md#alerts-and-the-dashboard)) | Built |
 | Delivery | Production images per service (chiseled, non-root), compose stack, the one-command demo image, CI with tests, image scans and secret scanning, rerun weekly | Built and configured |
-| Sign-in | OIDC with a backend-for-frontend in the gateway; the demo signs everyone in as one fictional client ([ADR-0017](docs/adr/0017-demo-identity-simulated-core-banking-and-demo-image.md)) | Designed |
+| Sign-in | OpenID Connect code flow with PKCE through the gateway as a backend for frontend: a `__Host-` session cookie and no token in the browser, identity from the ID token's claims, a CSRF header on every change, sign-out that ends the identity provider's session too; Keycloak with fictional people locally (`make up-signin`), required by the Helm chart outside demo mode ([ADR-0025](docs/adr/0025-sign-in-through-the-gateway.md)). The demo image keeps the demo identity | Built |
 | Abuse controls | Rate limits per client on the gateway over a sliding minute: 10 lodgings, 30 other changes and 300 reads; a caller's own forwarding header is never believed, only a configured proxy's; an Idempotency-Key on lodging, so a retry after a lost response gets the same dispute ([ADR-0018](docs/adr/0018-idempotent-lodging.md)) | Built |
-| Abuse controls | A CSRF header check once sign-in brings a session cookie (with no cookie today there is nothing to forge); a shared rate-limit counter in Valkey across gateway instances | Designed |
+| Abuse controls | A shared rate-limit counter in Valkey across gateway instances | Designed |
 | Core banking | Simulated behind `ICoreBanking`; a gRPC adapter with timeouts, retries and caching replaces it | Designed |
 | Staff workbench | Work queue with "take the next case" (claimed with `SKIP LOCKED`, so two people never get the same case), the case with the client's words, their other payments to the merchant and the full history, ask the client, uphold, decline, move the date, record the money returned, supervisor approval with four eyes, and a sweep that declines unanswered questions and closes expired appeal windows; demo personas until sign-in ([ADR-0023](docs/adr/0023-staff-workbench.md)) | Built |
 | Notifications | A separate service reads the events and records the client's SMS and push message for each change they should hear about, once and only while still true, from templates with the reference and a date only; nothing for hardship; unreadable events to a dead-letter topic ([ADR-0019](docs/adr/0019-notifications-service.md)) | Built (sending simulated) |
@@ -104,6 +104,11 @@ created, so if you ran the stack before, run `make nuke` once to start from a fr
 | Grafana: traces, metrics, logs, the SLO dashboard and alerts | http://localhost:3000 |
 | Dispute events | `docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic disputes.dispute-events.v1 --from-beginning` |
 | The client's messages | `docker compose exec postgres psql -U disputes -c "SELECT channel, body FROM notifications.notifications ORDER BY created_at DESC LIMIT 6"` |
+
+**With real sign-in.** `make up-signin` adds Keycloak and restarts the gateway as a backend for frontend instead of
+the demo identity. Sign in at http://localhost:8080 as `thandiwe` (a client), `lerato` or `sipho` (consultants) or
+`johan` (a supervisor), all fictional, with the `DEMO_USER_PASSWORD` it writes to `.env`. `make sign-in-smoke` proves
+it end to end.
 
 To follow one request across services, open Grafana, go to **Explore**, choose the **Tempo** data source and search
 for traces from the `gateway` service. Each trace shows the gateway span and the `disputes-api` span it called.
@@ -253,6 +258,7 @@ Each control links to where it is implemented and how it is proven.
 | Every promised date comes with its reason: how long this kind of dispute takes and why, whether an appeal or a consultant set it again, and that an urgent case is dealt with first; the days come from the same policy as the date, so they can't disagree | [`ClientWording.WhyThisDate`](src/Disputes/Disputes.Domain/ClientWording.cs), [`DisputePage`](web/src/pages/DisputePage.tsx) | [`WhyThisDateTests`](tests/Disputes.Domain.Tests/WhyThisDateTests.cs), [`CustomerFlowTests`](tests/Disputes.Api.Tests/CustomerFlowTests.cs), a [browser test](web/e2e/client-flow.spec.ts) |
 | One client cannot flood the API: lodgings, other changes and reads have separate per-client budgets over a sliding minute, refused with 429 and Retry-After; a made-up X-Forwarded-For can't buy a new budget; the web app's own files are not limited | [`RateLimits`](src/Gateway/RateLimits.cs) | [`RateLimitTests`](tests/Gateway.Tests/RateLimitTests.cs) |
 | Only the gateway decides who the client is: an `X-Customer-Id` sent by the browser is removed on every route | [`DemoIdentity`](src/Gateway/DemoIdentity.cs) | [`IdentityTests`](tests/Gateway.Tests/IdentityTests.cs) |
+| Sign-in keeps every token out of the browser: the gateway holds the session in a `__Host-`, `HttpOnly`, `SameSite=Lax` cookie that ends after 15 idle minutes; changes need the app's own header (CSRF); sign-out needs the session's own id and ends the identity provider's session; a deployment cannot be both signed in and in demo mode | [`SignIn`](src/Gateway/SignIn.cs), [`validate.yaml`](deploy/helm/dispute-portal/templates/validate.yaml) | [`SignInTests`](tests/Gateway.Tests/SignInTests.cs), [`sign-in-smoke.sh`](scripts/sign-in-smoke.sh) against Keycloak in [CI](.github/workflows/ci.yml) |
 | Only the gateway decides who the member of staff is and their role: `X-Staff-*` headers from the browser are removed on every route, staff are signed in on the staff area only and never with a client identity, and the API refuses the staff area to anyone else | [`DemoIdentity`](src/Gateway/DemoIdentity.cs), [`StaffIdentity`](src/Disputes/Disputes.Api/StaffIdentity.cs) | [`StaffIdentityTests`](tests/Gateway.Tests/StaffIdentityTests.cs), [`StaffFlowTests`](tests/Disputes.Api.Tests/StaffFlowTests.cs) |
 | Only a supervisor approves a large credit, and never their own; an appeal never goes back to the person who decided it | [`StaffDisputes`](src/Disputes/Disputes.Application/StaffDisputes.cs), [`Dispute`](src/Disputes/Disputes.Domain/Dispute.cs), [`DisputeQueue`](src/Disputes/Disputes.Infrastructure/Persistence/DisputeQueue.cs) | [`StaffFlowTests`](tests/Disputes.Api.Tests/StaffFlowTests.cs), [`StaffWorkTests`](tests/Disputes.Infrastructure.Tests/StaffWorkTests.cs) |
 | Consultants pressing "take the next case" at the same moment each get a different case | [`DisputeQueue`](src/Disputes/Disputes.Infrastructure/Persistence/DisputeQueue.cs) | [`StaffWorkTests`](tests/Disputes.Infrastructure.Tests/StaffWorkTests.cs) claims with six agents at once |
@@ -303,8 +309,8 @@ storage" promise is checked on every kind of response and in the web app's code.
 
 ## Trade-offs and what I would do next
 
-- **Sign-in.** The gateway already decides the client's identity; OIDC with a backend-for-frontend (session cookie
-  set by the server, as the cookie policy describes) replaces the single demo client without changing the API.
+- **Sign-in.** Step-up authentication for approving large credits, and session keys in Valkey instead of a shared
+  volume once Valkey joins the platform.
 - **Core banking.** A gRPC adapter behind `ICoreBanking`, with timeouts, retries for idempotent reads, a circuit
   breaker and a short Valkey cache, so a slow core banking system degrades the transaction list, not the disputes.
 - **Notifications.** The service records each message today. Next is sending through real SMS and push providers,
