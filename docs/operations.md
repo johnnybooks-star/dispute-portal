@@ -14,7 +14,8 @@ The targets these runbooks protect, and how they are measured, are in [SLOs](slo
    ([ADR-0013](adr/0013-migrations-as-a-one-off-job.md)). In compose, the `migrate` service does this.
 3. The API instances start with their least-privilege login and report ready only once PostgreSQL answers.
 4. In Kubernetes with canaries on, the gateway and the API reach 25% of pods, then 50%, then all, about ten minutes
-   in all. Watch it with `kubectl argo rollouts get rollout dispute-portal-api --watch`.
+   in all. Watch it with `kubectl argo rollouts get rollout dispute-portal-api --watch`. Don't pass `--wait` to Helm 4
+   with canaries on: it can't read a Rollout's status and times out on a healthy release.
 
 Every schema change after the first release is forward-only and must work with the previous API version as well as
 the new one (add a column, deploy, then use it; never rename or drop in the same release). That is what makes a

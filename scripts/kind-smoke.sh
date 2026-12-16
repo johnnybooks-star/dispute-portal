@@ -149,10 +149,12 @@ kubectl --namespace "$namespace" rollout status deployment/bank-simulator --time
 kubectl --namespace "$namespace" rollout status deployment/seaweedfs --timeout=180s
 kubectl --namespace "$namespace" wait --for=condition=complete job/evidence-bucket --timeout=180s
 
-# The timeout is longer than the migration jobs' deadline, so Helm never gives up on a job that is still running.
+# Helm always waits for the migration hooks; the timeout is longer than their deadline, so it never gives up on a job
+# that is still running. It does not wait for the services: Helm 4's --wait can't read a Rollout's status and would
+# time out on a healthy one, so wait_services checks each Rollout and Deployment itself.
 install() {
   helm upgrade --install "$release" deploy/helm/dispute-portal --namespace "$namespace" \
-    --values deploy/kind/values.yaml --values "$work/secrets-values.json" --wait --timeout 10m "$@"
+    --values deploy/kind/values.yaml --values "$work/secrets-values.json" --timeout 10m "$@"
 }
 
 step "Installing the chart"

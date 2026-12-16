@@ -123,7 +123,8 @@ leaving every pod on the old version, if:
   which the chart's PrometheusRule carries.
 
 Outside demo mode the chart refuses a canary without analysis, without a Prometheus address or the rules, or over
-plain HTTP. Switching it on replaces each Deployment with a Rollout once (ADR-0031). `kubectl argo rollouts get
+plain HTTP. Helm 4's `--wait` can't read a Rollout's status and times out on a healthy one: install without it (Helm
+still waits for the migration hooks) and follow the release with `kubectl argo rollouts status`. Switching it on replaces each Deployment with a Rollout once (ADR-0031). `kubectl argo rollouts get
 rollout dispute-portal-api --watch` shows a release; `promote`, `abort` and `retry` act on it.
 
 ## Secrets from AWS Secrets Manager
