@@ -12,6 +12,10 @@ The first release: a client can view their transactions, dispute one, follow it 
 - Customer flow: transactions with whether each can be disputed and why not, lodging a dispute with a committed
   resolution date, active and history views, the timeline, and withdraw, answer, appeal and an urgent flag for
   clients who can't cover essentials.
+- Core banking over gRPC: a versioned contract, an adapter with timeouts, jittered retries for reads and a circuit
+  breaker, a 503 with Retry-After on the transaction list during an outage while disputes keep working, and the bank
+  simulator in the compose stack with switchable faults. CI proves an outage and the recovery on the real stack.
+  Polly's logs are redacted, because they would otherwise include a client's transactions.
 - The gateway signs the identity it sends the API, and the API refuses anything else, so nothing that reaches the API
   directly can act as a client or a supervisor. Generated for compose, CI, the demo image, kind and Terraform; the
   API accepts the previous key during a rotation.

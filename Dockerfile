@@ -43,11 +43,13 @@ COPY src/Disputes/Disputes.Api/Disputes.Api.csproj src/Disputes/Disputes.Api/pac
 COPY src/Gateway/Gateway.csproj src/Gateway/packages.lock.json src/Gateway/
 COPY src/Worker/Worker.csproj src/Worker/packages.lock.json src/Worker/
 COPY src/Notifications/Notifications.csproj src/Notifications/packages.lock.json src/Notifications/
+COPY src/BankSimulator/BankSimulator.csproj src/BankSimulator/packages.lock.json src/BankSimulator/
 RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages \
     dotnet restore src/Gateway/Gateway.csproj --locked-mode && \
     dotnet restore src/Disputes/Disputes.Api/Disputes.Api.csproj --locked-mode && \
     dotnet restore src/Worker/Worker.csproj --locked-mode && \
-    dotnet restore src/Notifications/Notifications.csproj --locked-mode
+    dotnet restore src/Notifications/Notifications.csproj --locked-mode && \
+    dotnet restore src/BankSimulator/BankSimulator.csproj --locked-mode
 
 # The git commit being built. The build context excludes .git, so CI passes it in; it becomes part of the version the
 # services report in telemetry, for example 1.0.0+3f2a9c1...
@@ -63,7 +65,9 @@ RUN --mount=type=cache,id=nuget,target=/root/.nuget/packages \
     dotnet publish src/Worker/Worker.csproj -c Release --no-restore -p:UseAppHost=false \
         -p:SourceRevisionId="${SOURCE_REVISION}" -o /out/worker && \
     dotnet publish src/Notifications/Notifications.csproj -c Release --no-restore -p:UseAppHost=false \
-        -p:SourceRevisionId="${SOURCE_REVISION}" -o /out/notifications
+        -p:SourceRevisionId="${SOURCE_REVISION}" -o /out/notifications && \
+    dotnet publish src/BankSimulator/BankSimulator.csproj -c Release --no-restore -p:UseAppHost=false \
+        -p:SourceRevisionId="${SOURCE_REVISION}" -o /out/bank-simulator
 
 # ---------- Runtime ----------
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled@sha256:b0d2fb5222beaf8dd6501192a8cafbef42a04fcfcc72602ecd4c4e756aacc2fb AS runtime
@@ -113,6 +117,16 @@ EXPOSE 8081
 HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=3 \
     CMD ["dotnet", "DisputePortal.Notifications.dll", "--healthcheck"]
 ENTRYPOINT ["dotnet", "DisputePortal.Notifications.dll"]
+
+# Core banking over gRPC with fictional data, for the compose stack (the demo image simulates it in-process). The
+# service port speaks HTTP/2 only, for gRPC; health answers on 8081 over HTTP/1.
+FROM runtime AS bank-simulator
+COPY --from=build /out/bank-simulator ./
+ENV ASPNETCORE_HTTP_PORTS="8080;8081" \
+    Management__Port=8081
+HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=3 \
+    CMD ["dotnet", "DisputePortal.BankSimulator.dll", "--healthcheck"]
+ENTRYPOINT ["dotnet", "DisputePortal.BankSimulator.dll"]
 
 # ---------- Single-container demo (the default target, so it must stay last) ----------
 # PostgreSQL comes from the same pinned image that docker compose and the database tests use, so the demo runs the

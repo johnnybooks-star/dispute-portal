@@ -63,20 +63,20 @@ internal sealed record StaffCaseResponse(
     string Description,
     long TransactionAmountMinor,
     StaffTransaction Transaction,
-    IReadOnlyList<StaffTransaction> SameMerchant,
+    IReadOnlyList<StaffTransaction>? SameMerchant,
     int Version,
     StaffActions Actions,
     string? ApprovalNote,
     IReadOnlyList<StaffTimelineEntry> Timeline)
 {
     public static StaffCaseResponse From(
-        Dispute d, IReadOnlyList<TransactionSnapshot> sameMerchant, StaffActions actions, DisputePolicy policy, DateTimeOffset now,
+        Dispute d, IReadOnlyList<TransactionSnapshot>? sameMerchant, StaffActions actions, DisputePolicy policy, DateTimeOffset now,
         StaffDirectory directory) => new(
         StaffCaseSummary.From(d, now, directory),
         d.Description,
         d.Transaction.Amount.Minor,
         Of(d.Transaction),
-        [.. sameMerchant.Select(Of)],
+        sameMerchant is null ? null : [.. sameMerchant.Select(Of)],
         d.Version,
         actions,
         d.DisputedAmount > policy.ApprovalThreshold

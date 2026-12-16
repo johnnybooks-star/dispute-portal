@@ -49,4 +49,5 @@ module "platform" {
 
   sign_in               = { authority = var.sign_in_authority, client_id = var.sign_in_client_id }
   sign_in_client_secret = var.sign_in_client_secret
+  core_banking_address  = var.core_banking_address
 }

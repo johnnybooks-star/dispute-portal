@@ -83,7 +83,8 @@ builder.Services.AddSlaSweeper(builder.Configuration.GetSection(SlaSweeperOption
 builder.Services.AddExceptionHandler<ExceptionMapping>();
 
 // Core banking is simulated with one fictional client until a real adapter exists. See SimulatedCoreBanking.
-builder.Services.AddSingleton<ICoreBanking, SimulatedCoreBanking>();
+// Core banking over gRPC when CoreBanking:Address is set (compose, Kubernetes), otherwise the in-process simulation.
+builder.Services.AddCoreBanking(builder.Configuration);
 
 // Readiness checks only PostgreSQL, the system of record: without it the API cannot do anything useful.
 // Kafka and Valkey are deliberately excluded. Events wait in the outbox while Kafka is down and the cache falls back to

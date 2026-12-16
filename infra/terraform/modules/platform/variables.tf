@@ -124,3 +124,13 @@ variable "gateway_keys_claim" {
   type        = string
   default     = "dispute-portal-gateway-keys"
 }
+
+variable "core_banking_address" {
+  description = "The bank's core banking gRPC endpoint for this environment, over TLS. See ADR-0027."
+  type        = string
+
+  validation {
+    condition     = startswith(var.core_banking_address, "https://")
+    error_message = "core_banking_address must use https: transactions are personal data."
+  }
+}

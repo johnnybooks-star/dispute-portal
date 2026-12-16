@@ -17,6 +17,7 @@ namespace DisputePortal.Disputes.Api;
 /// <item>An Idempotency-Key reused for a different request is 422; nothing is lodged.</item>
 /// <item>A change made against an old version is 412; a change without a version is 428.</item>
 /// <item>Someone else's dispute, or one that doesn't exist, is 404 either way.</item>
+/// <item>Core banking not answering is 503 with Retry-After, and a message that says the client's disputes are safe.</item>
 /// </list>
 /// </remarks>
 internal sealed class ExceptionMapping(IProblemDetailsService problemDetails) : IExceptionHandler
@@ -40,6 +41,9 @@ internal sealed class ExceptionMapping(IProblemDetailsService problemDetails) : 
                 "Your dispute was updated", changed.Message),
             StaffNotAllowedException notAllowed => Problem(StatusCodes.Status403Forbidden, "Your role doesn't allow this", notAllowed.Message),
             NotFoundException notFound => Problem(StatusCodes.Status404NotFound, "We couldn't find that", notFound.Message),
+            CoreBankingUnavailableException => Problem(StatusCodes.Status503ServiceUnavailable,
+                "We can't load this right now",
+                "We're having trouble reaching your bank records. Your disputes are safe and still being worked on. Please try again in a minute."),
             BadHttpRequestException bad => Problem(bad.StatusCode, "Something went wrong with that request", bad.Message),
             _ => null,
         };
@@ -50,6 +54,12 @@ internal sealed class ExceptionMapping(IProblemDetailsService problemDetails) : 
         }
 
         httpContext.Response.StatusCode = problem.Status!.Value;
+        if (exception is CoreBankingUnavailableException)
+        {
+            // Long enough for the circuit breaker to try core banking again, short enough not to lose the client.
+            httpContext.Response.Headers.RetryAfter = "30";
+        }
+
         return await problemDetails.TryWriteAsync(new ProblemDetailsContext
         {
             HttpContext = httpContext,

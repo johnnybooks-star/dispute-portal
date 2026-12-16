@@ -19,6 +19,12 @@ Refuses combinations that would be unsafe to deploy. Renders nothing.
 {{- fail "database.sslMode must be VerifyFull or VerifyCA outside demo mode" }}
 {{- end }}
 {{- end }}
+{{- if and (not .Values.demo.enabled) (not .Values.coreBanking.address) }}
+{{- fail "coreBanking.address is required outside demo mode: without it the API would show simulated transactions" }}
+{{- end }}
+{{- if and .Values.coreBanking.address (not (hasPrefix "https://" .Values.coreBanking.address)) }}
+{{- fail "coreBanking.address must use https: transactions are personal data" }}
+{{- end }}
 {{- if and .Values.demo.enabled .Values.signIn.authority }}
 {{- fail "demo.enabled and signIn.authority cannot be combined: the gateway refuses to start with both" }}
 {{- end }}

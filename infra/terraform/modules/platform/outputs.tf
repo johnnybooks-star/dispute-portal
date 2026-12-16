@@ -53,6 +53,7 @@ output "helm_values" {
         }
       }
     }
+    coreBanking = { address = var.core_banking_address }
     signIn = {
       authority      = var.sign_in.authority
       clientId       = var.sign_in.client_id

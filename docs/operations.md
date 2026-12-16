@@ -180,6 +180,27 @@ container, and the compose stack shows the whole path. To start over, remove the
 (`docker rm -f <name>`) and run it again. It is for local evaluation only: it has no sign-in, so publish it on
 loopback (`-p 127.0.0.1:8080:8080`).
 
+## Core banking
+
+The API calls core banking over gRPC (ADR-0027). When it can't get an answer, clients see "We can't load this right
+now" on their transactions, with a suggestion to try again in a minute; their disputes keep loading, lodging still
+works, and staff cases open without the client's other payments to the merchant.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `CoreBanking:Address` | none (simulated in-process) | The gRPC endpoint. Required outside demo mode, over HTTPS |
+| `CoreBanking:AttemptTimeout` | 1 second | How long one call may take |
+| `CoreBanking:TotalTimeout` | 3 seconds | How long a request may wait for core banking in all, retries included |
+| `CoreBanking:Retries` | 2 | Retries after the first attempt, with jittered back-off |
+| `CoreBanking:FailureRatio`, `MinimumThroughput`, `SamplingDuration` | 0.5, 10, 30 seconds | When the circuit opens |
+| `CoreBanking:BreakDuration` | 15 seconds | How long calls fail at once before core banking is tried again |
+
+- **Spotting an outage:** the API logs a warning for each retry and when the circuit opens (category `Polly`), and the
+  `Polly` meter counts them. Client requests answering 503 on `/api/v1/transactions` count against the availability
+  objective, so a long outage pages through the burn-rate alert.
+- **Trying it locally:** `CHAOS_FAILURE_RATE=1 docker compose up -d --no-deps --force-recreate bank-simulator` makes
+  every core banking call fail; set it back to 0 the same way. `CHAOS_LATENCY_MS` adds delay instead.
+
 ## Sign-in
 
 The gateway signs people in with the bank's identity provider and keeps each session in an encrypted cookie (ADR-0025).

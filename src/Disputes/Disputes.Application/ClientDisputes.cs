@@ -197,8 +197,19 @@ public sealed class ClientDisputes(IDisputeStore store, ICoreBanking coreBanking
         // Gather what the client's own transactions can show before anyone picks the dispute up. It is one more read
         // of data the client's transactions screen already shows, so it stays on the request path, and the client
         // sees the result as soon as the dispute is lodged.
-        var history = await coreBanking.ListTransactionsAsync(customerId, cancellationToken);
-        if (AutomaticChecks.For(transaction, command.Reason, history) is { } findings)
+        // If core banking can't list them right now, the dispute is lodged without the checks: a consultant looks at
+        // the client's payments anyway, and a client should never lose a dispute to a slow back-end.
+        IReadOnlyList<TransactionSnapshot>? history;
+        try
+        {
+            history = await coreBanking.ListTransactionsAsync(customerId, cancellationToken);
+        }
+        catch (CoreBankingUnavailableException)
+        {
+            history = null;
+        }
+
+        if (history is not null && AutomaticChecks.For(transaction, command.Reason, history) is { } findings)
         {
             dispute.RecordAutomaticChecks(findings, now);
         }
