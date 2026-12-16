@@ -225,3 +225,35 @@ test('an answer being typed survives the dispute changing underneath it', async 
   await expect(page.getByText("Thank you, we've sent your answer.", { exact: false })).toBeFocused()
   await expect(page.getByText('Thank you for your answer')).toBeVisible()
 })
+
+test('a client adds a receipt to their dispute and can download exactly what they added', async ({ page }) => {
+  await page.goto('/#/dispute-form/TXN-D001-0112')
+  await page.getByLabel("I didn't receive what I paid for").check()
+  await page.getByLabel('Tell us what happened').fill('The shop never delivered the order. I have the receipt.')
+  await page.getByRole('button', { name: 'Lodge dispute' }).click()
+  await expect(page.getByRole('heading', { name: 'Your documents' })).toBeVisible()
+  await expectNoAccessibilityViolations(page)
+
+  // A file of the wrong kind is explained at once, before anything is sent.
+  await page.getByLabel('Add a document', { exact: false }).setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') })
+  await expect(page.getByRole('alert')).toContainText('PDF, or a photo or screenshot')
+  await expect(page.getByRole('button', { name: 'Add document' })).toBeDisabled()
+
+  // A real PNG: its first bytes are what the server checks, not the name.
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 7, 7, 7])
+  await page.getByLabel('Add a document', { exact: false }).setInputFiles({ name: 'till slip.png', mimeType: 'image/png', buffer: png })
+  await page.getByRole('button', { name: 'Add document' }).click()
+
+  await expect(page.getByText("We've added till slip.png to your dispute.")).toBeVisible()
+  const link = page.getByRole('link', { name: 'till slip.png' })
+  await expect(link).toBeVisible()
+  await expect(page.getByText('You can add 4 more.', { exact: false })).toBeVisible()
+  await expect(page.getByText('You added a document')).toBeVisible()
+  await expectNoAccessibilityViolations(page)
+
+  const download = await page.request.get((await link.getAttribute('href')) ?? '')
+  expect(download.status()).toBe(200)
+  expect(download.headers()['content-disposition']).toContain('attachment')
+  expect(Buffer.from(await download.body()).equals(png)).toBe(true)
+})
+

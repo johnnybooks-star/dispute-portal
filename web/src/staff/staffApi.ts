@@ -70,7 +70,21 @@ export interface StaffCase {
   actions: StaffActions
   approvalNote: string | null
   timeline: StaffTimelineEntry[]
+  documents: StaffDocument[]
 }
+
+/** A document the client added. scanned is false only where no malware scanner runs (the local demo). */
+export interface StaffDocument {
+  id: string
+  fileName: string
+  contentType: string
+  sizeBytes: number
+  addedAt: string
+  scanned: boolean
+}
+
+export const staffDocumentUrl = (disputeId: string, documentId: string) =>
+  `/api/v1/staff/disputes/${encodeURIComponent(disputeId)}/evidence/${encodeURIComponent(documentId)}`
 
 const base = '/api/v1/staff'
 const json = (value: unknown) => JSON.stringify(value)

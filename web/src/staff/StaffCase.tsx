@@ -2,11 +2,11 @@ import { type FormEvent, type ReactNode, useState } from 'react'
 import { ApiError } from '../api.ts'
 import { LoadFailed, Loading, Notice, Problems, StatusChip, UrgentChip } from '../components/Common.tsx'
 import styles from '../components/ui.module.css'
-import { day, disputedAmount, longDay, moment, money } from '../format.ts'
+import { day, disputedAmount, fileSize, longDay, moment, money } from '../format.ts'
 import { href } from '../router.ts'
 import { useLoad } from '../useLoad.ts'
 import type { Persona } from './persona.ts'
-import { slaLabel, staffApi, type StaffChange } from './staffApi.ts'
+import { slaLabel, staffApi, type StaffChange, staffDocumentUrl } from './staffApi.ts'
 import staff from './staff.module.css'
 
 /** Words for the step names the API records, for the history panel. */
@@ -142,6 +142,27 @@ export function StaffCasePage({ id, persona }: { id: string; persona: Persona })
             )}
           </div>
         </section>
+
+        {c.documents.length > 0 && (
+          <section className={styles.stack} aria-labelledby="documents-title">
+            <h3 id="documents-title" className={styles.sectionTitle}>
+              Client's documents
+            </h3>
+            <ul className={`${styles.card} ${styles.stack}`} style={{ listStyle: 'none', margin: 0 }}>
+              {c.documents.map((d) => (
+                <li key={d.id}>
+                  <a href={staffDocumentUrl(c.summary.id, d.id)} download={d.fileName}>
+                    {d.fileName}
+                  </a>{' '}
+                  <span className={staff.internal}>
+                    {fileSize(d.sizeBytes)} · {moment(d.addedAt)}
+                    {!d.scanned && ' · Not checked for malware'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <section className={styles.stack} aria-labelledby="history-title">
           <h3 id="history-title" className={styles.sectionTitle}>
