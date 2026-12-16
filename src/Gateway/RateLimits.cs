@@ -11,10 +11,10 @@ namespace DisputePortal.Gateway;
 /// flood them. The web app's own files are not limited.
 /// </summary>
 /// <remarks>
-/// A client is the signed-in customer when the gateway knows one (today the demo client; with sign-in, the session),
-/// and otherwise the caller's IP address. Each instance of the gateway counts on its own; with several instances,
-/// the limit per client is that many times higher, which is acceptable for a guard against floods. A shared counter
-/// in Valkey would make it exact.
+/// A client is the signed-in user, else the demo client, else the caller's IP address. With Valkey configured, every
+/// gateway shares one budget per client (<see cref="SharedWindowRateLimiter"/>); without it, or while it is down, each
+/// gateway counts on its own, so the limit per client is as many times higher as there are gateways, which is still
+/// a guard against floods.
 /// </remarks>
 internal static class RateLimits
 {
@@ -50,17 +50,33 @@ internal static class RateLimits
                     : isChange ? ("change", changesPerMinute)
                     : ("read", readsPerMinute);
 
-                // A sliding window in six ten-second segments: a fixed window would let a client spend a whole budget
-                // at the end of one minute and another at the start of the next.
-                return RateLimitPartition.GetSlidingWindowLimiter($"{kind}:{client}", _ =>
-                    new SlidingWindowRateLimiterOptions
-                    {
-                        PermitLimit = limit,
-                        Window = TimeSpan.FromMinutes(1),
-                        SegmentsPerWindow = 6,
-                        QueueLimit = 0,
-                    });
+                // A sliding window: a fixed window would let a client spend a whole budget at the end of one minute and
+                // another at the start of the next.
+                var partition = $"{kind}:{client}";
+                var valkey = http.RequestServices.GetService<StackExchange.Redis.IConnectionMultiplexer>();
+                if (valkey is null)
+                {
+                    return RateLimitPartition.GetSlidingWindowLimiter(partition, _ => Local(limit));
+                }
+
+                return RateLimitPartition.Get(partition, key => new SharedWindowRateLimiter(
+                    valkey.GetDatabase(),
+                    $"{Valkey.KeyPrefix}rate:{key}",
+                    limit,
+                    TimeSpan.FromMinutes(1),
+                    new SlidingWindowRateLimiter(Local(limit)),
+                    http.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System,
+                    http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger<SharedWindowRateLimiter>()));
             });
+
+            // Six ten-second segments per minute, with no queue: a request is allowed or refused at once.
+            static SlidingWindowRateLimiterOptions Local(int limit) => new()
+            {
+                PermitLimit = limit,
+                Window = TimeSpan.FromMinutes(1),
+                SegmentsPerWindow = 6,
+                QueueLimit = 0,
+            };
 
             options.OnRejected = async (context, cancellationToken) =>
             {

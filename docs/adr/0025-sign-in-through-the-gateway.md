@@ -50,8 +50,8 @@ recommend keeping tokens on the server.
 - The ID token's claims must include `customer_id`, or `staff_id` and `staff_role`. The bank's identity team maps
   them from its directory; Keycloak's realm here shows the mappers.
 - Session cookies are encrypted with data protection keys. One gateway keeps them in memory (compose), so sessions
-  end when it restarts. Several gateways must share them: today a ReadWriteMany volume (EFS on EKS) that the cluster
-  provides and the chart mounts; Valkey is the planned store when it joins the platform.
+  end when it restarts. Several gateways must share them: in Valkey (ADR-0028), or on a ReadWriteMany volume (EFS on
+  EKS) that the cluster provides and the chart mounts, for a cluster without Valkey.
 - Sign-out ends the session at the identity provider too, by passing the stored ID token as the hint.
 
 ## How it is proven

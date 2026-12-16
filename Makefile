@@ -60,7 +60,16 @@ load: .env ## Drive the running stack with the client's journey and check it aga
 	GATEWAY_READS_PER_MINUTE=1000000 GATEWAY_CHANGES_PER_MINUTE=1000000 GATEWAY_LODGINGS_PER_MINUTE=1000000 docker compose up --detach --wait gateway
 	docker run --rm --network host --volume "$(CURDIR)/ops/load:/load:ro" --env BASE_URL=http://localhost:8080 \
 		$(K6_IMAGE) run --quiet /load/client-journey.js; status=$$?; \
-		docker compose up --detach --wait gateway; exit $$status
+		docker compose up --detach --wait gateway; \
+		$(MAKE) --no-print-directory clear-rate-limits; exit $$status
+
+# The rate-limit counts live in Valkey and outlast a gateway restart, so the load test's own traffic would otherwise
+# leave the demo client over its normal budget. The password goes in through the environment, not the command line.
+.PHONY: clear-rate-limits
+clear-rate-limits: .env
+	docker compose exec -T -e VALKEYCLI_AUTH="$$(sed -n 's/^VALKEY_GATEWAY_PASSWORD=//p' .env)" valkey sh -c \
+		'valkey-cli --no-auth-warning --user gateway --scan --pattern "dp:gateway:rate:*" \
+		| xargs -r valkey-cli --no-auth-warning --user gateway DEL >/dev/null'
 
 kind: ## Install the Helm chart on a throwaway kind cluster and prove it end to end
 	scripts/kind-smoke.sh
@@ -71,14 +80,17 @@ kind: ## Install the Helm chart on a throwaway kind cluster and prove it end to 
 .env:
 	@owner=$$(openssl rand -hex 16) && app=$$(openssl rand -hex 16) && worker=$$(openssl rand -hex 16) \
 		&& notifications=$$(openssl rand -hex 16) && audit=$$(openssl rand -hex 32) && identity=$$(openssl rand -hex 32) \
+		&& valkey_gateway=$$(openssl rand -hex 16) && valkey_api=$$(openssl rand -hex 16) \
 		&& test -n "$$owner" && test -n "$$app" && test -n "$$worker" && test -n "$$notifications" && test -n "$$audit" \
-		&& test -n "$$identity" \
+		&& test -n "$$identity" && test -n "$$valkey_gateway" && test -n "$$valkey_api" \
 		|| { echo "openssl could not generate a secret" >&2; exit 1; }; \
 	umask 077 && cp .env.example .env && \
 	sed -i.bak -e "s/^POSTGRES_PASSWORD=$$/POSTGRES_PASSWORD=$$owner/" -e "s/^DISPUTES_APP_PASSWORD=$$/DISPUTES_APP_PASSWORD=$$app/" \
 		-e "s/^DISPUTES_WORKER_PASSWORD=$$/DISPUTES_WORKER_PASSWORD=$$worker/" \
 		-e "s/^NOTIFICATIONS_PASSWORD=$$/NOTIFICATIONS_PASSWORD=$$notifications/" \
 		-e "s/^AUDIT_FINGERPRINT_KEY=$$/AUDIT_FINGERPRINT_KEY=$$audit/" \
-		-e "s/^IDENTITY_SIGNING_KEY=$$/IDENTITY_SIGNING_KEY=$$identity/" .env && \
+		-e "s/^IDENTITY_SIGNING_KEY=$$/IDENTITY_SIGNING_KEY=$$identity/" \
+		-e "s/^VALKEY_GATEWAY_PASSWORD=$$/VALKEY_GATEWAY_PASSWORD=$$valkey_gateway/" \
+		-e "s/^VALKEY_API_PASSWORD=$$/VALKEY_API_PASSWORD=$$valkey_api/" .env && \
 	rm -f .env.bak
 	@echo "Created .env with generated local secrets."

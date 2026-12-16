@@ -254,13 +254,13 @@ spec:
             {{- include "dispute-portal.containerSecurityContext" $root | nindent 12 }}
           volumeMounts:
             {{- include "dispute-portal.volumeMounts" $root | nindent 12 }}
-            {{- if and (eq .component "gateway") $root.Values.signIn.dataProtection.existingClaim }}
+            {{- if and (eq .component "gateway") $root.Values.signIn.dataProtection.existingClaim (not $root.Values.valkey.address) }}
             - name: data-protection-keys
               mountPath: /var/lib/dispute-portal/keys
             {{- end }}
       volumes:
         {{- include "dispute-portal.volumes" $root | nindent 8 }}
-        {{- if and (eq .component "gateway") $root.Values.signIn.dataProtection.existingClaim }}
+        {{- if and (eq .component "gateway") $root.Values.signIn.dataProtection.existingClaim (not $root.Values.valkey.address) }}
         - name: data-protection-keys
           persistentVolumeClaim:
             claimName: {{ $root.Values.signIn.dataProtection.existingClaim }}

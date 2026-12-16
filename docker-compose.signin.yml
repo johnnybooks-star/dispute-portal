@@ -52,6 +52,7 @@ services:
       ReverseProxy__Clusters__api__Destinations__primary__Address: http://api:8080/
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
       IdentitySigning__Key: ${IDENTITY_SIGNING_KEY:?Set IDENTITY_SIGNING_KEY in .env (see .env.example)}
+      ConnectionStrings__Valkey: valkey:6379,user=gateway,password=${VALKEY_GATEWAY_PASSWORD:?Set VALKEY_GATEWAY_PASSWORD in .env (see .env.example)},abortConnect=false
       SignIn__Authority: http://localhost:8180/realms/disputes
       SignIn__MetadataAddress: http://keycloak:8180/realms/disputes/.well-known/openid-configuration
       SignIn__ClientId: dispute-portal-gateway

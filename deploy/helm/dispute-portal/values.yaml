@@ -39,6 +39,9 @@ secrets:
     identitySigningKey: identity-signing-key
     # Optional, during a rotation only: the previous key, which the API still accepts (docs/operations.md).
     identitySigningPreviousKey: identity-signing-previous-key
+    # Only read when valkey.address is set: the passwords of Valkey's gateway and api users.
+    valkeyGatewayPassword: valkey-gateway-password
+    valkeyApiPassword: valkey-api-password
     # Only read when kafka.sasl.enabled is true: one Kafka user per service, so each can be given only its own ACLs.
     kafkaWorkerPassword: kafka-worker-password
     kafkaNotificationsPassword: kafka-notifications-password
@@ -179,6 +182,8 @@ networkPolicy:
   identityProviderPeers: []
   # Where core banking is (an ipBlock for the bank's network). Empty allows any destination on coreBanking.port only.
   coreBankingPeers: []
+  # Where Valkey is. Empty allows any destination on valkey.port only.
+  valkeyPeers: []
 
 serviceAccount:
   # Annotations per service account, for example an IAM role for one service only: annotations.api: {...}. Keys are
@@ -191,6 +196,14 @@ coreBanking:
   address: ""
   port: 443
 
+# Valkey (ElastiCache for Valkey in AWS): the gateway's session keys and shared rate-limit counter, and the API's short
+# cache of core banking reads (ADR-0028). Each service connects as its own user, limited to its own keys.
+valkey:
+  # host:port, for example master.dispute-portal.abc123.afs1.cache.amazonaws.com:6379. Empty: no Valkey.
+  address: ""
+  tls: true
+  port: 6379
+
 # Sign-in through the gateway (OpenID Connect, code flow with PKCE, as a confidential client). Required outside demo
 # mode. The identity provider must put customer_id, or staff_id and staff_role, in the ID token (ADR-0025).
 signIn:
@@ -198,8 +211,8 @@ signIn:
   authority: ""
   clientId: ""
   dataProtection:
-    # A ReadWriteMany claim (EFS on EKS) where the gateway pods keep the keys that encrypt session cookies. Required
-    # when more than one gateway runs, so a session made on one pod is valid on all of them.
+    # A ReadWriteMany claim (EFS on EKS) where the gateway pods keep the keys that encrypt session cookies, for a
+    # cluster without Valkey. With valkey.address set the keys are kept there instead, and this is not needed.
     existingClaim: ""
 
 # Alerting and the dashboard for the service level objectives (docs/slo.md). Both read files/, as the compose stack

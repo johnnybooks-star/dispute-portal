@@ -436,6 +436,12 @@
           "items": {
             "type": "object"
           }
+        },
+        "valkeyPeers": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
         }
       },
       "additionalProperties": false
@@ -462,6 +468,15 @@
             }
           }
         }
+      },
+      "additionalProperties": false
+    },
+    "valkey": {
+      "type": "object",
+      "properties": {
+        "address": { "type": "string" },
+        "tls": { "type": "boolean" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
       },
       "additionalProperties": false
     },

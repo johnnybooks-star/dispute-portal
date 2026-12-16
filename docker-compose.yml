@@ -9,7 +9,6 @@
 # AUDIT_FINGERPRINT_KEY and IDENTITY_SIGNING_KEY set: copy .env.example to .env, or run `make up`, which creates one. The database is set up when its volume is first created; after pulling changes to the database
 # set-up, run `make nuke` once to start from a fresh volume.
 # Ports are published on the loopback interface only, so the stack is not reachable from other machines.
-# Valkey is added when a service starts using it.
 
 name: dispute-portal
 
@@ -42,6 +41,8 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
       # Signs the identity the gateway sends; the API refuses identity headers without it (IdentitySignature).
       IdentitySigning__Key: ${IDENTITY_SIGNING_KEY:?Set IDENTITY_SIGNING_KEY in .env (see .env.example)}
+      # Session keys and the shared rate-limit counter.
+      ConnectionStrings__Valkey: valkey:6379,user=gateway,password=${VALKEY_GATEWAY_PASSWORD:?Set VALKEY_GATEWAY_PASSWORD in .env (see .env.example)},abortConnect=false
       # Until sign-in exists, everyone is the fictional demo client. See src/Gateway/DemoIdentity.cs.
       DemoIdentity__CustomerId: 0193f1a2-5a1e-7000-8000-00000000d001
       # The staff workbench's fictional personas, chosen with the picker at #/staff. See src/Gateway/DemoIdentity.cs.
@@ -84,13 +85,70 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
       # Core banking over gRPC, through the same adapter (timeouts, retries, circuit breaker) a bank deployment uses.
       CoreBanking__Address: http://bank-simulator:8080
+      ConnectionStrings__Valkey: valkey:6379,user=api,password=${VALKEY_API_PASSWORD:?Set VALKEY_API_PASSWORD in .env (see .env.example)},abortConnect=false
     depends_on:
+      valkey:
+        condition: service_healthy
       migrate:
         condition: service_completed_successfully
       bank-simulator:
         condition: service_healthy
       lgtm:
         condition: service_started
+    restart: unless-stopped
+
+  # Valkey: the gateway's session keys and shared rate-limit counter, and the API's short cache of core banking reads
+  # (ADR-0028). Nothing is kept on disk, since the cache holds personal data for a minute. The default user is off;
+  # the gateway and the API each have a user that can reach only their own keys (dp:gateway:*, dp:api:*) and no
+  # dangerous commands. Only keys with an expiry are evicted under memory pressure, so session keys never are.
+  valkey:
+    image: valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+    # The image's own user, so it never starts as root and needs no capabilities to drop privileges.
+    user: "999:1000"
+    command:
+      - valkey-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 64mb
+      - --maxmemory-policy
+      - volatile-lru
+      - --user
+      - default
+      - "off"
+      - --user
+      - gateway
+      - "on"
+      - ">${VALKEY_GATEWAY_PASSWORD:?Set VALKEY_GATEWAY_PASSWORD in .env (see .env.example)}"
+      - "~dp:gateway:*"
+      - "&*"
+      - "+@all"
+      - "-@dangerous"
+      - "-@admin"
+      - --user
+      - api
+      - "on"
+      - ">${VALKEY_API_PASSWORD:?Set VALKEY_API_PASSWORD in .env (see .env.example)}"
+      - "~dp:api:*"
+      - "&*"
+      - "+@all"
+      - "-@dangerous"
+      - "-@admin"
+    read_only: true
+    tmpfs:
+      - /data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Unauthenticated, so no password appears in the health check: a server that answers NOAUTH is up.
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli PING 2>&1 | grep -q NOAUTH"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
     restart: unless-stopped
 
   # Stands in for core banking, over gRPC, with fictional data. Faults can be switched on to test resilience, for

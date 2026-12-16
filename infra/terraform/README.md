@@ -27,8 +27,8 @@ standby; development has one NAT gateway, no standby and shorter backups. Every 
 
 ## Deliberately not built
 
-- **Valkey, an evidence bucket, CloudFront, a read replica.** The code uses none of them yet. Each comes with the
-  feature that needs it.
+- **ElastiCache for Valkey, an evidence bucket, CloudFront, a read replica.** The chart already takes Valkey's address
+  (ADR-0028); the ElastiCache resource comes next. The others come with the feature that needs them.
 - **What runs inside the cluster:** the AWS Load Balancer Controller, the External Secrets Operator, KEDA, a node
   autoscaler and the OpenTelemetry collector. They are the platform's, installed with their own charts. This code
   gives AWS access to two of them only: the External Secrets Operator (the two application secrets and nothing else)
@@ -77,8 +77,9 @@ terraform apply -var account_id=123456789012 -var 'admin_role_arns=["arn:aws:iam
 
 Sign-in needs the bank's identity provider to issue a confidential client for the gateway, with the redirect address
 `https://<host>/auth/callback`, and to put `customer_id`, or `staff_id` and `staff_role`, in the ID token (ADR-0025).
-The gateway pods share the keys for session cookies on a ReadWriteMany volume claim named by `gateway_keys_claim`
-(EFS through the EFS CSI driver), which the cluster provides; it is not created here.
+Until ElastiCache for Valkey is added here, the gateway pods share the keys for session cookies on a ReadWriteMany
+volume claim named by `gateway_keys_claim` (EFS through the EFS CSI driver), which the cluster provides; it is not
+created here. With Valkey, set the chart's `valkey.address` instead and the claim is not needed.
 
 **2. Bootstrap the database**, once, from a pod in namespace `disputes` running as service account
 `dispute-portal-bootstrap`. Its Pod Identity role may read the administrator's, the owner's and the services'
