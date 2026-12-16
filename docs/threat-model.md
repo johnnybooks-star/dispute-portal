@@ -1,8 +1,8 @@
 # Threat model
 
 What can go wrong in the Dispute Portal as it is built today, what stops it, and the test that proves each control.
-Threats that only apply to parts not built yet (sign-in, evidence uploads, agent screens, real SMS and push providers) are listed at the end
-with the control planned for them, so nothing is claimed that the code does not do.
+Every part of the portal is now built, so every threat below has a control in the code and a test, or is listed as
+a residual risk with what would close it.
 
 Reviewed: 12 December 2026, after the notifications service; first reviewed after the customer flow, with two
 independent reviews of the code. Review this document
@@ -94,6 +94,13 @@ flowchart LR
 | Spoofing | A repeated or late event tells the client something false ("we need more information" after the decision) | Each event id is recorded once; a late event is sent only while the dispute is still in the status it describes and the client has not been told anything newer | `DisputeEventHandlerTests.A_redelivered_event_changes_nothing`, `DisputeEventHandlerTests.An_event_older_than_one_already_acted_on_is_recorded_but_not_sent`, `DisputeEventHandlerTests.A_late_request_for_information_is_not_sent_once_the_client_has_withdrawn`, `DisputeEventHandlerTests.An_older_date_is_never_sent_after_a_newer_one`, `DisputeEventHandlerTests.Two_consumers_racing_on_one_event_send_it_once` |
 | Denial of service | A late message the client must act on is dropped, and the dispute is declined for no answer | A late event that is still true is sent, even after silent events such as hardship | `DisputeEventHandlerTests.A_late_request_for_information_is_still_sent_while_the_dispute_waits_for_it` |
 | Denial of service | One client floods changes, filling the permanent history | Per-client budgets on the gateway: 30 changes and 300 reads a minute, 429 with Retry-After | `RateLimitTests.Changes_beyond_the_budget_are_refused_with_429_and_a_time_to_wait` |
+| Elevation of privilege | A document carries malware to a consultant's computer | Scanned by ClamAV before it is kept; nothing is kept if the scanner doesn't answer; the demo marks unscanned documents for staff | `ClamAvScannerTests`; CI has the real ClamAV find EICAR and record a client's document as scanned clean |
+| Spoofing | A program renamed `receipt.pdf`, or sent with a false content type | The type is read from the file's first bytes, never its name or claimed type; the name shown always ends in the true extension | `EvidenceApiTests.The_type_comes_from_the_file_not_its_name_so_a_renamed_program_is_turned_away`, `EvidenceTests.The_name_shown_is_cleaned_and_always_ends_in_what_the_file_really_is` |
+| Elevation of privilege | A PDF that runs JavaScript or launches a program when opened | PDFs with JavaScript, launch actions, embedded files, rich media or XFA are refused, escaped names decoded first; documents are downloaded as attachments, never opened in the app | `EvidenceInspectionTests`, `EvidenceApiTests.A_pdf_that_can_run_code_is_turned_away` |
+| Tampering | A file name used to reach other files (`../../`), or to disguise its type with hidden characters | The storage key is built from ids only (a database check enforces it); the name loses any path and control or direction characters | `EvidenceTests.The_storage_key_comes_from_ids_never_from_what_the_client_named_the_file`, `EvidenceTests.Characters_that_reverse_or_hide_text_cannot_disguise_a_name` |
+| Tampering | A document is changed or deleted after it was added, by anyone, an administrator included | S3 Object Lock in compliance mode for seven years; the API's role can't delete; the record is append-only; a document that no longer matches its SHA-256 is never served | `S3EvidenceStoreTests.A_document_is_locked_in_compliance_mode_and_not_even_the_administrator_can_delete_it`, `EvidenceApiTests.A_stored_document_that_no_longer_matches_its_fingerprint_is_never_served` |
+| Information disclosure | A client opens someone else's document | Every read filters by the client and the dispute; staff read through the staff identity only | `EvidenceApiTests.Nobody_else_can_add_to_or_open_a_client_s_documents` |
+| Denial of service | Large or many uploads fill memory or storage | 5 MB per document, five per dispute, the client's change budget; only the upload route takes a large body; the document is never written to the server's disk | `RequestLimitTests.A_document_over_the_limit_is_refused_at_the_gateway_with_a_kind_reason`, `EvidenceApiTests.A_sixth_document_is_turned_away` |
 | Denial of service | A client spreads requests across gateway pods to multiply their budget | One budget per client in Valkey, shared by every gateway; if Valkey is down each gateway still limits on its own | `SharedValkeyTests.A_client_s_budget_is_shared_by_every_gateway`, `SharedValkeyTests.Without_valkey_each_gateway_still_limits_and_requests_are_not_slowed` |
 | Information disclosure | A compromised API pod reads or wipes the gateway's session keys in the shared Valkey | A Valkey user per service, limited to its own key prefix, with dangerous and admin commands refused; the default user off | `SharedCacheTests.The_api_s_valkey_user_can_reach_only_the_api_s_keys`; CI checks the same on the compose stack |
 | Information disclosure | Clients' cached transactions leak from Valkey | Nothing written to disk; kept 60 seconds; only the API's user can read them; TLS required outside demo mode, and only the gateway and the API may reach Valkey | `SharedCacheTests`; chart refusal for Valkey without TLS in CI |
@@ -141,8 +148,3 @@ Accepted for now, each with its owner and what would close it.
 | Cluster administrators have standing access (AWS design) | Access entries name IAM roles, which may be held all the time | The bank's single sign-on granting those roles for a limited time, with approval |
 | No data-flow analysis in CI | Semgrep checks every change against the project's rules and the public packs, but matches patterns within a file; it does not follow a value from an HTTP request to a query across methods | CodeQL for C# and TypeScript on every pull request and weekly, once the repository is public (free there), failing on high-severity results |
 
-## Threats for parts not built yet
-
-| Part | Threat | Planned control |
-|---|---|---|
-| Evidence uploads | Malicious files | Type sniffing, size limits, a malware scan before anyone opens it, a private bucket and short-lived links |

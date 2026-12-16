@@ -18,7 +18,8 @@ and an environment that exists only to be screenshotted proves less than code th
 | `kafka` | MSK, Kafka 4.1 in KRaft mode, a broker per zone | SASL/SCRAM over TLS only, replication 3, `min.insync.replicas` 2, no topics or access on demand |
 | `secrets` | Every credential the services use | Generated ephemerally and written write-only: never in state or a plan |
 | `registry` | ECR, a repository per service | Immutable tags, scan on push, encrypted, lifecycle rules |
-| `edge` | WAF for the gateway's load balancer | AWS managed rules (common, known bad inputs including Log4j, SQL injection, IP reputation), a per-address rate limit, logs without cookies, authorisation headers or query strings |
+| `edge` | WAF for the gateway's load balancer | AWS managed rules (common, known bad inputs including Log4j, SQL injection, IP reputation), a per-address rate limit, logs without cookies, authorisation headers or query strings. On the document upload route alone, the rules that read the body only count (the API checks the file itself) |
+| `evidence` | S3 bucket for clients' supporting documents | Object Lock in compliance mode for seven years, versioning, encrypted with the data key, public access blocked, TLS only; the API's Pod Identity role can put, set retention and read, never delete (ADR-0030) |
 | `platform` | All of the above, wired together | Outputs the chart's values for the environment |
 
 `envs/prod` and `envs/dev` call `platform` with their own sizes: production has a NAT gateway per zone and a database
@@ -27,8 +28,9 @@ standby; development has one NAT gateway, no standby and shorter backups. Every 
 
 ## Deliberately not built
 
-- **ElastiCache for Valkey, an evidence bucket, CloudFront, a read replica.** The chart already takes Valkey's address
-  (ADR-0028); the ElastiCache resource comes next. The others come with the feature that needs them.
+- **ElastiCache for Valkey, CloudFront, a read replica.** The chart already takes Valkey's address (ADR-0028); the
+  ElastiCache resource comes next. The others come with the feature that needs them.
+- **ClamAV in AWS.** The bank's security team runs the scanner; the API takes its address (`malware_scanner_address`).
 - **What runs inside the cluster:** the AWS Load Balancer Controller, the External Secrets Operator, KEDA, a node
   autoscaler and the OpenTelemetry collector. They are the platform's, installed with their own charts. This code
   gives AWS access to two of them only: the External Secrets Operator (the two application secrets and nothing else)
@@ -75,6 +77,7 @@ export TF_VAR_messaging_provider_key='<the key the messaging team issued>'      
 terraform apply -var account_id=123456789012 -var 'admin_role_arns=["arn:aws:iam::123456789012:role/platform-admin"]' \
   -var sign_in_authority=https://login.bank.example/realms/disputes \
   -var core_banking_address=https://core-banking.bank.example -var messaging_address=https://messaging.bank.example \
+  -var malware_scanner_address=clamav.security.svc.cluster.local:3310 \
   -var kafka_require_acls=false
 ```
 
@@ -163,5 +166,6 @@ password is rotated by RDS itself.
 
 - Cluster administrators have standing access through their IAM roles. The bank's single sign-on should grant those
   roles for a limited time only, so no one holds it by default.
-- The WAF's common rules block request bodies over 8 KB. The API's requests are small; evidence uploads, when built,
-  need that rule scoped to everything but the upload path.
+- On the document upload route, the WAF only counts the body rules (size, cross-site scripting, file inclusion) and
+  skips the SQL injection rules, because a binary file trips them by chance. The API checks each document's real
+  type, refuses PDFs that can run code, scans it with ClamAV and limits it to 5 MB.
