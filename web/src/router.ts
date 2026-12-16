@@ -45,6 +45,23 @@ export function navigate(to: string) {
   window.location.hash = to
 }
 
+// One message carried to the next screen, such as the confirmation after lodging. It lives in memory only: the
+// cookie policy promises no browser storage, and a refreshed page doesn't need to repeat the confirmation.
+let carried: string | null = null
+
+/** Goes to a screen and shows a confirmation there once. */
+export function navigateWithNotice(to: string, notice: string) {
+  carried = notice
+  navigate(to)
+}
+
+/** The confirmation carried to this screen, if any. Reading it clears it. */
+export function takeNotice(): string | null {
+  const notice = carried
+  carried = null
+  return notice
+}
+
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange)
   return () => window.removeEventListener('hashchange', onChange)

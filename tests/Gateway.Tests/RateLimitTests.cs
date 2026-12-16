@@ -54,6 +54,47 @@ public sealed class RateLimitTests
     }
 
     [Fact]
+    public async Task Lodging_a_dispute_has_its_own_tighter_budget()
+    {
+        // Each lodging opens a case a person must work, so it is limited more tightly than other changes.
+        await using var api = await FakeApi.StartAsync();
+        await using var gateway = new GatewayFactory
+        {
+            ApiAddress = api.Address,
+            Settings = { ["RateLimits:ChangesPerMinute"] = "10", ["RateLimits:LodgingsPerMinute"] = "2" },
+        };
+        var client = gateway.CreateClient();
+
+        for (var i = 0; i < 2; i++)
+        {
+            (await client.PostAsync("/api/v1/disputes", null, Token)).StatusCode.ShouldNotBe(HttpStatusCode.TooManyRequests);
+        }
+
+        (await client.PostAsync("/api/v1/disputes", null, Token)).StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        (await client.PostAsync(FakeApi.EchoPath, null, Token)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task A_caller_cannot_escape_the_limit_by_claiming_other_addresses()
+    {
+        // With no signed-in client the budget is per address. An X-Forwarded-For header is only believed from a
+        // configured proxy, so a caller who invents a new address for every request still runs out.
+        await using var api = await FakeApi.StartAsync();
+        await using var gateway = new GatewayFactory { ApiAddress = api.Address, Settings = { ["RateLimits:ChangesPerMinute"] = "2" } };
+        var client = gateway.CreateClient();
+
+        var statuses = new List<HttpStatusCode>();
+        for (var i = 0; i < 3; i++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, FakeApi.EchoPath);
+            request.Headers.Add("X-Forwarded-For", $"203.0.113.{i + 1}");
+            statuses.Add((await client.SendAsync(request, Token)).StatusCode);
+        }
+
+        statuses.ShouldBe([HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.TooManyRequests]);
+    }
+
+    [Fact]
     public async Task The_web_app_itself_is_not_limited()
     {
         await using var gateway = new GatewayFactory { Settings = { ["RateLimits:ReadsPerMinute"] = "1" } };

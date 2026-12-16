@@ -1,5 +1,5 @@
 import { api } from '../api.ts'
-import { Alert, Loading, StatusChip, UrgentChip } from '../components/Common.tsx'
+import { LoadFailed, Loading, StatusChip, UrgentChip } from '../components/Common.tsx'
 import styles from '../components/ui.module.css'
 import { beingWorkedOn, day, longDay, money } from '../format.ts'
 import { href } from '../router.ts'
@@ -10,7 +10,7 @@ import { useLoad } from '../useLoad.ts'
  * with the date it will be resolved by. History shows every dispute that has ended and how.
  */
 export function DisputesPage({ view }: { view: 'active' | 'history' }) {
-  const { load } = useLoad(() => api.disputes(view).then((r) => r.data), `disputes-${view}`)
+  const { load, reload } = useLoad(() => api.disputes(view).then((r) => r.data), `disputes-${view}`)
 
   return (
     <section className={styles.stack} aria-labelledby="disputes-title">
@@ -28,7 +28,7 @@ export function DisputesPage({ view }: { view: 'active' | 'history' }) {
       </nav>
 
       {load.state === 'loading' && <Loading />}
-      {load.state === 'failed' && <Alert kind="error" title="We couldn't load your disputes">{load.message}</Alert>}
+      {load.state === 'failed' && <LoadFailed title="We couldn't load your disputes" message={load.message} onRetry={reload} />}
       {load.state === 'ready' && load.data.length === 0 && (
         <p className={styles.muted}>
           {view === 'active' ? 'You have no open disputes.' : 'No disputes have ended yet.'}{' '}

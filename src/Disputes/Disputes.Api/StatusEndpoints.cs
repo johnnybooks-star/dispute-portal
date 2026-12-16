@@ -14,7 +14,7 @@ internal static class StatusEndpoints
             .HasApiVersion(1.0);
 
         v1.MapGet("/status", (TimeProvider clock) =>
-                TypedResults.Ok(new StatusResponse("disputes-api", AppVersion.Abbreviated, clock.GetUtcNow())))
+                TypedResults.Ok(new StatusResponse("disputes-api", clock.GetUtcNow())))
             .WithName("GetStatus")
             .AllowAnonymous();
 
@@ -23,4 +23,8 @@ internal static class StatusEndpoints
 }
 
 /// <summary>Response body for <c>GET /api/v1/status</c>.</summary>
-internal sealed record StatusResponse(string Service, string Version, DateTimeOffset Time);
+/// <summary>
+/// Public, so it says only that the service answers. The version is deliberately left out: it would tell anyone which
+/// build is deployed. Operators read it from the image labels and the telemetry resource.
+/// </summary>
+internal sealed record StatusResponse(string Service, DateTimeOffset Time);

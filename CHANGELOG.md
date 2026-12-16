@@ -71,6 +71,13 @@ The first release: a client can view their transactions, dispute one, follow it 
 
 ### Changed
 
+- Second round of audit fixes: a dropped connection shows a plain message with Try again instead of
+  "Failed to fetch"; each screen change moves focus to the content and sets the page title; every action confirms
+  what happened, and lodging confirms the reference; a missing reason or description is explained next to the field;
+  one open dispute per client and transaction (migration `OpenDisputePerClientTransaction`); a sliding-window rate
+  limit with its own budget for lodging, and X-Forwarded-For believed only from configured proxies; the public status
+  endpoint no longer shows the build.
+
 - Audit fixes: every service refuses a request body over 64 KiB; a test proves every API endpoint requires the
   client or is marked public on purpose; the reason suggestion matches whole words, ignores negation and never
   suggests a reason that returns less money; the resolution promise shows only while a dispute is being worked on

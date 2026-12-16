@@ -112,11 +112,22 @@ export type SubmitRequest = {
 /** A reason that seems to fit the client's words better than the one they chose, with the message to show. */
 export type ReasonSuggestion = { code: string; label: string; message: string }
 
+/** What the client is told when the request never reached the service, for example on a dropped mobile connection. */
+export const offline = {
+  title: "We couldn't connect",
+  detail: "We couldn't reach our service. Please check your connection and try again.",
+}
+
 async function send<T>(path: string, init: RequestInit = {}): Promise<Versioned<T>> {
-  const response = await fetch(path, {
-    ...init,
-    headers: { Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
-  })
+  let response: Response
+  try {
+    response = await fetch(path, {
+      ...init,
+      headers: { Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
+    })
+  } catch {
+    throw new ApiError(0, offline)
+  }
 
   const body: unknown = response.headers.get('Content-Type')?.includes('json') ? await response.json() : {}
   if (!response.ok) {

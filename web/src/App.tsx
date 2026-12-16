@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { api } from './api.ts'
 import { AppShell } from './components/AppShell.tsx'
 import styles from './components/ui.module.css'
@@ -8,8 +9,29 @@ import { TransactionsPage } from './pages/TransactionsPage.tsx'
 import { href, useRoute } from './router.ts'
 import { useLoad } from './useLoad.ts'
 
+const titles = {
+  transactions: 'Transactions',
+  'dispute-form': 'Dispute a transaction',
+  disputes: 'My disputes',
+  dispute: 'Your dispute',
+} as const
+
 export default function App() {
   const route = useRoute()
+
+  // Each screen change updates the browser title and moves focus to the main content, so screen reader users hear
+  // that the screen changed and keyboard users start from the top of it. The first screen keeps the browser's focus.
+  const screen = JSON.stringify(route)
+  const first = useRef(true)
+  useEffect(() => {
+    document.title = `${titles[route.page]} - Dispute Portal (demo)`
+    if (first.current) {
+      first.current = false
+      return
+    }
+    document.getElementById('main')?.focus()
+  }, [screen, route.page])
+
   const { load: profile } = useLoad(() => api.profile().then((r) => r.data), 'profile')
   const inDisputes = route.page === 'disputes' || route.page === 'dispute'
 

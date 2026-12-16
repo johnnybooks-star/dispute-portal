@@ -1,22 +1,22 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { ApiError, api, type ReasonSuggestion, type SubmitRequest, type Transaction } from '../api.ts'
-import { Alert, Loading, Problems } from '../components/Common.tsx'
+import { Alert, LoadFailed, Loading, Problems } from '../components/Common.tsx'
 import styles from '../components/ui.module.css'
 import { centsFrom, day, longDay, money } from '../format.ts'
-import { href, navigate } from '../router.ts'
+import { href, navigateWithNotice } from '../router.ts'
 import { useLoad } from '../useLoad.ts'
 
 const maxDescription = 2000
 
 /** Lodging a dispute: the reason, what happened, how much, and whether the client can't cover essentials. */
 export function DisputeFormPage({ transactionId }: { transactionId: string }) {
-  const { load } = useLoad(
+  const { load, reload } = useLoad(
     () => api.transactions().then((r) => r.data.find((t) => t.id === transactionId) ?? null),
     `form-${transactionId}`,
   )
 
   if (load.state === 'loading') return <Loading />
-  if (load.state === 'failed') return <Alert kind="error" title="We couldn't load this transaction">{load.message}</Alert>
+  if (load.state === 'failed') return <LoadFailed title="We couldn't load this transaction" message={load.message} onRetry={reload} />
   if (!load.data) return <Alert kind="error" title="That transaction wasn't found on your accounts." />
 
   const t = load.data
@@ -58,9 +58,22 @@ function DisputeForm({ transaction: t }: { transaction: Transaction }) {
   const cents = centsFrom(amount)
   const amountInvalid = cents === null || cents <= 0 || cents > t.amountMinor
 
+  // What still needs doing, shown next to each field once the client presses Lodge, instead of a button that is
+  // greyed out without saying why.
+  const [tried, setTried] = useState(false)
+  const missing = {
+    reason: reason ? null : 'Please choose what went wrong.',
+    description: description.trim() ? null : 'Please tell us a little about what happened.',
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (!reason || amountInvalid) return
+    setTried(true)
+    if (missing.reason || missing.description || amountInvalid) {
+      const first = missing.reason ? 'input[name="reason"]' : missing.description ? '#description' : '#amount'
+      document.querySelector<HTMLElement>(first)?.focus()
+      return
+    }
     setBusy(true)
     setProblem(null)
 
@@ -105,9 +118,12 @@ function DisputeForm({ transaction: t }: { transaction: Transaction }) {
 
     try {
       const { data } = await api.submit(request, attempt.current.key)
-      navigate(href.dispute(data.summary.id))
+      navigateWithNotice(
+        href.dispute(data.summary.id),
+        `Thank you, we've received your dispute. Your reference is ${data.summary.reference}. We'll keep you updated here and by SMS.`,
+      )
     } catch (error) {
-      setProblem(error instanceof ApiError ? error : new ApiError(0, { detail: String(error) }))
+      setProblem(error instanceof ApiError ? error : new ApiError(0, {}))
       setBusy(false)
     }
   }
@@ -136,8 +152,13 @@ function DisputeForm({ transaction: t }: { transaction: Transaction }) {
         <a href={href.dispute(problem.existing.id)}>View the open dispute {problem.existing.reference}</a>
       )}
 
-      <fieldset className={styles.fieldset}>
+      <fieldset className={styles.fieldset} aria-describedby={tried && missing.reason ? 'reason-error' : undefined}>
         <legend className={styles.sectionTitle}>What went wrong?</legend>
+        {tried && missing.reason && (
+          <span id="reason-error" className={styles.fieldError}>
+            {missing.reason}
+          </span>
+        )}
         {t.reasons.map((r) => (
           <label key={r.code} className={styles.choice}>
             <input type="radio" name="reason" value={r.code} checked={reason === r.code} onChange={() => { setReason(r.code); setSuggestion(null) }} required />
@@ -174,9 +195,15 @@ function DisputeForm({ transaction: t }: { transaction: Transaction }) {
           value={description}
           maxLength={maxDescription}
           onChange={(e) => setDescription(e.target.value)}
-          aria-describedby="description-hint"
+          aria-describedby={tried && missing.description ? 'description-error description-hint' : 'description-hint'}
+          aria-invalid={tried && missing.description ? true : undefined}
           required
         />
+        {tried && missing.description && (
+          <span id="description-error" className={styles.fieldError}>
+            {missing.description}
+          </span>
+        )}
         <span id="description-hint" className={styles.muted}>
           {description.length} of {maxDescription} characters. For your safety, please don't include card numbers, PINs or passwords.
         </span>
@@ -221,7 +248,7 @@ function DisputeForm({ transaction: t }: { transaction: Transaction }) {
         </div>
       )}
 
-      <button type="submit" className={styles.button} disabled={busy || !reason || amountInvalid}>
+      <button type="submit" className={styles.button} disabled={busy}>
         {busy ? 'Sending...' : 'Lodge dispute'}
       </button>
       <a href={href.transactions()}>Cancel</a>

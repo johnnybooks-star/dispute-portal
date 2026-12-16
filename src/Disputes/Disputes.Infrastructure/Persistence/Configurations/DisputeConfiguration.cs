@@ -88,8 +88,10 @@ internal sealed class DisputeConfiguration : IEntityTypeConfiguration<Dispute>
         // One open dispute per transaction, enforced by the database. Two simultaneous submissions cannot both win:
         // the second fails with a unique violation that the API turns into 409 Conflict.
         var inactive = string.Join(", ", DisputeTransitions.InactiveStatuses.Select(status => $"'{status}'"));
-        builder.HasIndex(d => d.TransactionId)
-            .HasDatabaseName("ux_disputes_open_per_transaction")
+        // Per client and transaction: core banking ids are only promised unique for one client's accounts, so a global
+        // rule could let one client's open dispute block another's and reveal that it exists.
+        builder.HasIndex(d => new { d.CustomerId, d.TransactionId })
+            .HasDatabaseName("ux_disputes_open_per_client_transaction")
             .IsUnique()
             .HasFilter($"status NOT IN ({inactive})");
 

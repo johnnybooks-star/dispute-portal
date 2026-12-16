@@ -125,7 +125,18 @@ public sealed class DisputeStorageTests(PostgresDatabase database)
 
         var postgres = refused.InnerException.ShouldBeOfType<PostgresException>();
         postgres.SqlState.ShouldBe(PostgresErrorCodes.UniqueViolation);
-        postgres.ConstraintName.ShouldBe("ux_disputes_open_per_transaction");
+        postgres.ConstraintName.ShouldBe("ux_disputes_open_per_client_transaction");
+    }
+
+    [Fact]
+    public async Task Two_clients_whose_transactions_share_an_id_can_each_have_an_open_dispute()
+    {
+        // Core banking ids are only promised unique for one client's accounts. One client's open dispute must never
+        // block another's, or tell them it exists.
+        var transactionId = NewTransactionId();
+        await SaveNewAsync(New(transactionId));
+
+        await SaveNewAsync(New(transactionId, customerId: Guid.CreateVersion7()));
     }
 
     [Fact]
@@ -176,7 +187,7 @@ public sealed class DisputeStorageTests(PostgresDatabase database)
 
         var refused = await Should.ThrowAsync<DbUpdateException>(() => SaveNewAsync(New(transactionId)));
 
-        refused.InnerException.ShouldBeOfType<PostgresException>().ConstraintName.ShouldBe("ux_disputes_open_per_transaction");
+        refused.InnerException.ShouldBeOfType<PostgresException>().ConstraintName.ShouldBe("ux_disputes_open_per_client_transaction");
     }
 
     [Fact]

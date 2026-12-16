@@ -21,14 +21,20 @@ test('a client lodges a dispute, marks it urgent and sees the date it will be re
   await expect(page.getByRole('heading', { name: 'Dispute a transaction' })).toBeVisible()
   await expectNoAccessibilityViolations(page)
 
-  // The button stays disabled until a reason is chosen.
-  await expect(page.getByRole('button', { name: 'Lodge dispute' })).toBeDisabled()
+  // Pressing Lodge too early says what is missing, next to each field, and sends nothing.
+  await page.getByRole('button', { name: 'Lodge dispute' }).click()
+  await expect(page.getByText('Please choose what went wrong.')).toBeVisible()
+  await expect(page.getByText('Please tell us a little about what happened.')).toBeVisible()
+  await expect(page.getByLabel('Tell us what happened')).toHaveAttribute('aria-invalid', 'true')
+  await expectNoAccessibilityViolations(page)
+
   await page.getByLabel("I cancelled, but I'm still being charged").check()
   await page.getByLabel('Tell us what happened').fill('I cancelled my StreamFlix subscription last month.')
   await page.getByLabel("I can't cover essentials", { exact: false }).check()
   await page.getByRole('button', { name: 'Lodge dispute' }).click()
 
   await expect(page.getByText("We'll resolve this by")).toBeVisible()
+  await expect(page.getByText("Thank you, we've received your dispute. Your reference is DSP-", { exact: false })).toBeFocused()
   await expect(page.getByText('Urgent', { exact: true })).toBeVisible()
   await expect(page.getByText('We received your dispute')).toBeVisible()
   await expect(page.getByText('DSP-', { exact: false }).first()).toBeVisible()
@@ -47,7 +53,20 @@ test('rules the client breaks are explained before anything is sent', async ({ p
   // More than the transaction amount is refused in the form itself.
   await page.getByLabel("Amount you're disputing (R)").fill('5000')
   await expect(page.getByText('Please enter an amount from R0.01 to', { exact: false })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Lodge dispute' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Lodge dispute' }).click()
+  await expect(page.getByRole('heading', { name: 'Dispute a transaction' })).toBeVisible()
+  await expect(page.getByLabel("Amount you're disputing (R)")).toBeFocused()
+})
+
+test('a dropped connection says so in plain words and offers to try again', async ({ page }) => {
+  await page.route('**/api/v1/disputes?view=active', (route) => route.abort('internetdisconnected'))
+  await page.goto('/#/disputes/active')
+  await expect(page.getByText("We couldn't reach our service. Please check your connection and try again.")).toBeVisible()
+  await expect(page.getByText('Failed to fetch')).toBeHidden()
+
+  await page.unroute('**/api/v1/disputes?view=active')
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('link', { name: /City Parking/ })).toBeVisible()
 })
 
 test('choosing the scam reason tells the client what to do straight away', async ({ page }) => {
@@ -190,5 +209,6 @@ test('an answer being typed survives the dispute changing underneath it', async 
   await expect(page.getByLabel('Your answer')).toHaveValue(answer)
 
   await page.getByRole('button', { name: 'Send answer' }).click()
+  await expect(page.getByText("Thank you, we've sent your answer.", { exact: false })).toBeFocused()
   await expect(page.getByText('Thank you for your answer')).toBeVisible()
 })

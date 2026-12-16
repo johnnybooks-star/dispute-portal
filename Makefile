@@ -42,7 +42,7 @@ e2e: ## Run the browser tests against a fresh single-container demo on port 8081
 	E2E_BASE_URL=http://localhost:8081 npm --prefix web run e2e; status=$$?; docker rm --force dispute-portal-e2e > /dev/null; exit $$status
 
 load: .env ## Drive the running stack with the client's journey and check it against the SLOs (docs/slo.md)
-	GATEWAY_READS_PER_MINUTE=1000000 GATEWAY_CHANGES_PER_MINUTE=1000000 docker compose up --detach --wait gateway
+	GATEWAY_READS_PER_MINUTE=1000000 GATEWAY_CHANGES_PER_MINUTE=1000000 GATEWAY_LODGINGS_PER_MINUTE=1000000 docker compose up --detach --wait gateway
 	docker run --rm --network host --volume "$(CURDIR)/ops/load:/load:ro" --env BASE_URL=http://localhost:8080 \
 		$(K6_IMAGE) run --quiet /load/client-journey.js; status=$$?; \
 		docker compose up --detach --wait gateway; exit $$status

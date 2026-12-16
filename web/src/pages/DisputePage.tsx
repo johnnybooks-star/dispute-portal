@@ -1,9 +1,9 @@
 import { type FormEvent, useState } from 'react'
 import { ApiError, api, type Dispute, type Versioned } from '../api.ts'
-import { Alert, Loading, Problems, StatusChip, UrgentChip } from '../components/Common.tsx'
+import { LoadFailed, Loading, Notice, Problems, StatusChip, UrgentChip } from '../components/Common.tsx'
 import styles from '../components/ui.module.css'
 import { beingWorkedOn, day, longDay, moment, money } from '../format.ts'
-import { href } from '../router.ts'
+import { href, takeNotice } from '../router.ts'
 import { useLoad } from '../useLoad.ts'
 
 /** One dispute: where it stands, what the client can do now, and everything that has happened, in order. */
@@ -12,13 +12,16 @@ export function DisputePage({ id }: { id: string }) {
   const [problem, setProblem] = useState<ApiError | null>(null)
   const [busy, setBusy] = useState(false)
 
+  // What just worked, said back to the client: the lodging that brought them here, or the action they just took.
+  const [notice, setNotice] = useState<string | null>(takeNotice)
+
   // What the client is typing for an answer or an appeal. Kept here, not in the form, because the form disappears
   // while the page reloads after a stale-version refusal, and a long appeal must not be lost with it.
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const draft = (name: string) => ({ value: drafts[name] ?? '', onChange: (text: string) => setDrafts((d) => ({ ...d, [name]: text })) })
 
   if (load.state === 'loading') return <Loading />
-  if (load.state === 'failed') return <Alert kind="error" title="We couldn't load this dispute">{load.message}</Alert>
+  if (load.state === 'failed') return <LoadFailed title="We couldn't load this dispute" message={load.message} onRetry={reload} />
 
   const { data: dispute, etag } = load.data
   const { summary, actions } = dispute
@@ -28,14 +31,16 @@ export function DisputePage({ id }: { id: string }) {
    * Runs a change against the version on screen. If the dispute changed meanwhile (412), or the step no longer fits
    * where it is (409), shows the latest version instead; any text being typed is kept.
    */
-  async function act(change: (etag: string) => Promise<Versioned<Dispute>>, sent?: string) {
+  async function act(change: (etag: string) => Promise<Versioned<Dispute>>, done: string, sent?: string) {
     setBusy(true)
     setProblem(null)
+    setNotice(null)
     try {
       set(await change(etag))
       if (sent) setDrafts((d) => ({ ...d, [sent]: '' }))
+      setNotice(done)
     } catch (error) {
-      const failure = error instanceof ApiError ? error : new ApiError(0, { detail: String(error) })
+      const failure = error instanceof ApiError ? error : new ApiError(0, {})
       setProblem(failure)
       if (failure.status === 412 || failure.status === 409) reload()
     } finally {
@@ -76,6 +81,7 @@ export function DisputePage({ id }: { id: string }) {
         <p className={styles.promise}>This was resolved in your favour. We'll let you know when the money is back in your account.</p>
       )}
 
+      {notice && <Notice>{notice}</Notice>}
       {problem && <Problems message={problem.message} violations={problem.violations} />}
 
       {actions.canAnswer && (
@@ -87,7 +93,7 @@ export function DisputePage({ id }: { id: string }) {
           submitLabel="Send answer"
           busy={busy}
           {...draft('answer')}
-          onSubmit={(text) => act((tag) => api.answer(id, tag, text), 'answer')}
+          onSubmit={(text) => act((tag) => api.answer(id, tag, text), "Thank you, we've sent your answer. We'll carry on with your dispute.", 'answer')}
         />
       )}
 
@@ -100,23 +106,23 @@ export function DisputePage({ id }: { id: string }) {
           submitLabel="Send appeal"
           busy={busy}
           {...draft('appeal')}
-          onSubmit={(text) => act((tag) => api.appeal(id, tag, text), 'appeal')}
+          onSubmit={(text) => act((tag) => api.appeal(id, tag, text), "Thank you, we've received your appeal. Someone who wasn't involved before will review it.", 'appeal')}
         />
       )}
 
       {(actions.canWithdraw || actions.canDeclareHardship || actions.canRemoveHardship) && (
         <section className={`${styles.card} ${styles.stack}`} aria-label="Other options">
           {actions.canDeclareHardship && (
-            <button type="button" className={styles.secondary} disabled={busy} onClick={() => act((tag) => api.hardship(id, tag, true))}>
+            <button type="button" className={styles.secondary} disabled={busy} onClick={() => act((tag) => api.hardship(id, tag, true), "We've marked your dispute as urgent, so we'll deal with it first.")}>
               I can't cover essentials without this money
             </button>
           )}
           {actions.canRemoveHardship && (
-            <button type="button" className={styles.secondary} disabled={busy} onClick={() => act((tag) => api.hardship(id, tag, false))}>
+            <button type="button" className={styles.secondary} disabled={busy} onClick={() => act((tag) => api.hardship(id, tag, false), 'Your dispute is no longer marked as urgent.')}>
               Remove the urgent flag
             </button>
           )}
-          {actions.canWithdraw && <Withdraw busy={busy} onConfirm={() => act((tag) => api.withdraw(id, tag))} />}
+          {actions.canWithdraw && <Withdraw busy={busy} onConfirm={() => act((tag) => api.withdraw(id, tag), 'Your dispute was withdrawn.')} />}
         </section>
       )}
 
