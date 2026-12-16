@@ -28,6 +28,12 @@ kafka:
       worker: dispute-portal-worker
       notifications: dispute-portal-notifications
 
+signIn:
+  authority: https://login.example.co.za/realms/disputes
+  clientId: dispute-portal-gateway
+  dataProtection:
+    existingClaim: dispute-portal-gateway-keys
+
 telemetry:
   otlpEndpoint: http://otel-collector.observability:4317
 

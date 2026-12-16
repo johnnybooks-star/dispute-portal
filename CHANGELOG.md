@@ -12,6 +12,12 @@ The first release: a client can view their transactions, dispute one, follow it 
 - Customer flow: transactions with whether each can be disputed and why not, lodging a dispute with a committed
   resolution date, active and history views, the timeline, and withdraw, answer, appeal and an urgent flag for
   clients who can't cover essentials.
+- Sign-in through the gateway as a backend for frontend: OpenID Connect with PKCE, a `__Host-` session cookie and no
+  token in the browser, identity from the ID token's claims, a CSRF header on every change, and sign-out that ends the
+  identity provider's session. `make up-signin` adds Keycloak with fictional people; CI signs in against it end to
+  end. The Helm chart requires sign-in outside demo mode, and Terraform passes the identity provider's settings and
+  client secret through. A cryptography package pulled in by the OpenID Connect handler is pinned to its patched
+  release.
 - Alerts and a dashboard for the service level objectives: multi-window burn-rate alerts on every objective and
   alerts on the event pipeline, unit-tested with promtool, loaded into the compose stack's Grafana and rendered by
   the Helm chart for the Prometheus Operator. Request-duration buckets now have an edge at every objective's

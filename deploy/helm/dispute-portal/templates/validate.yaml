@@ -4,6 +4,7 @@ Refuses combinations that would be unsafe to deploy. Renders nothing.
 - Outside demo mode, every image is pinned by digest (what runs is what was scanned and signed), and the database
   connection checks the server's certificate.
 - A public route names its host names, so it cannot match every host on the listener.
+- Outside demo mode, sign-in is configured, over HTTPS, and every gateway pod shares the keys its sessions need.
 */}}
 {{- if and .Values.demo.enabled .Values.gateway.httpRoute.enabled }}
 {{- fail "demo.enabled makes every request the fictional demo client; it cannot be combined with gateway.httpRoute.enabled" }}
@@ -16,6 +17,23 @@ Refuses combinations that would be unsafe to deploy. Renders nothing.
 {{- end }}
 {{- if not (has .Values.database.sslMode (list "VerifyFull" "VerifyCA")) }}
 {{- fail "database.sslMode must be VerifyFull or VerifyCA outside demo mode" }}
+{{- end }}
+{{- end }}
+{{- if and .Values.demo.enabled .Values.signIn.authority }}
+{{- fail "demo.enabled and signIn.authority cannot be combined: the gateway refuses to start with both" }}
+{{- end }}
+{{- if and (not .Values.demo.enabled) (not .Values.signIn.authority) }}
+{{- fail "signIn.authority is required outside demo mode: without sign-in, nobody can use the portal" }}
+{{- end }}
+{{- if .Values.signIn.authority }}
+{{- if not (hasPrefix "https://" .Values.signIn.authority) }}
+{{- fail "signIn.authority must use https" }}
+{{- end }}
+{{- if not .Values.signIn.clientId }}
+{{- fail "signIn.clientId is required with signIn.authority" }}
+{{- end }}
+{{- if and (or .Values.gateway.autoscaling.enabled (gt (int .Values.gateway.replicas) 1)) (not .Values.signIn.dataProtection.existingClaim) }}
+{{- fail "signIn.dataProtection.existingClaim is required when more than one gateway runs: every pod must read the session cookies the others write" }}
 {{- end }}
 {{- end }}
 {{- if and .Values.gateway.httpRoute.enabled (not .Values.gateway.httpRoute.hostnames) }}

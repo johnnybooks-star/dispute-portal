@@ -38,6 +38,8 @@ secrets:
     # Only read when kafka.sasl.enabled is true: one Kafka user per service, so each can be given only its own ACLs.
     kafkaWorkerPassword: kafka-worker-password
     kafkaNotificationsPassword: kafka-notifications-password
+    # Only read when signIn.authority is set: the gateway's client secret at the identity provider.
+    signInClientSecret: signin-client-secret
 
 database:
   host: ""
@@ -168,11 +170,25 @@ networkPolicy:
   databasePeers: []
   kafkaPeers: []
   otlpPeers: []
+  # Where the identity provider is, for sign-in (an ipBlock, or the egress proxy's pods). Empty allows any destination
+  # on port 443 only.
+  identityProviderPeers: []
 
 serviceAccount:
   # Annotations per service account, for example an IAM role for one service only: annotations.api: {...}. Keys are
   # gateway, api, worker, notifications, migrate and maintenance. None needs AWS access yet.
   annotations: {}
+
+# Sign-in through the gateway (OpenID Connect, code flow with PKCE, as a confidential client). Required outside demo
+# mode. The identity provider must put customer_id, or staff_id and staff_role, in the ID token (ADR-0025).
+signIn:
+  # The issuer, for example https://login.bank.example/realms/disputes.
+  authority: ""
+  clientId: ""
+  dataProtection:
+    # A ReadWriteMany claim (EFS on EKS) where the gateway pods keep the keys that encrypt session cookies. Required
+    # when more than one gateway runs, so a session made on one pod is valid on all of them.
+    existingClaim: ""
 
 # Alerting and the dashboard for the service level objectives (docs/slo.md). Both read files/, as the compose stack
 # does. Turn them on where the cluster runs the Prometheus Operator and a Grafana that loads labelled ConfigMaps.

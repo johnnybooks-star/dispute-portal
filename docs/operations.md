@@ -180,6 +180,25 @@ container, and the compose stack shows the whole path. To start over, remove the
 (`docker rm -f <name>`) and run it again. It is for local evaluation only: it has no sign-in, so publish it on
 loopback (`-p 127.0.0.1:8080:8080`).
 
+## Sign-in
+
+The gateway signs people in with the bank's identity provider and keeps each session in an encrypted cookie (ADR-0025).
+
+| Setting | What it is |
+|---|---|
+| `SignIn:Authority` | The identity provider's issuer, over HTTPS. Setting it turns sign-in on; the demo identity must then be absent |
+| `SignIn:ClientId`, `SignIn:ClientSecret` | The gateway's confidential client. The secret comes from the secret store |
+| `DataProtection:KeyDirectory` | Where the keys that encrypt session cookies live. Every gateway pod must share it, or a session made on one pod is refused by the next |
+
+- **A session** ends after 15 minutes without use, or when the person signs out, which ends their session at the
+  identity provider too.
+- **To sign everyone out at once** (for example after a suspected cookie leak), remove the key files from the shared
+  key directory and restart the gateways: every existing cookie stops being readable.
+- **To rotate the client secret**, issue a new one at the identity provider, write it to the secret store, and
+  restart the gateways once it has reached them; then revoke the old one.
+- **If nobody can sign in**, check the gateway's log for the identity provider's metadata address: the gateway must
+  reach it on port 443 (`networkPolicy.identityProviderPeers` in the chart).
+
 ## Alerts
 
 The alerts are Prometheus rules in [`slo-rules.yaml`](../deploy/helm/dispute-portal/files/slo-rules.yaml), explained

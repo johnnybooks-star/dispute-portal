@@ -69,9 +69,15 @@ for administrators.
 ```bash
 cd envs/prod
 terraform init
+export TF_VAR_sign_in_client_secret='<the client secret the identity team issued>'   # goes to Secrets Manager only
 terraform apply -var account_id=123456789012 -var 'admin_role_arns=["arn:aws:iam::123456789012:role/platform-admin"]' \
-  -var kafka_require_acls=false
+  -var sign_in_authority=https://login.bank.example/realms/disputes -var kafka_require_acls=false
 ```
+
+Sign-in needs the bank's identity provider to issue a confidential client for the gateway, with the redirect address
+`https://<host>/auth/callback`, and to put `customer_id`, or `staff_id` and `staff_role`, in the ID token (ADR-0025).
+The gateway pods share the keys for session cookies on a ReadWriteMany volume claim named by `gateway_keys_claim`
+(EFS through the EFS CSI driver), which the cluster provides; it is not created here.
 
 **2. Bootstrap the database**, once, from a pod in namespace `disputes` running as service account
 `dispute-portal-bootstrap`. Its Pod Identity role may read the administrator's, the owner's and the services'

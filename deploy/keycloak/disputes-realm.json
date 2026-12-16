@@ -1,0 +1,178 @@
+{
+  "realm": "disputes",
+  "displayName": "Dispute Portal (demo, fictional people)",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 5,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 900,
+  "ssoSessionMaxLifespan": 28800,
+  "attributes": {
+    "userProfileEnabled": "false"
+  },
+  "clients": [
+    {
+      "clientId": "dispute-portal-gateway",
+      "name": "Dispute Portal gateway",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SIGNIN_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:8080/auth/callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8080/auth/signed-out",
+        "frontchannel.logout.session.required": "true"
+      },
+      "fullScopeAllowed": false,
+      "protocolMappers": [
+        {
+          "name": "customer id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "customer_id",
+            "claim.name": "customer_id",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
+        },
+        {
+          "name": "staff id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "staff_id",
+            "claim.name": "staff_id",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
+        },
+        {
+          "name": "staff role",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "staff_role",
+            "claim.name": "staff_role",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "thandiwe",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Thandiwe",
+      "lastName": "Nkosi",
+      "email": "thandiwe@example.test",
+      "attributes": {
+        "customer_id": [
+          "0193f1a2-5a1e-7000-8000-00000000d001"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "lerato",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Lerato",
+      "lastName": "Mokoena",
+      "email": "lerato@example.test",
+      "attributes": {
+        "staff_id": [
+          "0193f1a2-5a1e-7000-8000-00000000a001"
+        ],
+        "staff_role": [
+          "Agent"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "sipho",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Sipho",
+      "lastName": "Dlamini",
+      "email": "sipho@example.test",
+      "attributes": {
+        "staff_id": [
+          "0193f1a2-5a1e-7000-8000-00000000a002"
+        ],
+        "staff_role": [
+          "Agent"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "johan",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Johan",
+      "lastName": "van Wyk",
+      "email": "johan@example.test",
+      "attributes": {
+        "staff_id": [
+          "0193f1a2-5a1e-7000-8000-00000000b001"
+        ],
+        "staff_role": [
+          "Supervisor"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${DEMO_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

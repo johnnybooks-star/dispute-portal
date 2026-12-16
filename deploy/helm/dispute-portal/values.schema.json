@@ -424,6 +424,12 @@
           "items": {
             "type": "object"
           }
+        },
+        "identityProviderPeers": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
         }
       },
       "additionalProperties": false
@@ -449,6 +455,19 @@
               "type": "string"
             }
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "signIn": {
+      "type": "object",
+      "properties": {
+        "authority": { "type": "string" },
+        "clientId": { "type": "string" },
+        "dataProtection": {
+          "type": "object",
+          "properties": { "existingClaim": { "type": "string" } },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false

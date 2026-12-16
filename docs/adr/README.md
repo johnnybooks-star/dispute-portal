@@ -23,6 +23,7 @@ New records start from [template.md](template.md).
 | [0022](0022-helping-before-a-consultant.md) | Suggest a better-fitting reason, and check the client's transactions at lodging | Accepted |
 | [0023](0023-staff-workbench.md) | A staff workbench on the same API, with a queue that hands out cases | Accepted |
 | [0024](0024-slo-alerts-as-tested-code.md) | Burn-rate alerts as tested code, one set of files for every environment | Accepted |
+| [0025](0025-sign-in-through-the-gateway.md) | Sign-in through the gateway as a backend for frontend | Accepted |
 
 Numbers 0006 to 0012 and 0014 are reserved for the decisions that follow (sagas, authentication, service-to-service
 calls, realtime, concurrency, caching, ingress and design tokens).

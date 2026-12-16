@@ -37,7 +37,12 @@ internal static class RateLimits
 
                 // RemoteIpAddress is the caller's address, or the address a trusted proxy reported (see
                 // TrustedProxies); a header the caller writes is never believed on its own.
-                var client = customerId ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                // The signed-in user, else the demo client, else the caller's address.
+                var client = http.User.FindFirst(SignIn.CustomerIdClaim)?.Value
+                    ?? http.User.FindFirst(SignIn.StaffIdClaim)?.Value
+                    ?? customerId
+                    ?? http.Connection.RemoteIpAddress?.ToString()
+                    ?? "unknown";
                 var isChange = !(HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method));
                 var isLodging = HttpMethods.IsPost(http.Request.Method)
                     && http.Request.Path.Equals("/api/v1/disputes", StringComparison.OrdinalIgnoreCase);

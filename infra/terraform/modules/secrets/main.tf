@@ -3,7 +3,8 @@
 # through write-only arguments. They are written when first created, and again only when `rotation` is raised, which
 # writes every one of them in the same run so the Kafka passwords stay identical on both sides.
 #
-# - <name>/application: the Kubernetes Secret the chart reads (through the External Secrets Operator), one key each.
+# - <name>/application: the Kubernetes Secret the chart reads (through the External Secrets Operator), one key each,
+#   including the gateway's sign-in client secret, which the identity provider issues and is passed in, not generated.
 # - <name>/owner: the schema owner's password, read only by the migration jobs (the chart's secrets.ownerSecret).
 # - AmazonMSK_<name>_<user>: the Kafka SCRAM users MSK reads (the prefix is MSK's rule).
 
@@ -45,6 +46,7 @@ resource "aws_secretsmanager_secret_version" "application" {
     "audit-fingerprint-key"        = ephemeral.random_bytes.audit_key.hex
     "kafka-worker-password"        = ephemeral.random_password.kafka["worker"].result
     "kafka-notifications-password" = ephemeral.random_password.kafka["notifications"].result
+    "signin-client-secret"         = var.sign_in_client_secret
   })
   secret_string_wo_version = var.rotation
 }

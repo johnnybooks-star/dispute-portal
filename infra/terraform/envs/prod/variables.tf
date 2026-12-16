@@ -37,3 +37,21 @@ variable "credential_rotation" {
   type        = number
   default     = 1
 }
+
+variable "sign_in_authority" {
+  description = "The bank's identity provider issuer for this environment, for example https://login.bank.example/realms/disputes."
+  type        = string
+}
+
+variable "sign_in_client_id" {
+  description = "This portal's client id at the identity provider."
+  type        = string
+  default     = "dispute-portal-gateway"
+}
+
+variable "sign_in_client_secret" {
+  description = "The gateway's client secret at the identity provider. Set TF_VAR_sign_in_client_secret; it goes to Secrets Manager only."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+}

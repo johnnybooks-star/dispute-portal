@@ -25,8 +25,27 @@ spec:
   value: {{ join ";" .hosts | quote }}
 - name: ReverseProxy__Clusters__api__Destinations__primary__Address
   value: {{ printf "http://%s-api:8080/" (include "dispute-portal.fullname" .root) | quote }}
+{{- with .root.Values.signIn }}
+{{- if .authority }}
+# Sign-in through the gateway as a backend for frontend (src/Gateway/SignIn.cs, ADR-0025).
+- name: SignIn__Authority
+  value: {{ .authority | quote }}
+- name: SignIn__ClientId
+  value: {{ .clientId | quote }}
+- name: SignIn__ClientSecret
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "dispute-portal.secretName" $.root }}
+      key: {{ $.root.Values.secrets.keys.signInClientSecret }}
+{{- if .dataProtection.existingClaim }}
+# Session cookies are encrypted with keys every gateway pod must share.
+- name: DataProtection__KeyDirectory
+  value: /var/lib/dispute-portal/keys
+{{- end }}
+{{- end }}
+{{- end }}
 {{- if .root.Values.demo.enabled }}
-# Until sign-in exists, everyone is the fictional demo client. See src/Gateway/DemoIdentity.cs.
+# Without sign-in, everyone is the fictional demo client. See src/Gateway/DemoIdentity.cs.
 - name: DemoIdentity__CustomerId
   value: {{ .root.Values.demo.customerId | quote }}
 # The staff workbench's fictional personas.
