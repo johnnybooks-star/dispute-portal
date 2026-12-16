@@ -12,6 +12,7 @@ if (await HealthCheckCommand.TryRunAsync(args) is { } exitCode)
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults("gateway");
+builder.AddValkey();
 builder.AddSignIn();
 builder.AddSecurityHeaders();
 builder.AddTraceContextBoundary();

@@ -62,13 +62,8 @@ internal static class SignIn
             ? value
             : throw new InvalidOperationException($"{key} is required when sign-in is on.");
 
-        // Session cookies are encrypted with data protection keys. Several gateway instances must share them, or a
-        // session made on one is refused by the next; set a shared directory (a mounted volume) in that case.
-        var keys = builder.Services.AddDataProtection().SetApplicationName("dispute-portal-gateway");
-        if (configuration["DataProtection:KeyDirectory"] is { Length: > 0 } directory)
-        {
-            keys.PersistKeysToFileSystem(new DirectoryInfo(directory));
-        }
+        // Session cookies are encrypted with data protection keys, which every gateway must share, or a session made
+        // on one is refused by the next: they are kept in Valkey, or in a shared directory (see Valkey.AddValkey).
 
         builder.Services
             .AddAuthentication(options =>
