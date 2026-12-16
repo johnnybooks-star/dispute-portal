@@ -37,6 +37,9 @@ signed in as Thandiwe, a fictional client. Things to try:
    person: Lerato or Sipho (consultants) or Johan (a supervisor). Take the next case, ask the client a question, answer
    it as Thandiwe, then uphold it. A dispute over R5,000 waits for Johan to approve it, and Lerato can't approve her
    own. The rules are enforced by the API, not the screens.
+6. **Add a document** to one of your open disputes: a PDF, JPEG or PNG. A file renamed to look like one is turned
+   away, and staff see the document on the case. (The demo keeps documents in the container without a malware scan;
+   the full stack scans each one with ClamAV.)
 
 The container runs PostgreSQL, the API and the gateway together, each as its own user, for evaluation only. The data
 lives in the container; stop it with Ctrl+C. The command publishes the port on your machine only: the demo has no
@@ -46,9 +49,9 @@ sign-in, so anyone who can reach it acts as the demo client or picks a staff per
 |---|---|---|
 | ![Transactions with what can be disputed](docs/images/transactions.png) | ![A lodged dispute with its committed date](docs/images/dispute-lodged.png) | ![The timeline of a final decision](docs/images/final-decision.png) |
 
-| Staff work queue | A case being worked |
-|---|---|
-| ![The staff work queue](docs/images/staff-queue.png) | ![A case with the client's words, the history and the decision panel](docs/images/staff-case.png) |
+| A supporting document | Staff work queue | A case being worked |
+|---|---|---|
+| ![A document added to a dispute, with how many more can be added](docs/images/documents.png) | ![The staff work queue](docs/images/staff-queue.png) | ![A case with the client's words, the history and the decision panel](docs/images/staff-case.png) |
 
 ## What is built, and what is not yet
 
