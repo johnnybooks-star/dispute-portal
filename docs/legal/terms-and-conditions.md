@@ -17,7 +17,7 @@ You can dispute a payment that left one of your accounts, if:
 - it has been **posted** to your account. A pending transaction can be disputed once it posts;
 - it was a **card payment, EFT payment, debit order or ATM withdrawal**. Money you received, and transfers between
   your own accounts, cannot be disputed;
-- it is in **rand**. For other currencies, please call us;
+- it is in **rand**. For other currencies, please call us on 0860 000 000;
 - you dispute **no more than the transaction amount**; and
 - it falls **within the time limit** below.
 
@@ -38,7 +38,7 @@ includes the last day. The app shows you the last date before you start.
 
 **Debit orders.** The 60-day limit comes from the payment system's rules, which apply to every bank since 13 April 2026.
 A reversal is not automatic or guaranteed: we check the debit order against its mandate. After 60 days, a debit order
-can no longer be disputed through the payment system. Please call us, or ask the company that collected it for a
+can no longer be disputed through the payment system. Please call us on 0860 000 000, or ask the company that collected it for a
 refund.
 
 ## 3. Reasons and how long we take

@@ -63,6 +63,10 @@ public sealed class CustomerFlowTests(PostgresDatabase database) : IAsyncLifetim
         var created = await SubmitAsync(owner, "TXN-D001-0111", "IncorrectAmount", "I was charged R842.50 for a R482.50 shop.", 36_000);
         var id = created.Json.GetProperty("summary").GetProperty("id").GetString();
 
+        // Only part of the payment is disputed, and the client can see both amounts.
+        created.Json.GetProperty("summary").GetProperty("amountMinor").GetInt64().ShouldBe(36_000);
+        created.Json.GetProperty("summary").GetProperty("transactionAmountMinor").GetInt64().ShouldBe(84_250);
+
         var stranger = _api.ClientFor(OtherClient);
         (await stranger.GetAsync(new Uri($"/api/v1/disputes/{id}", UriKind.Relative), Token)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 

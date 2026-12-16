@@ -71,6 +71,13 @@ The first release: a client can view their transactions, dispute one, follow it 
 
 ### Changed
 
+- Final audit fixes: CI installs Semgrep and Checkov from hash-locked requirements and pins Terraform's hash; a
+  Semgrep rule keeps client text out of log templates; every "please call us" message gives a number, tappable in the
+  app, and the terms quote the same one (tested); the amount field accepts "299,50", "299.50", "R 1 299,50" and
+  "1,299.50" and shows amounts in one style; a partial dispute says "Disputing R 360,00 of R 842,50"; emoji and
+  scripts that join characters are accepted; timeline dates show the year when it isn't this year; the urgent option
+  explains itself; rows wrap on narrow phones.
+
 - Second round of audit fixes: a dropped connection shows a plain message with Try again instead of
   "Failed to fetch"; each screen change moves focus to the content and sets the page title; every action confirms
   what happened, and lodging confirms the reference; a missing reason or description is explained next to the field;

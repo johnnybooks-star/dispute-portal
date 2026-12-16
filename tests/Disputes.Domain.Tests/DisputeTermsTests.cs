@@ -76,6 +76,10 @@ public sealed class DisputeTermsTests
     }
 
     [Fact]
+    public void The_number_the_app_gives_for_calling_us_is_the_one_in_the_terms() =>
+        Terms.ShouldContain($"please call us on {Rules.ContactPhone}", Case.Insensitive);
+
+    [Fact]
     public void Every_reason_and_channel_has_client_wording()
     {
         // Adding a reason, status or channel without client wording fails here first, with a clear message. The app

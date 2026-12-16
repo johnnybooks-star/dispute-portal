@@ -69,3 +69,22 @@ public class Examples
         var secret = RandomNumberGenerator.GetBytes(32);
     }
 }
+
+internal static partial class LogExamples
+{
+    // ruleid: no-client-text-in-logs
+    [LoggerMessage(Level = LogLevel.Information, Message = "Dispute lodged: {Description}")]
+    public static partial void LodgedWithText(ILogger logger, string description);
+
+    // ruleid: no-client-text-in-logs
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Refund of {AmountMinor} for {Merchant} failed")]
+    public static partial void RefundFailed(ILogger logger, long amountMinor, string merchant);
+
+    // ok: no-client-text-in-logs
+    [LoggerMessage(Level = LogLevel.Information, Message = "Dispute {Reference} lodged ({DisputeId})")]
+    public static partial void Lodged(ILogger logger, string reference, Guid disputeId);
+
+    // ok: no-client-text-in-logs
+    public static string Shown(string merchant) => $"Payment to {merchant}";
+}
+

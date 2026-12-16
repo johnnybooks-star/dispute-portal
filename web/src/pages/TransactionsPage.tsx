@@ -1,5 +1,5 @@
 import { api, type Transaction } from '../api.ts'
-import { LoadFailed, Loading } from '../components/Common.tsx'
+import { LoadFailed, Loading, WithPhoneLinks } from '../components/Common.tsx'
 import styles from '../components/ui.module.css'
 import { day, money } from '../format.ts'
 import { href } from '../router.ts'
@@ -69,7 +69,9 @@ function TransactionRow({ transaction: t }: { transaction: Transaction }) {
           </a>
         </div>
       ) : (
-        t.direction === 'Debit' && t.blockers[0] && <p className={styles.muted}>{t.blockers[0].message}</p>
+        t.direction === 'Debit' && t.blockers[0] && <p className={styles.muted}>
+          <WithPhoneLinks text={t.blockers[0].message} />
+        </p>
       )}
     </div>
   )

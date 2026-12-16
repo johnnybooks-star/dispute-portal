@@ -2,7 +2,7 @@ import { type FormEvent, useState } from 'react'
 import { ApiError, api, type Dispute, type Versioned } from '../api.ts'
 import { LoadFailed, Loading, Notice, Problems, StatusChip, UrgentChip } from '../components/Common.tsx'
 import styles from '../components/ui.module.css'
-import { beingWorkedOn, day, longDay, moment, money } from '../format.ts'
+import { beingWorkedOn, day, disputedAmount, longDay, moment } from '../format.ts'
 import { href, takeNotice } from '../router.ts'
 import { useLoad } from '../useLoad.ts'
 
@@ -57,7 +57,7 @@ export function DisputePage({ id }: { id: string }) {
           <h2 id="dispute-title" className={styles.sectionTitle}>
             {summary.merchant}
           </h2>
-          <span className={styles.amount}>{money(summary.amountMinor)}</span>
+          <span className={styles.amount}>{disputedAmount(summary.amountMinor, summary.transactionAmountMinor)}</span>
         </div>
         <p className={styles.muted}>
           {summary.reference} · {summary.reasonLabel} · Transaction on {day(summary.transactionDate)}
@@ -113,13 +113,19 @@ export function DisputePage({ id }: { id: string }) {
       {(actions.canWithdraw || actions.canDeclareHardship || actions.canRemoveHardship) && (
         <section className={`${styles.card} ${styles.stack}`} aria-label="Other options">
           {actions.canDeclareHardship && (
+            <p className={styles.muted} style={{ margin: 0 }}>
+              If you can't cover essentials, like food, rent or transport, without this money, tell us and we'll deal with
+              your dispute first. We only record that you told us, not your circumstances.
+            </p>
+          )}
+          {actions.canDeclareHardship && (
             <button type="button" className={styles.secondary} disabled={busy} onClick={() => act((tag) => api.hardship(id, tag, true), "We've marked your dispute as urgent, so we'll deal with it first.")}>
               I can't cover essentials without this money
             </button>
           )}
           {actions.canRemoveHardship && (
             <button type="button" className={styles.secondary} disabled={busy} onClick={() => act((tag) => api.hardship(id, tag, false), 'Your dispute is no longer marked as urgent.')}>
-              Remove the urgent flag
+              I no longer need this marked urgent
             </button>
           )}
           {actions.canWithdraw && <Withdraw busy={busy} onConfirm={() => act((tag) => api.withdraw(id, tag), 'Your dispute was withdrawn.')} />}

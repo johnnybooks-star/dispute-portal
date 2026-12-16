@@ -111,7 +111,8 @@ internal sealed record DisputeSummaryResponse(
     bool Urgent,
     DateTimeOffset ResolutionDueAt,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? ClosedAt)
+    DateTimeOffset? ClosedAt,
+    long TransactionAmountMinor)
 {
     /// <summary>
     /// The status code a client sees. Waiting for a supervisor's approval is an internal step, so it is reported as
@@ -136,7 +137,8 @@ internal sealed record DisputeSummaryResponse(
         d.Priority == DisputePriority.High,
         d.SlaDueAt,
         d.CreatedAt,
-        d.ClosedAt);
+        d.ClosedAt,
+        d.Transaction.Amount.Minor);
 }
 
 /// <summary>One step on the client's timeline, worded for them.</summary>

@@ -52,7 +52,15 @@ test('rules the client breaks are explained before anything is sent', async ({ p
 
   // More than the transaction amount is refused in the form itself.
   await page.getByLabel("Amount you're disputing (R)").fill('5000')
-  await expect(page.getByText('Please enter an amount from R0.01 to', { exact: false })).toBeVisible()
+  await expect(page.getByText('Please enter an amount from R', { exact: false })).toBeVisible()
+
+  // The amount can be typed the ways people write it; each is read correctly, never guessed.
+  for (const typed of ['R 842,50', '842.50', '1,234.56', '1 234,56']) {
+    await page.getByLabel("Amount you're disputing (R)").fill(typed)
+    const tooMuch = typed.startsWith('1')
+    await expect(page.getByText('Please enter an amount from R', { exact: false })).toHaveCount(tooMuch ? 1 : 0)
+  }
+  await page.getByLabel("Amount you're disputing (R)").fill('5000')
   await page.getByRole('button', { name: 'Lodge dispute' }).click()
   await expect(page.getByRole('heading', { name: 'Dispute a transaction' })).toBeVisible()
   await expect(page.getByLabel("Amount you're disputing (R)")).toBeFocused()

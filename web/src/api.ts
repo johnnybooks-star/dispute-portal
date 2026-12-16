@@ -46,6 +46,8 @@ export interface DisputeSummary {
   resolutionDueAt: string
   createdAt: string
   closedAt: string | null
+  /** The whole payment; more than amountMinor when only part of it is disputed. */
+  transactionAmountMinor: number
 }
 
 export interface ClientActions {

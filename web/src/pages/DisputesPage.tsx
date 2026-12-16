@@ -1,7 +1,7 @@
 import { api } from '../api.ts'
 import { LoadFailed, Loading, StatusChip, UrgentChip } from '../components/Common.tsx'
 import styles from '../components/ui.module.css'
-import { beingWorkedOn, day, longDay, money } from '../format.ts'
+import { beingWorkedOn, day, disputedAmount, longDay } from '../format.ts'
 import { href } from '../router.ts'
 import { useLoad } from '../useLoad.ts'
 
@@ -42,7 +42,7 @@ export function DisputesPage({ view }: { view: 'active' | 'history' }) {
               <a href={href.dispute(d.id)} className={styles.stack} style={{ color: 'inherit', textDecoration: 'none' }}>
                 <div className={styles.row}>
                   <strong>{d.merchant}</strong>
-                  <span className={styles.amount}>{money(d.amountMinor)}</span>
+                  <span className={styles.amount}>{disputedAmount(d.amountMinor, d.transactionAmountMinor)}</span>
                 </div>
                 <div className={styles.muted}>
                   {d.reference} · {d.reasonLabel}

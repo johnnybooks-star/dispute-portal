@@ -92,6 +92,16 @@ public sealed class DisputeTests
             Guid.CreateVersion7(), "DSP-2026-000124", CustomerId, CardPurchase(), DisputeReason.DuplicateCharge,
             description, Money.Zar(25_000), Policy, Now)).Violations[0].Code.ShouldBe("TextHasControlCharacters");
 
+    [Theory]
+    [InlineData("They charged me twice 🤦‍♂️")]
+    [InlineData("Family trip cancelled 👨‍👩‍👧")]
+    [InlineData("می‌خواهم refund")]
+    public void Emoji_and_scripts_that_join_characters_are_accepted(string description) =>
+        // Emoji pasted from a phone keyboard join their parts with U+200D, and some scripts need U+200C. Refusing them
+        // would tell a client to remove "hidden characters" they can't see or find.
+        Dispute.Submit(Guid.CreateVersion7(), "DSP-2026-000124", CustomerId, CardPurchase(), DisputeReason.DuplicateCharge,
+            description, Money.Zar(25_000), Policy, Now).Description.ShouldBe(description);
+
     [Fact]
     public void Half_of_a_surrogate_pair_is_rejected()
     {

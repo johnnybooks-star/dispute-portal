@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { ApiError, api, type ReasonSuggestion, type SubmitRequest, type Transaction } from '../api.ts'
 import { Alert, LoadFailed, Loading, Problems } from '../components/Common.tsx'
 import styles from '../components/ui.module.css'
-import { centsFrom, day, longDay, money } from '../format.ts'
+import { amountText, centsFrom, day, longDay, money } from '../format.ts'
 import { href, navigateWithNotice } from '../router.ts'
 import { useLoad } from '../useLoad.ts'
 
@@ -29,7 +29,7 @@ export function DisputeFormPage({ transactionId }: { transactionId: string }) {
   }
 
   if (!t.canDispute) {
-    return <Problems message="This transaction can't be disputed online." violations={t.blockers} />
+    return <Problems title="Why you can't dispute this online" message="This transaction can't be disputed online." violations={t.blockers} />
   }
 
   return <DisputeForm transaction={t} />
@@ -38,7 +38,7 @@ export function DisputeFormPage({ transactionId }: { transactionId: string }) {
 function DisputeForm({ transaction: t }: { transaction: Transaction }) {
   const [reason, setReason] = useState('')
   const [description, setDescription] = useState('')
-  const [amount, setAmount] = useState((t.amountMinor / 100).toFixed(2))
+  const [amount, setAmount] = useState(amountText(t.amountMinor))
   const [hardship, setHardship] = useState(false)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<ApiError | null>(null)
@@ -221,7 +221,9 @@ function DisputeForm({ transaction: t }: { transaction: Transaction }) {
           aria-describedby="amount-hint"
         />
         <span id="amount-hint" className={styles.muted}>
-          {amountInvalid ? `Please enter an amount from R0.01 to ${money(t.amountMinor)}.` : 'Change this if only part of the payment is wrong.'}
+          {amountInvalid
+            ? `Please enter an amount from ${money(1)} to ${money(t.amountMinor)}, for example 299,50.`
+            : 'Change this if only part of the payment is wrong. You can type it as 299,50 or 299.50.'}
         </span>
       </div>
 
