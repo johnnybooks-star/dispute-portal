@@ -19,7 +19,7 @@ namespace DisputePortal.Disputes.Infrastructure.Tests.Evidence;
 public sealed class SeaweedFsServer : IAsyncLifetime
 {
     // Keep in step with docker-compose.yml.
-    private const string Image = "chrislusf/seaweedfs:4.58@sha256:f26673b1fc7f6b3e2de6de0a926e4e0bbc5d4ed7838bfaa2f4dc5d4ac3fdd4a1";
+    private const string Image = "chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168";
 
     public const string Bucket = "dispute-portal-evidence";
 

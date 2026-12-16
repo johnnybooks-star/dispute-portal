@@ -113,7 +113,7 @@ services:
   # can't delete a locked document. The entry point fixes /data's owner and drops to its own user, so it keeps only
   # the three capabilities that needs.
   seaweedfs:
-    image: chrislusf/seaweedfs:4.58@sha256:f26673b1fc7f6b3e2de6de0a926e4e0bbc5d4ed7838bfaa2f4dc5d4ac3fdd4a1
+    image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
     command: ["server", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-volume.max=8", "-master.volumeSizeLimitMB=256"]
     configs:
       - source: seaweedfs-identities
@@ -138,7 +138,7 @@ services:
 
   # Creates the evidence bucket with Object Lock, once; on later starts it finds it there and does nothing.
   evidence-bucket:
-    image: chrislusf/seaweedfs:4.58@sha256:f26673b1fc7f6b3e2de6de0a926e4e0bbc5d4ed7838bfaa2f4dc5d4ac3fdd4a1
+    image: chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168
     <<: *hardened
     user: "65534:65534"
     environment:
