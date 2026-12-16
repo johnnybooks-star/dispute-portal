@@ -53,6 +53,11 @@ output "helm_values" {
         }
       }
     }
+    signIn = {
+      authority      = var.sign_in.authority
+      clientId       = var.sign_in.client_id
+      dataProtection = { existingClaim = var.gateway_keys_claim }
+    }
     networkPolicy = {
       gatewayFrom   = [{ ipBlock = { cidr = module.network.public_cidr } }]
       databasePeers = [{ ipBlock = { cidr = module.network.data_cidr } }]

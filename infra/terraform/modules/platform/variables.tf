@@ -98,3 +98,29 @@ variable "credential_rotation" {
   type        = number
   default     = 1
 }
+
+variable "sign_in" {
+  description = "The bank's identity provider for staff and client sign-in: its issuer (https) and this portal's client id. See ADR-0025."
+  type = object({
+    authority = string
+    client_id = string
+  })
+
+  validation {
+    condition     = startswith(var.sign_in.authority, "https://") && length(var.sign_in.client_id) > 0
+    error_message = "sign_in.authority is the identity provider's https issuer, and sign_in.client_id is required."
+  }
+}
+
+variable "sign_in_client_secret" {
+  description = "The gateway's client secret at the identity provider, written to Secrets Manager only (set TF_VAR_sign_in_client_secret)."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "gateway_keys_claim" {
+  description = "A ReadWriteMany PersistentVolumeClaim (EFS) in the cluster where gateway pods share the keys for session cookies."
+  type        = string
+  default     = "dispute-portal-gateway-keys"
+}

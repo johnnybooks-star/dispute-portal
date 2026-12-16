@@ -97,10 +97,17 @@ variables {
   node_max                = 6
   database_instance_class = "db.m8g.large"
   kafka_instance_type     = "kafka.m7g.large"
+  sign_in                 = { authority = "https://login.example.co.za/realms/disputes", client_id = "dispute-portal-gateway" }
+  sign_in_client_secret   = "test-only-client-secret-value"
 }
 
 run "the_chart_values_match_what_was_built" {
   command = apply
+
+  assert {
+    condition     = yamldecode(output.helm_values).signIn.authority == "https://login.example.co.za/realms/disputes" && yamldecode(output.helm_values).signIn.clientId == "dispute-portal-gateway" && yamldecode(output.helm_values).signIn.dataProtection.existingClaim == "dispute-portal-gateway-keys"
+    error_message = "The chart must be given the identity provider and the shared key store for sessions."
+  }
 
   assert {
     condition     = yamldecode(output.helm_values).image.registry == "111111111111.dkr.ecr.af-south-1.amazonaws.com/dispute-portal-test"

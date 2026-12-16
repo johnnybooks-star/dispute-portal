@@ -48,4 +48,7 @@ module "platform" {
   kafka_instance_type     = "kafka.m7g.large"
   kafka_require_acls      = var.kafka_require_acls
   credential_rotation     = var.credential_rotation
+
+  sign_in               = { authority = var.sign_in_authority, client_id = var.sign_in_client_id }
+  sign_in_client_secret = var.sign_in_client_secret
 }

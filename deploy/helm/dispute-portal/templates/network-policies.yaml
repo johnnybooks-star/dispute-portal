@@ -70,6 +70,15 @@ spec:
               {{- include "dispute-portal.selectorLabels" (dict "root" . "component" "api") | nindent 14 }}
       ports:
         - { port: 8080, protocol: TCP }
+    {{- if .Values.signIn.authority }}
+    # Sign-in: the identity provider's metadata, signing keys and token endpoint, over HTTPS only.
+    - ports:
+        - { port: 443, protocol: TCP }
+      {{- with .Values.networkPolicy.identityProviderPeers }}
+      to:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
