@@ -1,3 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Versioned contracts shared between services: protobuf definitions and integration event schemas. -->
+
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Core.Api" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Both sides are generated here, so the simulator and the adapter can never compile against different versions. -->
+    <Protobuf Include="Protos\CoreBanking\V1\core_banking.proto" GrpcServices="Both" ProtoRoot="Protos" />
+  </ItemGroup>
 </Project>

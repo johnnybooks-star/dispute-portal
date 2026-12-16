@@ -1,0 +1,83 @@
+// Core banking as the Dispute Portal needs it: who a client is, and their transactions. Read only.
+//
+// Versioned by package: a breaking change goes into v2, served alongside v1 until no caller uses v1. Within v1, fields
+// are only ever added, never renumbered or reused, so an older caller keeps working.
+//
+// Money is in minor units (cents) with its ISO 4217 currency, never a floating point number. Card numbers never cross
+// this boundary: only the last four digits.
+
+syntax = "proto3";
+
+package disputeportal.corebanking.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "DisputePortal.Contracts.CoreBanking.V1";
+
+service CoreBanking {
+  // The client, or NOT_FOUND if core banking doesn't know them.
+  rpc GetCustomer(GetCustomerRequest) returns (Customer);
+
+  // The client's recent transactions across all their accounts, newest first.
+  rpc ListTransactions(ListTransactionsRequest) returns (ListTransactionsResponse);
+
+  // One of the client's transactions, or NOT_FOUND if it isn't theirs or doesn't exist.
+  rpc GetTransaction(GetTransactionRequest) returns (Transaction);
+}
+
+message GetCustomerRequest {
+  string customer_id = 1;
+}
+
+message Customer {
+  string customer_id = 1;
+  string first_name = 2;
+}
+
+message ListTransactionsRequest {
+  string customer_id = 1;
+}
+
+message ListTransactionsResponse {
+  repeated Transaction transactions = 1;
+}
+
+message GetTransactionRequest {
+  string customer_id = 1;
+  string transaction_id = 2;
+}
+
+message Transaction {
+  string transaction_id = 1;
+  string account_id = 2;
+  int64 amount_minor = 3;
+  string currency = 4;
+  TransactionDirection direction = 5;
+  TransactionChannel channel = 6;
+  TransactionStatus status = 7;
+  google.protobuf.Timestamp occurred_at = 8;
+  string merchant_name = 9;
+  // Empty when the transaction wasn't made with a card.
+  string card_last4 = 10;
+}
+
+enum TransactionDirection {
+  TRANSACTION_DIRECTION_UNSPECIFIED = 0;
+  TRANSACTION_DIRECTION_DEBIT = 1;
+  TRANSACTION_DIRECTION_CREDIT = 2;
+}
+
+enum TransactionChannel {
+  TRANSACTION_CHANNEL_UNSPECIFIED = 0;
+  TRANSACTION_CHANNEL_CARD = 1;
+  TRANSACTION_CHANNEL_EFT = 2;
+  TRANSACTION_CHANNEL_DEBIT_ORDER = 3;
+  TRANSACTION_CHANNEL_ATM = 4;
+  TRANSACTION_CHANNEL_INTERNAL_TRANSFER = 5;
+}
+
+enum TransactionStatus {
+  TRANSACTION_STATUS_UNSPECIFIED = 0;
+  TRANSACTION_STATUS_PENDING = 1;
+  TRANSACTION_STATUS_POSTED = 2;
+}

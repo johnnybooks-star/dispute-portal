@@ -1,7 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-  <!-- Simulates core banking and the card scheme with fictional data, including configurable faults for resilience testing. -->
+  <!--
+    Simulates core banking over gRPC with fictional data, with faults that can be switched on for resilience testing.
+    It serves the same fictional ledger the single-container demo uses in-process (SimulatedCoreBanking).
+  -->
+  <ItemGroup>
+    <PackageReference Include="Grpc.AspNetCore.Server" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\BuildingBlocks\BuildingBlocks.csproj" />
     <ProjectReference Include="..\Contracts\Contracts.csproj" />
+    <ProjectReference Include="..\Disputes\Disputes.Infrastructure\Disputes.Infrastructure.csproj" />
   </ItemGroup>
 </Project>
