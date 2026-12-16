@@ -42,7 +42,7 @@ resource "aws_wafv2_web_acl" "this" {
       none {}
     }
 
-    # Every route but the document upload, which has its own instance below.
+    # Every request but a document upload (POST to the upload path), which has its own instance below.
     statement {
       managed_rule_group_statement {
         vendor_name = "AWS"
@@ -51,14 +51,31 @@ resource "aws_wafv2_web_acl" "this" {
         scope_down_statement {
           not_statement {
             statement {
-              regex_match_statement {
-                regex_string = local.upload_path
-                field_to_match {
-                  uri_path {}
+              and_statement {
+                statement {
+                  regex_match_statement {
+                    regex_string = local.upload_path
+                    field_to_match {
+                      uri_path {}
+                    }
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                  }
                 }
-                text_transformation {
-                  priority = 0
-                  type     = "NONE"
+                statement {
+                  byte_match_statement {
+                    search_string         = "POST"
+                    positional_constraint = "EXACTLY"
+                    field_to_match {
+                      method {}
+                    }
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                  }
                 }
               }
             }
@@ -74,10 +91,10 @@ resource "aws_wafv2_web_acl" "this" {
     }
   }
 
-  # The document upload (ADR-0030): the same rules, except that the ones reading the body only count. A PDF or a
-  # photo is binary, often bigger than the 8 KB the size rule allows, and trips the cross-site scripting and file
-  # inclusion patterns by chance. The headers, path and query are still checked; the file itself is checked by the
-  # API (its real type, active content in a PDF, a malware scan, 5 MB at most).
+  # A document upload (ADR-0030), POST to the upload path only: the same rules, except that the ones reading the body
+  # only count. A PDF or a photo is binary, often bigger than the 8 KB the size rule allows, and trips the cross-site
+  # scripting and file inclusion patterns by chance. The headers, path and query are still checked; the file itself is
+  # checked by the API (its real type, active content in a PDF, a malware scan, 5 MB at most).
   rule {
     name     = "AWSManagedRulesCommonRuleSetForUploads"
     priority = 21
@@ -102,14 +119,31 @@ resource "aws_wafv2_web_acl" "this" {
         }
 
         scope_down_statement {
-          regex_match_statement {
-            regex_string = local.upload_path
-            field_to_match {
-              uri_path {}
+          and_statement {
+            statement {
+              regex_match_statement {
+                regex_string = local.upload_path
+                field_to_match {
+                  uri_path {}
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+              }
             }
-            text_transformation {
-              priority = 0
-              type     = "NONE"
+            statement {
+              byte_match_statement {
+                search_string         = "POST"
+                positional_constraint = "EXACTLY"
+                field_to_match {
+                  method {}
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+              }
             }
           }
         }
@@ -159,14 +193,95 @@ resource "aws_wafv2_web_acl" "this" {
         vendor_name = "AWS"
         name        = "AWSManagedRulesSQLiRuleSet"
 
-        # A document's bytes are never read as SQL, and binary content matches these patterns by chance.
+        # Every request but a document upload, which has its own instance below.
         scope_down_statement {
           not_statement {
+            statement {
+              and_statement {
+                statement {
+                  regex_match_statement {
+                    regex_string = local.upload_path
+                    field_to_match {
+                      uri_path {}
+                    }
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                  }
+                }
+                statement {
+                  byte_match_statement {
+                    search_string         = "POST"
+                    positional_constraint = "EXACTLY"
+                    field_to_match {
+                      method {}
+                    }
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "AWSManagedRulesSQLiRuleSet"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # A document upload: the SQL injection rules for the query, cookies and path still block; only those reading the
+  # body count, because a document's bytes are never read as SQL and binary content matches them by chance.
+  rule {
+    name     = "AWSManagedRulesSQLiRuleSetForUploads"
+    priority = 36
+
+    override_action {
+      none {}
+    }
+
+    statement {
+      managed_rule_group_statement {
+        vendor_name = "AWS"
+        name        = "AWSManagedRulesSQLiRuleSet"
+
+        dynamic "rule_action_override" {
+          for_each = local.sqli_body_rules
+          content {
+            name = rule_action_override.value
+            action_to_use {
+              count {}
+            }
+          }
+        }
+
+        scope_down_statement {
+          and_statement {
             statement {
               regex_match_statement {
                 regex_string = local.upload_path
                 field_to_match {
                   uri_path {}
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+              }
+            }
+            statement {
+              byte_match_statement {
+                search_string         = "POST"
+                positional_constraint = "EXACTLY"
+                field_to_match {
+                  method {}
                 }
                 text_transformation {
                   priority = 0
@@ -181,7 +296,7 @@ resource "aws_wafv2_web_acl" "this" {
 
     visibility_config {
       cloudwatch_metrics_enabled = true
-      metric_name                = "AWSManagedRulesSQLiRuleSet"
+      metric_name                = "AWSManagedRulesSQLiRuleSetForUploads"
       sampled_requests_enabled   = true
     }
   }
@@ -249,7 +364,7 @@ resource "aws_wafv2_web_acl_logging_configuration" "this" {
 }
 
 locals {
-  # The one route that carries a file: adding a document to a dispute.
+  # The one route that carries a file: adding a document to a dispute (POST only, matched with the method).
   upload_path = "^/api/v1/disputes/[0-9a-fA-F-]{36}/evidence$"
 
   # The common rule set's rules that read the request body.
@@ -259,5 +374,11 @@ locals {
     "GenericLFI_BODY",
     "GenericRFI_BODY",
     "EC2MetaDataSSRF_BODY",
+  ]
+
+  # The SQL injection rule set's rules that read the request body.
+  sqli_body_rules = [
+    "SQLi_BODY",
+    "SQLiExtendedPatterns_BODY",
   ]
 }
