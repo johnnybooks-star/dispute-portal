@@ -53,10 +53,10 @@ trap cleanup EXIT
 step() { echo; echo "==> $*"; }
 
 # The platform's controllers, as the cluster would run them. Each chart is checked against its pinned hash.
-external_secrets_chart=https://github.com/external-secrets/external-secrets/releases/download/helm-chart-2.15.0/external-secrets-2.15.0.tgz
-external_secrets_sha256=ed94d41cc67e392ea45e370345eb491b0fdc21387f1aaaefcf8e2e6c85089e1d
-argo_rollouts_chart=https://github.com/argoproj/argo-helm/releases/download/argo-rollouts-2.44.1/argo-rollouts-2.44.1.tgz
-argo_rollouts_sha256=2bb1ec95c88266adf1ca9b532fcfbd5eddacf029cdf78c5c504f38a6741920ae
+operator_chart=https://github.com/external-secrets/external-secrets/releases/download/helm-chart-2.15.0/external-secrets-2.15.0.tgz
+operator_chart_hash=ed94d41cc67e392ea45e370345eb491b0fdc21387f1aaaefcf8e2e6c85089e1d
+rollouts_chart=https://github.com/argoproj/argo-helm/releases/download/argo-rollouts-2.44.1/argo-rollouts-2.44.1.tgz
+rollouts_chart_hash=2bb1ec95c88266adf1ca9b532fcfbd5eddacf029cdf78c5c504f38a6741920ae
 fetch_chart() {
   curl --fail --silent --show-error --location --output "$work/$1.tgz" "$2"
   echo "$3  $work/$1.tgz" | sha256sum --check --quiet
@@ -102,8 +102,8 @@ for component in api gateway worker notifications bank-simulator; do
 done
 
 step "The External Secrets Operator and Argo Rollouts"
-fetch_chart external-secrets "$external_secrets_chart" "$external_secrets_sha256"
-fetch_chart argo-rollouts "$argo_rollouts_chart" "$argo_rollouts_sha256"
+fetch_chart external-secrets "$operator_chart" "$operator_chart_hash"
+fetch_chart argo-rollouts "$rollouts_chart" "$rollouts_chart_hash"
 # No admission webhook here: it needs certificates of its own, and the CRDs' schemas still check every object.
 helm upgrade --install external-secrets "$work/external-secrets.tgz" --namespace external-secrets --create-namespace \
   --set installCRDs=true --set webhook.create=false --set certController.create=false --wait --timeout 5m
