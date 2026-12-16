@@ -50,9 +50,25 @@ internal sealed class S3EvidenceStore(IAmazonS3 s3, EvidenceOptions options, Tim
         try
         {
             using var response = await CallAsync(() => s3.GetObjectAsync(options.Bucket, file.ObjectKey, cancellationToken));
-            using var copy = new MemoryStream(checked((int)file.SizeBytes));
-            await response.ResponseStream.CopyToAsync(copy, cancellationToken);
-            return copy.ToArray();
+
+            // Never more than the document was: one byte past its recorded size already means it isn't the same file,
+            // so whatever is in the bucket can't make the service read an unbounded amount.
+            var content = new byte[checked((int)file.SizeBytes)];
+            var total = 0;
+            int read;
+            while (total < content.Length
+                && (read = await response.ResponseStream.ReadAsync(content.AsMemory(total), cancellationToken)) > 0)
+            {
+                total += read;
+            }
+
+            var more = new byte[1];
+            if (total != content.Length || await response.ResponseStream.ReadAsync(more, cancellationToken) > 0)
+            {
+                throw new EvidenceIntegrityException($"Document {file.Id} in the bucket is not the size recorded for it.");
+            }
+
+            return content;
         }
         catch (EvidenceStoreUnavailableException e) when (e.InnerException is AmazonS3Exception { StatusCode: HttpStatusCode.NotFound })
         {
@@ -60,10 +76,6 @@ internal sealed class S3EvidenceStore(IAmazonS3 s3, EvidenceOptions options, Tim
         }
     }
 
-    /// <summary>
-    /// Whether the bucket has Object Lock enabled. Checked once at start-up, so a bucket made without it is found
-    /// before any document is trusted to it.
-    /// </summary>
     /// <summary>
     /// Whether the bucket has Object Lock. S3 answers a bucket without it with a 404 rather than an empty setting, so
     /// that answer means "not locked", never "unreachable". A refused permission is a misconfiguration that waiting
