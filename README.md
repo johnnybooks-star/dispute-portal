@@ -9,6 +9,8 @@ It is designed around what South African bank clients complain about most when t
 timeline, cases closed in silence, being passed between channels, and losing access to money
 ([the evidence](docs/customer-research.md)). Each of those is a rule the system enforces and a test proves.
 
+Short on time? [Review it in 10 minutes](docs/reviewing-in-10-minutes.md): run it, try it, and the five things worth reading.
+
 ## Try it in one minute
 
 There are three free ways, fastest first. All three start the same demo, with fictional data.
