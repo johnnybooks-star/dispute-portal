@@ -25,7 +25,7 @@ portal starts there. To build it yourself instead: `docker build -t dispute-port
 |---|---|
 | `README.md` | The architecture, and a control table where every claim links to its code and the test that proves it |
 | `src/Disputes/Disputes.Domain/Dispute.cs` and `DisputePolicy.cs` | The business rules, plain C# with no database, written test first |
-| `docs/adr/` (31 short decision records) | Why each choice was made, and what was rejected |
+| `docs/adr/` (23 short decision records) | Why each choice was made, and what was rejected |
 | `docs/threat-model.md` | The attacks considered, the controls, and the risks accepted on purpose |
 | `.github/workflows/` | CI: build, tests, CodeQL, Semgrep, secret scan, container stack, a real Kubernetes cluster, signed images |
 
