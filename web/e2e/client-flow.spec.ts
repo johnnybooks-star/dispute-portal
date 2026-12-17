@@ -248,6 +248,11 @@ test('a client adds a receipt to their dispute and can download exactly what the
   await page.getByRole('button', { name: 'Add document' }).click()
 
   await expect(page.getByText("We've added till slip.png to your dispute.")).toBeVisible()
+  // Adding a document does not hide the confirmation that the dispute was lodged, and the page keeps saying what the
+  // bank now holds, so the client can see that everything they did has reached us.
+  await expect(page.getByText("Thank you, we've received your dispute. Your reference is DSP-", { exact: false })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'What we have from you' })).toBeVisible()
+  await expect(page.getByText('1 supporting document sent with it')).toBeVisible()
   const link = page.getByRole('link', { name: 'till slip.png' })
   await expect(link).toBeVisible()
   await expect(page.getByText('You can add 4 more.', { exact: false })).toBeVisible()

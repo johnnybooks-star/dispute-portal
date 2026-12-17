@@ -12,8 +12,12 @@ export function DisputePage({ id }: { id: string }) {
   const [problem, setProblem] = useState<ApiError | null>(null)
   const [busy, setBusy] = useState(false)
 
-  // What just worked, said back to the client: the lodging that brought them here, or the action they just took.
-  const [notice, setNotice] = useState<string | null>(takeNotice)
+  // What just worked, said back to the client: the lodging that brought them here, then each action they take. They
+  // stack instead of replacing each other, so adding a document never hides the confirmation that the dispute was lodged.
+  const [notices, setNotices] = useState<string[]>(() => {
+    const carried = takeNotice()
+    return carried ? [carried] : []
+  })
 
   // What the client is typing for an answer or an appeal. Kept here, not in the form, because the form disappears
   // while the page reloads after a stale-version refusal, and a long appeal must not be lost with it.
@@ -34,11 +38,10 @@ export function DisputePage({ id }: { id: string }) {
   async function act(change: (etag: string) => Promise<Versioned<Dispute>>, done: string, sent?: string) {
     setBusy(true)
     setProblem(null)
-    setNotice(null)
     try {
       set(await change(etag))
       if (sent) setDrafts((d) => ({ ...d, [sent]: '' }))
-      setNotice(done)
+      setNotices((all) => [...all.slice(-3), done])
     } catch (error) {
       const failure = error instanceof ApiError ? error : new ApiError(0, {})
       setProblem(failure)
@@ -67,6 +70,13 @@ export function DisputePage({ id }: { id: string }) {
         </p>
       </header>
 
+      {notices.map((text, index) => (
+        <Notice key={`${index}-${text}`}>{text}</Notice>
+      ))}
+      {problem && <Problems message={problem.message} violations={problem.violations} />}
+
+      {beingWorkedOn(summary.status) && <WhatWeHave dispute={dispute} />}
+
       {beingWorkedOn(summary.status) && (
         <div className={styles.promise}>
           We'll resolve this by <strong>{longDay(summary.resolutionDueAt)}</strong>. If that changes, we'll tell you why.
@@ -86,9 +96,6 @@ export function DisputePage({ id }: { id: string }) {
       {summary.status === 'Upheld' && (
         <p className={styles.promise}>This was resolved in your favour. We'll let you know when the money is back in your account.</p>
       )}
-
-      {notice && <Notice>{notice}</Notice>}
-      {problem && <Problems message={problem.message} violations={problem.violations} />}
 
       {actions.canAnswer && (
         <TextAction
@@ -194,6 +201,46 @@ export function DisputePage({ id }: { id: string }) {
 }
 
 /**
+ * A plain list of what the bank holds from the client so far, with a tick for each thing that has reached us, and
+ * what happens next. It stays on the page for as long as the dispute is being worked on, so the client can always see
+ * that their dispute and everything they sent is with us, long after the confirmation message has gone.
+ */
+function WhatWeHave({ dispute }: { dispute: Dispute }) {
+  const { summary, documents } = dispute
+  const sent = documents.length
+  return (
+    <section className={`${styles.card} ${styles.stack}`} aria-labelledby="what-we-have-title">
+      <h3 id="what-we-have-title" className={styles.sectionTitle}>
+        What we have from you
+      </h3>
+      <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 'var(--space-2)' }}>
+        <li>
+          <span aria-hidden="true">✓ </span>Your dispute, lodged on {longDay(summary.createdAt)} (reference {summary.reference})
+        </li>
+        <li>
+          {sent > 0 ? (
+            <>
+              <span aria-hidden="true">✓ </span>
+              {sent === 1 ? '1 supporting document' : `${sent} supporting documents`} sent with it
+            </>
+          ) : (
+            <>No supporting documents yet. You can add some below.</>
+          )}
+        </li>
+        {summary.urgent && (
+          <li>
+            <span aria-hidden="true">✓ </span>Marked as urgent, so a consultant deals with it first
+          </li>
+        )}
+      </ul>
+      <p className={styles.muted} style={{ margin: 0 }}>
+        Next: a consultant checks your case. We'll update you here and by SMS, and tell you if anything is needed from you.
+      </p>
+    </section>
+  )
+}
+
+/**
  * The client's supporting documents: what they've added, each a download, and a way to add another while they can.
  * The type and size are checked here first, so a wrong file is explained at once; the API checks again, and only the
  * API's checks count.
@@ -238,7 +285,7 @@ function Documents(props: { disputeId: string; dispute: Dispute; busy: boolean; 
                 {d.fileName}
               </a>{' '}
               <span className={styles.muted}>
-                {fileSize(d.sizeBytes)} · added {day(d.addedAt)}
+                {fileSize(d.sizeBytes)} · received {day(d.addedAt)}
               </span>
             </li>
           ))}
