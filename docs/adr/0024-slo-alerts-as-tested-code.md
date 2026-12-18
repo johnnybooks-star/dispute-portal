@@ -21,7 +21,7 @@ threshold, gives an alert that can never fire, and nobody notices until an incid
 3. **One copy.** The rules and the dashboard live in the Helm chart's `files/`; the compose stack mounts the same
    files into the Grafana LGTM container, so what is tested locally is what a cluster runs.
 4. **Tested like code.** promtool unit tests prove each alert fires when it should and stays quiet when it
-   shouldn't (inside the budget, a two-minute blip). Every dashboard query is parsed by promtool. The request-duration
+   should not (inside the budget, a two-minute blip). Every dashboard query is parsed by promtool. The request-duration
    histogram gets bucket edges at 300 ms, 500 ms and 1 s, tested in the gateway. After the load test, CI checks that the
    running Prometheus loaded every rule and that every metric the rules read exists under the name they use.
 

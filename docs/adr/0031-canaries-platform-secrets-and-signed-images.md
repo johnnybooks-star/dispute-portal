@@ -10,14 +10,14 @@ ADR-0020 deployed with plain rolling updates and an existing Secret, and named t
 built: canaries that stop a bad release by themselves, ExternalSecret objects, and a supply chain where a cluster can
 prove an image is the one CI built. With the repository public, CodeQL and keyless signing cost nothing, and kind can
 run both controllers in CI. A rolling update proves new pods start; it does not prove they work. A Secret made by hand
-is a copy nobody tracks. An image named by digest proves it hasn't changed, not who built it.
+is a copy nobody tracks. An image named by digest proves it has not changed, not who built it.
 
 ## Decision
 
 1. **The gateway and the API are released as Argo Rollouts canaries** when `rollouts.enabled`. They become Rollouts
    with the same pod template as before. A share of pods (25%, then 50%, five minutes each) runs the new version, and
    Argo Rollouts aborts by itself, leaving every pod on the old version, if:
-   - the new pods aren't ready within the deadline (`progressDeadlineAbort`); or
+   - the new pods are not ready within the deadline (`progressDeadlineAbort`); or
    - the service's 5xx share passes 2% at any measurement from the first step. Prometheus answers this from a new
      recording rule, `release:requests_failing:ratio_rate2m`, in the same rules file as the SLOs, with a promtool test.
 
@@ -33,7 +33,7 @@ is a copy nobody tracks. An image named by digest proves it hasn't changed, not 
    `helm_values` turns this on with the secrets' names.
 3. **CodeQL** analyses C#, TypeScript and the workflows on every pull request and weekly, with the security-extended
    queries, over the shipped code only. The job fails on any high or critical finding, through a small gate over the
-   SARIF output with its own tests, so the rule doesn't depend on repository settings.
+   SARIF output with its own tests, so the rule does not depend on repository settings.
 4. **Images are published, signed and verified from main** by `.github/workflows/images.yml`. Each one is:
    - built and scanned by Trivy before it is pushed;
    - pushed to GitHub Container Registry and named by digest from then on;

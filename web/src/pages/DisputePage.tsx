@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { ApiError, api, type Dispute, documentRules, documentUrl, type Versioned } from '../api.ts'
-import { LoadFailed, Loading, Notice, Problems, StatusChip, UrgentChip } from '../components/Common.tsx'
+import { StatusChip, UrgentChip } from '../components/Chips.tsx'
+import { LoadFailed, Loading, Notice, Problems } from '../components/Feedback.tsx'
 import styles from '../components/ui.module.css'
 import { beingWorkedOn, day, disputedAmount, fileSize, longDay, moment } from '../format.ts'
 import { href, takeNotice } from '../router.ts'

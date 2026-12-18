@@ -19,9 +19,9 @@ Three things in the portal were kept per instance, and each one is wrong as soon
 1. **One Valkey** (Redis-compatible, open source; ElastiCache for Valkey in AWS), with nothing written to disk.
 2. **A user per service.** The gateway's user reaches only `dp:gateway:*` keys and the API's only `dp:api:*`; neither
    may run dangerous or admin commands (no `FLUSHALL`, `KEYS`, `CONFIG`, `DEBUG`), and the default user is off. A
-   compromised API pod can't read or wipe the keys that protect sessions.
+   compromised API pod cannot read or wipe the keys that protect sessions.
 3. **Rate limits** use a sliding window of two fixed windows, weighted, checked and counted in one Lua script, so
-   every gateway shares a client's budget. If Valkey doesn't answer within 200 ms, the gateway falls back to its own
+   every gateway shares a client's budget. If Valkey does not answer within 200 ms, the gateway falls back to its own
    counter and logs a warning: limits get looser for a while, never off, and requests are not slowed.
 4. **Session keys** are kept in Valkey under one key. The shared volume is still supported for a cluster without
    Valkey; the Helm chart requires one or the other when more than one gateway runs.
@@ -64,6 +64,6 @@ Three things in the portal were kept per instance, and each one is wrong as soon
 - `SharedCacheTests`: one API instance's answer serves another through Valkey; the API's user gets NOPERM on the
   gateway's keys and on dangerous commands.
 - CI, on the compose stack after the load test and real sign-in: each service's keys are in Valkey under its own
-  prefix, the API's user can't read the gateway's session keys, and the gateway's user can't run `FLUSHALL`.
+  prefix, the API's user cannot read the gateway's session keys, and the gateway's user cannot run `FLUSHALL`.
 - CI's chart checks: more than one gateway without Valkey or a shared volume is refused, as is Valkey without TLS
   outside demo mode.

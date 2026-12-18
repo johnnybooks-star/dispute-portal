@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ApiError } from '../api.ts'
-import { LoadFailed, Loading, Problems, StatusChip, UrgentChip } from '../components/Common.tsx'
+import { StatusChip, UrgentChip } from '../components/Chips.tsx'
+import { LoadFailed, Loading, Problems } from '../components/Feedback.tsx'
 import styles from '../components/ui.module.css'
 import { day, money } from '../format.ts'
 import { href, navigate } from '../router.ts'

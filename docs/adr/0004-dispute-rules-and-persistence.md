@@ -46,7 +46,7 @@ for most chargebacks. A portal that accepts a dispute the rules no longer allow 
 - **One case across every channel:** every event records how it reached the bank (online, chat, call centre, branch,
   workbench or automated). Requests a client makes (lodge, answer, withdraw, appeal, hardship) can be captured by a
   consultant, who is recorded as the actor, so a client locked out of the app is served on the same case.
-- **Hardship first:** a client who can't cover essentials can say so at any time while the dispute is open; the case
+- **Hardship first:** a client who cannot cover essentials can say so at any time while the dispute is open; the case
   moves up the agent queue (priority, then resolution date). Only a flag and a time are stored, never circumstances,
   and the client can withdraw consent, which is recorded too.
 - **Scams are their own route:** "I was tricked into paying someone" applies to EFT payments, has no chargeback and no

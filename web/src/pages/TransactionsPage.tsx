@@ -1,5 +1,6 @@
 import { api, type Transaction } from '../api.ts'
-import { LoadFailed, Loading, WithPhoneLinks } from '../components/Common.tsx'
+import { LoadFailed, Loading } from '../components/Feedback.tsx'
+import { WithPhoneLinks } from '../components/PhoneLinks.tsx'
 import styles from '../components/ui.module.css'
 import { day, money } from '../format.ts'
 import { href } from '../router.ts'

@@ -17,7 +17,7 @@ The gateway signs the identity it sends with HMAC-SHA256 and a key it shares wit
 the identity, the request's method and path, and the time; the API refuses identity headers without a valid one.
 
 - **Format:** `X-Identity-Signature: v1.{unix seconds}.{base64url}`. A signature for one client, role or request
-  can't be moved to another, and it expires after a minute (either way, to allow for clock differences).
+  cannot be moved to another, and it expires after a minute (either way, to allow for clock differences).
 - **Required outside development** by both services, which refuse to start without the key; in development the API
   accepts unsigned headers so it can be called directly while working on it.
 - **Rotation:** the API also accepts `IdentitySigning:PreviousKey` while the gateways restart with the new key.
@@ -45,8 +45,8 @@ the identity, the request's method and path, and the time; the API refuses ident
 
 - `IdentitySignatureTests`: a signature verifies only for the same identity, method, path and minute, and with the
   same key; malformed and expired ones are refused; a short key stops startup.
-- `SignedIdentityTests` (API): unsigned or wrongly signed identities are refused, a staff member can't raise their own
+- `SignedIdentityTests` (API): unsigned or wrongly signed identities are refused, a staff member cannot raise their own
   role, and during a rotation the previous key is accepted and no other. Turning the check off made them fail.
 - `SignedIdentityTests` (gateway): the API receives a signature that verifies, a browser's own signature never gets
-  through, and the gateway won't start without the key outside development.
+  through, and the gateway will not start without the key outside development.
 - Every CI run of the compose stack, the demo image, kind and the load test now runs with signing on.

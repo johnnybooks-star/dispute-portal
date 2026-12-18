@@ -25,7 +25,7 @@ that arrives too late to be true, or a day late, is worse than none.
 3. **A resilient client.** Each call has a 5-second timeout; a circuit breaker opens when half of at least ten calls
    in 30 seconds fail, and calls stop for 30 seconds. The client never retries by itself: a failed message waits in
    the outbox, from 30 seconds and doubling to 30 minutes, with a fifth either way of jitter, or longer if the gateway
-   asks with `Retry-After`. Retries kept in the database survive restarts and can't pile up in memory.
+   asks with `Retry-After`. Retries kept in the database survive restarts and cannot pile up in memory.
 4. **What is retried.** Timeouts, unreachable, 5xx, 429 and 408 wait and try again. So do 401 and 403: a wrong or
    rotating key is our mistake, and throwing a client's message away for it would punish them. Any other 4xx fails
    the message for good. A message skipped because the circuit is open keeps its attempt count.
@@ -68,7 +68,7 @@ that arrives too late to be true, or a day late, is worse than none.
   message expires; a replaced message is superseded (broken once, with the check switched off, and it failed); two
   senders send 30 messages exactly once; back-off doubles and caps; logs never carry a message or its recipient.
 - `MessagingProviderContractTests`: the key, the idempotency key, a repeat and a reused key behave as the contract says.
-- `NotificationsPermissionTests`: the service can't change a message's recipient, channel, text or time; the database
+- `NotificationsPermissionTests`: the service cannot change a message's recipient, channel, text or time; the database
   refuses "Sent" without the provider's id.
 - CI, on the compose stack: a lodged dispute's SMS and push are sent through the simulator; with the gateway down, a new
   dispute's messages wait with the failure recorded and are sent once it is back. On kind, the chart sends through

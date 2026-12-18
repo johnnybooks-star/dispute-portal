@@ -1,5 +1,6 @@
 import { api } from '../api.ts'
-import { LoadFailed, Loading, StatusChip, UrgentChip } from '../components/Common.tsx'
+import { StatusChip, UrgentChip } from '../components/Chips.tsx'
+import { LoadFailed, Loading } from '../components/Feedback.tsx'
 import styles from '../components/ui.module.css'
 import { beingWorkedOn, day, disputedAmount, longDay } from '../format.ts'
 import { href } from '../router.ts'

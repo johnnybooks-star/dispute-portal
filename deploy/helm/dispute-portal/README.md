@@ -117,13 +117,13 @@ With `rollouts.enabled` (Argo Rollouts installed), the gateway and the API becom
 release runs on 25% of pods, then 50%, five minutes each (`rollouts.steps`), and Argo Rollouts aborts it by itself,
 leaving every pod on the old version, if:
 
-- the new pods aren't ready within `rollouts.progressDeadlineSeconds`; or
+- the new pods are not ready within `rollouts.progressDeadlineSeconds`; or
 - the service's share of 5xx answers passes `rollouts.analysis.maxErrorRatio` (2%) in two measurements. Prometheus at
   `rollouts.analysis.prometheusAddress` reads this from the recording rule `release:requests_failing:ratio_rate2m`,
   which the chart's PrometheusRule carries.
 
 Outside demo mode the chart refuses a canary without analysis, without a Prometheus address or the rules, or over
-plain HTTP. Helm 4's `--wait` can't read a Rollout's status and times out on a healthy one: install without it (Helm
+plain HTTP. Helm 4's `--wait` cannot read a Rollout's status and times out on a healthy one: install without it (Helm
 still waits for the migration hooks) and follow the release with `kubectl argo rollouts status`. Switching it on replaces each Deployment with a Rollout once (ADR-0031). `kubectl argo rollouts get
 rollout dispute-portal-api --watch` shows a release; `promote`, `abort` and `retry` act on it.
 

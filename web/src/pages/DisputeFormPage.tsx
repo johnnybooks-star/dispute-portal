@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { ApiError, api, type ReasonSuggestion, type SubmitRequest, type Transaction } from '../api.ts'
-import { Alert, LoadFailed, Loading, Problems } from '../components/Common.tsx'
+import { Alert, LoadFailed, Loading, Problems } from '../components/Feedback.tsx'
 import styles from '../components/ui.module.css'
 import { amountText, centsFrom, day, longDay, money } from '../format.ts'
 import { href, navigateWithNotice } from '../router.ts'

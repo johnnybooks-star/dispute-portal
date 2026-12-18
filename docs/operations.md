@@ -14,8 +14,8 @@ The targets these runbooks protect, and how they are measured, are in [SLOs](slo
    ([ADR-0013](adr/0013-migrations-as-a-one-off-job.md)). In compose, the `migrate` service does this.
 3. The API instances start with their least-privilege login and report ready only once PostgreSQL answers.
 4. In Kubernetes with canaries on, the gateway and the API reach 25% of pods, then 50%, then all, about ten minutes
-   in all. Watch it with `kubectl argo rollouts get rollout dispute-portal-api --watch`. Don't pass `--wait` to Helm 4
-   with canaries on: it can't read a Rollout's status and times out on a healthy release.
+   in all. Watch it with `kubectl argo rollouts get rollout dispute-portal-api --watch`. Do not pass `--wait` to Helm 4
+   with canaries on: it cannot read a Rollout's status and times out on a healthy release.
 
 Every schema change after the first release is forward-only and must work with the previous API version as well as
 the new one (add a column, deploy, then use it; never rename or drop in the same release). That is what makes a
@@ -23,7 +23,7 @@ rollback safe.
 
 ## Rolling back
 
-With canaries on, a release whose pods don't become ready, or whose service fails more than 2% of requests, is
+With canaries on, a release whose pods do not become ready, or whose service fails more than 2% of requests, is
 aborted by Argo Rollouts and every pod stays on the version that was running; nothing to do but fix and release
 again. To stop a release by hand: `kubectl argo rollouts abort dispute-portal-api`. After an abort, the Rollout shows
 Degraded until a new release, or until `helm rollback` puts the previous version back.
@@ -214,7 +214,7 @@ loopback (`-p 127.0.0.1:8080:8080`).
 
 ## Core banking
 
-The API calls core banking over gRPC (ADR-0027). When it can't get an answer, clients see "We can't load this right
+The API calls core banking over gRPC (ADR-0027). When it cannot get an answer, clients see "We cannot load this right
 now" on their transactions, with a suggestion to try again in a minute; their disputes keep loading, lodging still
 works, and staff cases open without the client's other payments to the merchant.
 
@@ -283,18 +283,19 @@ Clients add documents to their disputes; each is checked, scanned by ClamAV and 
   and `SecretKey` for an S3-compatible store only (in AWS the API's Pod Identity role is used, and no key exists);
   `ClamAv` as host:port; `Timeout` (15 s) for each scan and storage call. `Directory` and `AllowUnscanned` are for the
   single-container demo only.
-- **The API won't start** and logs "does not have Object Lock enabled": the bucket was made without Object Lock. It
-  can't be added later; make a new bucket with it (Terraform's `evidence` module does) and point `Evidence:Bucket` at it.
-- **The API won't start** and logs "not allowed to read the Object Lock setting": its role or identity is missing
-  `s3:GetBucketObjectLockConfiguration` on the bucket. It can't prove documents are kept write-once, so it won't take
-  any. If the store can't be reached at all, the API starts and only warns: uploads wait for the store.
-- **Clients are told "We can't take documents right now"** (503): ClamAV or the store didn't answer. Nothing is kept,
+- **The API will not start** and logs "does not have Object Lock enabled": the bucket was made without Object Lock. It
+  cannot be added later; make a new bucket with it (Terraform's `evidence` module does) and point `Evidence:Bucket`
+  at it.
+- **The API will not start** and logs "not allowed to read the Object Lock setting": its role or identity is missing
+  `s3:GetBucketObjectLockConfiguration` on the bucket. It cannot prove documents are kept write-once, so it will not
+  take any. If the store cannot be reached at all, the API starts and only warns: uploads wait for the store.
+- **Clients are told "We can't take documents right now"** (503): ClamAV or the store did not answer. Nothing is kept,
   and the client is asked to try again in a minute; their dispute is unaffected. Check `clamav` (its health check runs
   `clamdcheck.sh`) and the store. ClamAV downloads signatures on start and refuses scans until it has them.
-- **A document can't be opened** (500, "does not match its recorded SHA-256" in the log): the stored file differs
+- **A document cannot be opened** (500, "does not match its recorded SHA-256" in the log): the stored file differs
   from what the client added. This should be impossible with Object Lock. Treat it as a security incident: the
   document is not served, and the earlier version is still in the bucket.
-- **A client asks for a document to be deleted.** It can't be, before its retention ends: the bank must keep dispute
+- **A client asks for a document to be deleted.** It cannot be, before its retention ends: the bank must keep dispute
   records, as the privacy notice says. Explain that, and offer to note on the case that the client asked.
 - **Locally**, SeaweedFS keeps documents in the `evidence-data` volume; `make nuke` removes it with everything else.
 
@@ -359,7 +360,7 @@ when it fails.
 | `SlaSweeper:Enabled` | `true` | Turn the sweep off, for example on instances kept for read traffic |
 | `SlaSweeper:Interval` | `00:01:00` | How often each instance tries to sweep |
 
-If a client says their dispute should have closed and hasn't, check the API's log for `SLA sweep failed`.
+If a client says their dispute should have closed and has not, check the API's log for `SLA sweep failed`.
 
 ## Where to look
 

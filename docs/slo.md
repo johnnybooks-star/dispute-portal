@@ -27,7 +27,7 @@ changes that are not fixes wait until the service is back within its objective.
   API's time and its own. Its buckets have an edge at every threshold here (300 ms, 500 ms, 1 s), so "within 300 ms"
   is counted, not estimated (`SloMetricTests`).
 - **Lodging latency** is measured at the API, on its `POST /api/v1/disputes` route: at the gateway every API call
-  shares one proxy route, so a lodging can't be told apart from other changes.
+  shares one proxy route, so a lodging cannot be told apart from other changes.
 - **Event freshness:** `outbox.lag`, the age of the oldest unpublished event on the database's own clock
   ([operations](operations.md)).
 - **Messages:** consumer lag of the `notifications` group, `notifications.handled` by outcome, and on the sending
@@ -51,7 +51,7 @@ five minutes to be sent, and a message failed or expired.
 | Where | What |
 |---|---|
 | [`slo-rules.yaml`](../deploy/helm/dispute-portal/files/slo-rules.yaml) | Recording rules for each objective's bad-request ratio over 5 minutes, 30 minutes, 1 hour and 6 hours, and the alerts |
-| [`slo-rules.test.yaml`](../ops/monitoring/slo-rules.test.yaml) | Unit tests: the failing ratio reads 0, not nothing, before the first 5xx; a sustained failure rate pages, failures inside the budget and a two-minute blip don't, slow reads page while very slow ones don't, and each event alert fires only after its delay |
+| [`slo-rules.test.yaml`](../ops/monitoring/slo-rules.test.yaml) | Unit tests: the failing ratio reads 0, not nothing, before the first 5xx; a sustained failure rate pages, failures inside the budget and a two-minute blip do not, slow reads page while very slow ones do not, and each event alert fires only after its delay |
 | [`dispute-portal-dashboard.json`](../deploy/helm/dispute-portal/files/dispute-portal-dashboard.json) | The objectives, the budget left, burn rates against the alert lines, traffic by status, latency, and the event pipeline |
 
 Both files are used as they are by the compose stack (Grafana at http://localhost:3000, under Dashboards and
@@ -61,8 +61,8 @@ runs the unit tests, and after the load test checks that Grafana loaded the rule
 the rules read exists under the name they use.
 
 Consumer lag of the `notifications` group has no alert yet: it needs a Kafka exporter, which the compose stack
-doesn't run. The dead-letter alert, the waiting-message alert and `notifications.handled` cover the failures that lose or delay a
-message.
+does not run. The dead-letter alert, the waiting-message alert and `notifications.handled` cover the failures that
+lose or delay a message.
 
 ## The load test
 
