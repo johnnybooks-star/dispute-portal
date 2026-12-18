@@ -1,15 +1,7 @@
 import { type ReactNode, useEffect, useRef } from 'react'
 import type { Blocker } from '../api.ts'
+import { WithPhoneLinks } from './PhoneLinks.tsx'
 import styles from './ui.module.css'
-
-/** A status as the client reads it: text first, colour as a second cue (see the status classes in the tokens). */
-export function StatusChip({ status, label }: { status: string; label: string }) {
-  return <span className={`${styles.chip} status--${status}`}>{label}</span>
-}
-
-export function UrgentChip() {
-  return <span className={`${styles.chip} ${styles.urgent}`}>Urgent</span>
-}
 
 /** A message the screen reader announces as soon as it appears. */
 export function Alert({ kind, title, children }: { kind: 'error' | 'info' | 'warning'; title?: string; children?: ReactNode }) {
@@ -18,26 +10,6 @@ export function Alert({ kind, title, children }: { kind: 'error' | 'info' | 'war
       {title && <strong>{title}</strong>}
       {children && <div>{children}</div>}
     </div>
-  )
-}
-
-/** South African phone numbers as the API writes them, for example "0860 000 000". */
-const phoneNumber = /(0\d{2,3} \d{3} \d{3,4})/
-
-/** Text from the API, with any phone number in it made a tap-to-call link. */
-export function WithPhoneLinks({ text }: { text: string }) {
-  return (
-    <>
-      {text.split(phoneNumber).map((part, i) =>
-        i % 2 === 1 ? (
-          <a key={i} href={`tel:${part.replace(/ /g, '')}`}>
-            {part}
-          </a>
-        ) : (
-          part
-        ),
-      )}
-    </>
   )
 }
 

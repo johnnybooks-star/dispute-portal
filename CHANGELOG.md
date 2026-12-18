@@ -10,7 +10,7 @@ The first release: a client can view their transactions, dispute one, follow it 
 ### Added
 
 - Canary releases for the gateway and the API with Argo Rollouts: a share of pods first, aborted by itself if new
-  pods aren't ready in time or the service's 5xx share passes 2%, judged by a new recording rule with promtool
+  pods are not ready in time or the service's 5xx share passes 2%, judged by a new recording rule with promtool
   tests. The services' Secrets filled from AWS Secrets Manager by the External Secrets Operator, wired by Terraform's
   chart values. Both controllers run on kind in CI, which aborts a broken release while the client is served.
 - CodeQL for C#, TypeScript and the workflows, failing on high findings. Images published from main, scanned,
@@ -20,7 +20,7 @@ The first release: a client can view their transactions, dispute one, follow it 
   open them on the case. Each document's type is read from its bytes, a PDF that can run code (compressed parts included) and a picture with a file after it are refused, ClamAV scans
   it before it is kept, and it is stored write-once in S3 with Object Lock in compliance mode (SeaweedFS in compose
   and kind) and served only if its SHA-256 still matches. Only the upload route takes a large body. Terraform adds the
-  locked bucket and a role that can't delete, and scopes the WAF's body rules on the upload route.
+  locked bucket and a role that cannot delete, and scopes the WAF's body rules on the upload route.
 - The client's SMS and push messages are sent through the bank's messaging gateway, from an outbox in the
   notifications service: instances share the work with `SKIP LOCKED` and a lease, each call has a timeout and a
   circuit breaker, retries wait in the database with capped back-off, and the message's id is the idempotency key, so a
@@ -34,7 +34,7 @@ The first release: a client can view their transactions, dispute one, follow it 
   the compose stack. The chart requires TLS to Valkey outside demo mode.
 - Customer flow: transactions with whether each can be disputed and why not, lodging a dispute with a committed
   resolution date, active and history views, the timeline, and withdraw, answer, appeal and an urgent flag for
-  clients who can't cover essentials.
+  clients who cannot cover essentials.
 - Core banking over gRPC: a versioned contract, an adapter with timeouts, jittered retries for reads and a circuit
   breaker, a 503 with Retry-After on the transaction list during an outage while disputes keep working, and the bank
   simulator in the compose stack with switchable faults. CI proves an outage and the recovery on the real stack.
@@ -122,7 +122,7 @@ The first release: a client can view their transactions, dispute one, follow it 
   Semgrep rule keeps client text out of log templates; every "please call us" message gives a number, tappable in the
   app, and the terms quote the same one (tested); the amount field accepts "299,50", "299.50", "R 1 299,50" and
   "1,299.50" and shows amounts in one style; a partial dispute says "Disputing R 360,00 of R 842,50"; emoji and
-  scripts that join characters are accepted; timeline dates show the year when it isn't this year; the urgent option
+  scripts that join characters are accepted; timeline dates show the year when it is not this year; the urgent option
   explains itself; rows wrap on narrow phones.
 
 - Second round of audit fixes: a dropped connection shows a plain message with Try again instead of

@@ -1,6 +1,6 @@
 import { signInUrl } from '../session.ts'
-import { AppShell } from './AppShell.tsx'
-import styles from './ui.module.css'
+import { AppShell } from '../components/AppShell.tsx'
+import styles from '../components/ui.module.css'
 
 /** Shown when sign-in is on and nobody is signed in. Signing in happens at the bank's identity provider. */
 export function SignInPage() {

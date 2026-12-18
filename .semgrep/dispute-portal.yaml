@@ -1,14 +1,14 @@
-# This project's own rules: the standards in CLAUDE.md and docs/threat-model.md that a reviewer would otherwise have to
-# remember. The public rule packs run beside them in CI; these exist because, tried on planted examples, those packs
-# missed SQL built from strings and a weak hash in C#. Each rule has examples in dispute-portal.cs that must and must
-# not match; `semgrep --test .semgrep` checks them.
+# This project's own rules: the standards in CONTRIBUTING.md and docs/threat-model.md that a reviewer would otherwise
+# have to remember. The public rule packs run beside them in CI; these exist because, tried on planted examples, those
+# packs missed SQL built from strings and a weak hash in C#. Each rule has examples in dispute-portal.cs that must and
+# must not match; `semgrep --test .semgrep` checks them.
 rules:
   - id: time-from-timeprovider
     languages: [csharp]
     severity: ERROR
     message: >-
       Read the time from the injected TimeProvider, not the system clock. Deadlines, SLA dates and audit times must be
-      testable and come from one source (CLAUDE.md: "Time comes from TimeProvider").
+      testable and come from one source (CONTRIBUTING.md: "Time comes from `TimeProvider`").
     paths:
       include: ["/src/"]
     pattern-either:
@@ -23,7 +23,7 @@ rules:
     severity: ERROR
     message: >-
       Create IDs with Guid.CreateVersion7(). Version 7 IDs are ordered by time, so new rows land at the end of an index
-      instead of at random places in it (CLAUDE.md: "IDs are UUIDv7").
+      instead of at random places in it (CONTRIBUTING.md: "Identifiers are UUIDv7").
     paths:
       include: ["/src/"]
     pattern: Guid.NewGuid()
@@ -33,7 +33,7 @@ rules:
     severity: ERROR
     message: >-
       Money is a whole number of cents (long, or the Money type). Floating-point and decimal amounts invite rounding
-      that does not match the ledger (CLAUDE.md: "Money is long minor units").
+      that does not match the ledger (CONTRIBUTING.md: "Money is a `long` in minor units").
     paths:
       include: ["/src/"]
     patterns:

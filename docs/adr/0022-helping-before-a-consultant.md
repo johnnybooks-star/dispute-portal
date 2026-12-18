@@ -20,16 +20,16 @@ can prove what it said, the synchronous path stays lean, and nothing may block a
 | Option | Pros | Cons |
 |---|---|---|
 | A language model classifies the description | Understands free text well | Sends the client's words to a third party; answers vary between runs; hard to test or explain to a regulator |
-| Refuse a lodging whose words don't fit the reason | Forces the right reason | Blocks a client who may be right; a rule that refuses people on a guess |
-| Plain phrases per reason, suggesting only; checks on the client's own transactions at lodging | Explainable, deterministic, tested; words never leave the bank; never blocks | Misses unusual wording; can't read negation ("I didn't cancel") |
-| Run the transaction checks later in the worker | Keeps lodging to one write | The client wouldn't see the result on the confirmation screen; needs a new consumer for one read |
+| Refuse a lodging whose words do not fit the reason | Forces the right reason | Blocks a client who may be right; a rule that refuses people on a guess |
+| Plain phrases per reason, suggesting only; checks on the client's own transactions at lodging | Explainable, deterministic, tested; words never leave the bank; never blocks | Misses unusual wording; cannot read negation ("I didn't cancel") |
+| Run the transaction checks later in the worker | Keeps lodging to one write | The client would not see the result on the confirmation screen; needs a new consumer for one read |
 
 ## Decision
 
 We chose **plain phrases that only suggest, and checks on the client's own transactions at lodging**.
 
 - **Reason check** (`ReasonCheck`): before lodging, the form asks `POST /api/v1/disputes/reason-check`. When the
-  words clearly point to another reason that applies to the transaction, and don't fit the chosen one at all, the
+  words clearly point to another reason that applies to the transaction, and do not fit the chosen one at all, the
   client sees a kind suggestion and decides: use it, or keep their choice and lodge. Phrases are matched as whole
   words and ignored straight after a negation ("I didn't cancel"). Nothing is suggested that would return less money
   than the client's choice: a fraud victim who writes "this is a scam" must not be nudged to "tricked into paying",
@@ -37,7 +37,7 @@ We chose **plain phrases that only suggest, and checks on the client's own trans
 - **Automatic checks** (`AutomaticChecks`): at lodging, for a duplicate charge the system looks for a payment of the
   same amount to the same merchant within three days; for a cancelled subscription, for earlier payments to the
   merchant. What it found is recorded on the timeline as `AutomaticChecksCompleted`, written for the client, with
-  what happens next. Reasons where a finding could read as an accusation (a payment the client says they didn't
+  what happens next. Reasons where a finding could read as an accusation (a payment the client says they did not
   make) have no check; the consultant sees the transactions anyway.
 
 ## Consequences

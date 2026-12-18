@@ -15,7 +15,7 @@ experience worse than it has to, or make core banking's bad day worse with a flo
 
 1. **A versioned gRPC contract** (`src/Contracts/Protos/CoreBanking/V1/core_banking.proto`): read-only calls, money in
    minor units with its currency, card numbers as the last four digits only. Breaking changes go into v2; within v1
-   fields are only added. Client and server code are generated from the same file, so they can't drift.
+   fields are only added. Client and server code are generated from the same file, so they cannot drift.
 2. **A resilient adapter** (`GrpcCoreBanking`), with Polly v8, outermost first:
    - a total timeout of 3 seconds, so the slowest answer a client can get is bounded;
    - two retries with exponential, jittered back-off, safe because every call is a read; only failures another
@@ -24,7 +24,7 @@ experience worse than it has to, or make core banking's bad day worse with a flo
    - a circuit breaker: when half of at least ten calls in 30 seconds fail, calls fail at once for 15 seconds, so a
      struggling core banking system gets room to recover;
    - a timeout of 1 second per attempt.
-3. **Degrade, don't fail.** "Core banking can't answer" is one exception the API turns into a 503 with `Retry-After:
+3. **Degrade, do not fail.** "Core banking can't answer" is one exception the API turns into a 503 with `Retry-After:
    30` and a message saying the client's disputes are safe. Disputes are stored by the portal and never need core
    banking to load. Lodging still works without the list of the client's other transactions (the automatic checks
    are skipped), and a staff case opens without the client's other payments to the merchant.
@@ -40,7 +40,7 @@ experience worse than it has to, or make core banking's bad day worse with a flo
 |---|---|---|
 | gRPC with a versioned contract (chosen) | Typed, fast, HTTP/2; a contract both sides compile against; the stack in the job spec | Needs HTTP/2 end to end; less readable on the wire than JSON |
 | REST with OpenAPI | Familiar, easy to inspect | Contract drift unless generated both ways; more parsing per call |
-| Retries in the HTTP handler (Microsoft's standard resilience handler) | One line to add | gRPC reports most failures in trailers with HTTP 200, which an HTTP handler can't see, so it would not retry them |
+| Retries in the HTTP handler (Microsoft's standard resilience handler) | One line to add | gRPC reports most failures in trailers with HTTP 200, which an HTTP handler cannot see, so it would not retry them |
 | No circuit breaker, retries only | Simpler | Every client request multiplies load on core banking exactly when it is failing |
 | Cache transactions to ride out outages | Fewer calls | Stale balances and statuses in a dispute decision; planned only as a short cache for reads (Valkey) |
 
