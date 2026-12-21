@@ -133,7 +133,7 @@ ENTRYPOINT ["dotnet", "DisputePortal.BankSimulator.dll"]
 # ---------- Single-container demo (the default target, so it must stay last) ----------
 # PostgreSQL comes from the same pinned image that docker compose and the database tests use, so the demo runs the
 # schema on the same version. The .NET runtime comes from Microsoft's image for the same Alpine release.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine3.25@sha256:3ba74c4b828c5a814f17b7089997ad2f03833b660349d0e2b1f6ef986260026a AS dotnet-alpine
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine3.25@sha256:1a4be4c6917001c0b73a6274eaac9527babfc805d9b8bc9e2922a7b515daef8d AS dotnet-alpine
 
 FROM postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411 AS demo
 ARG SOURCE_REVISION=""
