@@ -74,7 +74,11 @@ public sealed class StaffWorkTests(PostgresDatabase database)
     [Fact]
     public async Task The_sweep_declines_an_unanswered_question_and_closes_a_decline_only_once_its_appeal_window_has_passed()
     {
-        var start = Now.AddYears(-3);
+        // A fixed Monday with no public holiday in the weeks after it. The question has five business days to be
+        // answered, and business days skip weekends and public holidays, so a start taken from the real clock can push
+        // that deadline past the ten days this test allows (it did in the week of Christmas) and fail on a few days a
+        // year for no reason in the code.
+        var start = new DateTimeOffset(2023, 5, 8, 8, 0, 0, TimeSpan.FromHours(2));
         var question = New(at: start);
         question.Claim(AgentLerato, start.AddHours(1));
         question.RequestInformation(AgentLerato, "Do you have the till slip?", Policy, start.AddHours(2));
