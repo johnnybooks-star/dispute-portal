@@ -135,7 +135,7 @@ ENTRYPOINT ["dotnet", "DisputePortal.BankSimulator.dll"]
 # schema on the same version. The .NET runtime comes from Microsoft's image for the same Alpine release.
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine3.25@sha256:3ba74c4b828c5a814f17b7089997ad2f03833b660349d0e2b1f6ef986260026a AS dotnet-alpine
 
-FROM postgres:18.7-alpine@sha256:4239b4eefbca93fc6c8acc998198c6fdccfdf74d1c05f4aebf882998bdc01411 AS demo
+FROM postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8 AS demo
 ARG SOURCE_REVISION=""
 LABEL org.opencontainers.image.source="https://github.com/johnnybooks-star/dispute-portal" \
       org.opencontainers.image.revision="${SOURCE_REVISION}" \
